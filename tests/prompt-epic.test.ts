@@ -88,9 +88,9 @@ describe("the member rules of a worktree task", () => {
   it("come with the worktree header, in both languages", () => {
     const english = en.worktreeHeader(WORKTREE);
     expect(english).toContain("Your worktree: `/work/auth-token`");
-    for (const rule of ["Commit on this branch; don't push and don't open a PR.", "Work only in this worktree.", "Prove your work before you report", "integration tests", "never the whole suite on this machine", "atelier-prove", "The lead pushes and opens the PR after review.", "the checks you ran and their results, what you could not verify", "report again with the new commits"]) expect(english, rule).toContain(rule);
+    for (const rule of ["Commit on this branch; don't push and don't open a PR.", "Work only in this worktree.", "Prove your work before you report", "integration tests", "never the whole suite on this machine", "If you have the atelier-prove skill", "The lead pushes and opens the PR after review.", "the checks you ran and their results, what you could not verify", "report again with the new commits"]) expect(english, rule).toContain(rule);
     const chinese = zh.worktreeHeader(WORKTREE);
-    for (const rule of ["在这个分支上提交；不要推送，也不要创建 PR。", "只在这个工作树里工作。", "汇报前先证明你的工作", "集成测试", "绝不在这台机器上运行整个测试套件", "atelier-prove", "审查之后由协调器推送并创建 PR。", "汇报前先提交全部工作", "无法验证的部分", "带上新的提交再汇报一次"]) expect(chinese, rule).toContain(rule);
+    for (const rule of ["在这个分支上提交；不要推送，也不要创建 PR。", "只在这个工作树里工作。", "汇报前先证明你的工作", "集成测试", "绝不在这台机器上运行整个测试套件", "如果你有 atelier-prove 技能", "审查之后由协调器推送并创建 PR。", "汇报前先提交全部工作", "无法验证的部分", "带上新的提交再汇报一次"]) expect(chinese, rule).toContain(rule);
   });
 
   it("are not in what a member without a worktree gets", () => {

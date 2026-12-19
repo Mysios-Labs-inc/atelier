@@ -34,15 +34,19 @@ Orca shows what the plugin is granted and the command to approve it. The engine 
 
 - **Named Atelier:** start a commission from the Atelier panel, with `@atelier` as the first line of a
   new agent's prompt, or from any shell with the `atelier` command (Command palette → "Atelier:
-  Install the atelier command"). Agents reach it through `atelier-team`. It can run next to Ensemble.
+  Install the atelier command"). Agents reach it through `atelier-team`. `@team` no longer starts a
+  lead. It uses its own plugin id, state folder and socket, but running it next to Ensemble is
+  untested: both hook agent launches, so disable one while you try the other.
 - **Never skips permissions:** members keep the permission mode Orca launches them with (Settings →
   Agents). Ensemble ran terminal members with full access.
-- **Ships the presets:** the six presets in `presets/` are added on first start; a preset of the same
-  name you already have is kept.
+- **Ships the presets:** each preset in `presets/` is added once, on the first start that finds it; a
+  preset you delete stays deleted, and a preset of the same name you already have is kept for good.
+  A plugin update never changes a preset you already have.
 - **Caps hands across commissions:** at most `maxHands` members work at once over every open session
   (Settings → Plugins → Atelier, default 4). A lead that would go over is told to wait.
 - **Prove and review:** hands prove their work with the checks that cover it, integration tests
-  included, and report what they could not verify; leads review with the `atelier-reviewer` agent.
+  included, and report what they could not verify; leads review with a review agent when they have
+  one (`atelier-reviewer` from the omp plugin below), otherwise themselves.
 
 The rest of Ensemble's design (team and delegation modes, the task board, worktree members, CI watch,
 run reports) is unchanged; its manual is in [`docs/ENGINE.md`](docs/ENGINE.md).
@@ -84,8 +88,9 @@ and omp resolves those roles (`omp --model @task`, `omp --model @review`).
 
 ## Status
 
-The rules, the design, the presets, the omp skills and the engine are usable now. Next: a metrics
-view on the board, and an always-on host; see [`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
+The rules, the design, the presets and the omp skills are usable now. The engine builds, passes its
+tests and installs, but has not yet run a commission end to end in Orca. Next: decision items and a
+metrics view on the board, and an always-on host; see [`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
 
 ## Credits
 

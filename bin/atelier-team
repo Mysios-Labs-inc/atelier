@@ -1,5 +1,5 @@
 #!/bin/sh
-# The Agent Team plugin's command for agents in Orca terminals. See `atelier-team help`.
+# The Atelier plugin's command for agents in Orca terminals. See `atelier-team help`.
 here=$(cd "$(dirname "$0")" && pwd -P)
 if command -v node >/dev/null 2>&1; then
   exec node "$here/../dist/atelier-team.cjs" "$@"

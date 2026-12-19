@@ -231,6 +231,9 @@ async function reusableMember(leadId: string, spec: MemberSpec): Promise<string 
 /** Hands working at once across every open commission when the setting is unset (Settings → Plugins → Atelier). */
 const DEFAULT_MAX_HANDS = 4;
 
+/** The cap on hands is reached: nothing went wrong, the work waits until a hand is free. */
+class HandsCapReached extends Error {}
+
 /**
  * Throws when the hands already working across every open commission reach the `maxHands` setting, so a lead can't
  * start or continue another one. Counts each member of a session that hasn't ended whose agent is alive and not idle.
@@ -248,7 +251,7 @@ async function ensureRoomForHand(lang: PromptLanguage): Promise<void> {
     if (working >= cap) break;
   }
   if (working < cap) return;
-  throw new Error(lang === "zh"
+  throw new HandsCapReached(lang === "zh"
     ? `所有委托中已有 ${working} 个成员在工作（上限 ${cap}，在 设置 → 插件 → Atelier 里调整）。请等其中一个完成后再派发。`
     : `${working} hands are already working across every commission (the limit is ${cap}, set in Settings → Plugins → Atelier). Wait for one to finish, then give this task out again.`);
 }
@@ -538,6 +541,8 @@ async function staff(runId: string): Promise<void> {
       });
       if (!started.continued) await attachWorker(ctx, run.leadAgentId, started, spec, current.language);
     } catch (error) {
+      // At the cap the task stays open and the role is staffed on a later pass, once a hand is free.
+      if (error instanceof HandsCapReached) break;
       console.error(`[atelier] run ${runId}: could not staff ${role}`, error);
     } finally {
       staffing.delete(lock);

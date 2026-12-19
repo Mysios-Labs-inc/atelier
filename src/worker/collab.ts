@@ -451,8 +451,9 @@ async function turnEnded(terminalId: string, since: number): Promise<{ ended: bo
   }
   if (agent === "omp" && lead) {
     const turn = await ompTurn(member?.worktree?.path ?? lead.path, sessionId ?? member?.agentSessionId ?? null);
-    // Only a message written since `since` tells: an older one (or none) leaves it to the idle check.
-    if (turn.found && turn.endedAt >= since - 2000) return { ended: turn.ended, text: turn.ended ? turn.text || null : null };
+    // Only a final message written since `since` tells. Anything else (an older message, or a tool call an agent that
+    // was killed never finished) is left to the idle check, so a dead member can't stay working.
+    if (turn.found && turn.ended && turn.endedAt >= since - 2000) return { ended: true, text: turn.text || null };
   }
   return { ended: null, text: null };
 }

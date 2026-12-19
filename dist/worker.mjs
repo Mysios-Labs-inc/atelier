@@ -10159,7 +10159,7 @@ async function turnEnded(terminalId, since) {
   }
   if (agent === "omp" && lead) {
     const turn = await ompTurn(member?.worktree?.path ?? lead.path, sessionId ?? member?.agentSessionId ?? null);
-    if (turn.found && turn.endedAt >= since - 2e3) return { ended: turn.ended, text: turn.ended ? turn.text || null : null };
+    if (turn.found && turn.ended && turn.endedAt >= since - 2e3) return { ended: true, text: turn.text || null };
   }
   return { ended: null, text: null };
 }

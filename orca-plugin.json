@@ -1,0 +1,186 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "atelier",
+  "name": "Atelier",
+  "version": "0.6.0",
+  "description": "Run a commission with a foreman and a few hands: intake and a brief you confirm, hands in their own worktrees on the model role their preset names, review, CI watch, and a run report. Built on Ensemble by DueGin. Start from the panel, the atelier command, or @atelier in any new agent.",
+  "author": {
+    "name": "Mysios Labs inc"
+  },
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "repository": "https://github.com/Mysios-Labs-inc/atelier",
+  "cover": {
+    "path": "docs/images/run-report-team.png",
+    "alt": "Run report of a team run: members and the live data flow to the brief, task board, plan approval, team board and file claims"
+  },
+  "screenshots": [
+    {
+      "path": "docs/images/run-report-team.png",
+      "alt": "Run report of a team run: members, the live data-flow diagram and the latest flows"
+    },
+    {
+      "path": "docs/images/team-editor.png",
+      "alt": "Team editor: collaboration mode cards, agent language, the lead's agent and model, and fixed roles"
+    },
+    {
+      "path": "docs/images/run-report-zh.png",
+      "alt": "Run report in Chinese: the lead and two members with the data flow to the parts of team mode"
+    },
+    {
+      "path": "docs/images/team-editor-zh.png",
+      "alt": "Team editor in Chinese"
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "pluginApi": 1,
+  "main": "dist/worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "dashboard",
+        "title": "Atelier",
+        "icon": "bot",
+        "entry": "dist/panel.html"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "team",
+        "title": "Team",
+        "extensions": [
+          ".team.json"
+        ],
+        "entry": "dist/team-editor.html",
+        "priority": "default"
+      },
+      {
+        "id": "run",
+        "title": "Run report",
+        "extensions": [
+          ".team-run.json"
+        ],
+        "entry": "dist/run-report.html",
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      {
+        "id": "atelier.openLatestReport",
+        "title": "Atelier: Open the latest run report"
+      },
+      {
+        "id": "atelier.installCommand",
+        "title": "Atelier: Install the atelier command (drive teams from other agents)"
+      },
+      {
+        "id": "atelier.startHere",
+        "title": "Atelier: Start a team session"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "teams",
+        "text": "Teams",
+        "icon": "bot",
+        "tooltip": "Atelier",
+        "command": "atelier.openLatestReport"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      },
+      {
+        "on": "workspace.removed"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.launch.before"
+      },
+      {
+        "event": "agent.prompt.before"
+      }
+    ],
+    "settings": [
+      {
+        "key": "maxHands",
+        "title": "Hands working at once",
+        "description": "How many members may work at the same time across every commission. A lead that would start or continue one more is told to wait.",
+        "type": "integer",
+        "default": 4,
+        "minimum": 1,
+        "maximum": 32
+      },
+      {
+        "key": "language",
+        "title": "Agent language",
+        "description": "The language of the instructions the plugin gives agents, and of their replies, briefs and board posts. A team can set its own.",
+        "type": "string",
+        "enum": [
+          "auto",
+          "zh",
+          "en"
+        ],
+        "enumLabels": [
+          "Follow Orca's language",
+          "中文",
+          "English"
+        ],
+        "default": "auto"
+      },
+      {
+        "key": "nativeDirective",
+        "title": "Start teams with @atelier",
+        "description": "A new agent whose first prompt starts with @atelier becomes a team's lead: @atelier [team or preset name] [auto|team|delegation|none], then the request on the next lines.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "defaultTeam",
+        "title": "Default team for @atelier",
+        "description": "Team file or preset name used when @atelier names none and the project has more than one team.",
+        "type": "string",
+        "default": "",
+        "placeholder": "web"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "workspace:create"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "agent:launch"
+    },
+    {
+      "kind": "terminal:send"
+    },
+    {
+      "kind": "terminal:read"
+    },
+    {
+      "kind": "notifications:show"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    }
+  ]
+}

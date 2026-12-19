@@ -1,0 +1,492 @@
+// `atelier`: how an agent or a person outside Orca's team terminals drives the plugin. It reaches the worker over
+// the same socket as `atelier-team`, without a terminal of its own: it lists projects and teams, starts a team session
+// with a request, waits for the lead, confirms a brief, talks to the lead and reads the run. The panel's own actions
+// do the work, so a session started here is the same as one started in the panel.
+import { realpathSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import type { ShimRequest, ShimResponse } from "../shared/ipc";
+import { isPromptLanguage, isTeamMode, TEAM_MODES, type TeamMode } from "../shared/modes";
+import { parseTeam, teamTitle } from "../shared/team";
+import type { LeadView, ProjectView, RunDetail, StartInput } from "../shared/views";
+import type { Api } from "./api";
+import { prText } from "./pr-lines";
+
+export const CLIENT_BIN = "atelier";
+
+/** What the client handler needs: the panel API, the lead's last words, and a way to type into its terminal. */
+export interface ClientDeps {
+  api: Api;
+  lastReply(terminalId: string): Promise<string | null>;
+  send(terminalId: string, text: string): Promise<boolean>;
+  state(terminalId: string): string | null;
+  /** Orca's workspaces (worktrees and folders), to find the project of a worktree outside the project's folder. */
+  workspaces(): Promise<{ path: string; projectId?: string | null }[]>;
+  sleep?(ms: number): Promise<void>;
+  now?(): number;
+}
+
+type Args = { words: string[]; flags: Record<string, string | true> };
+
+/** Flags that take a value: `--team web`. The rest (`--open`, `--all`, `--wait`, `--no-roles`) are switches. */
+const VALUED: ReadonlySet<string> = new Set(["team", "preset", "mode", "language", "worktree", "timeout", "name"]);
+
+/** The command line after the command: `--name value`, `--name=value`, `--flag`, and the rest as words. */
+export function parseArgs(input: unknown): Args {
+  const raw = input as { args?: unknown; text?: unknown } | null;
+  const list: string[] = Array.isArray(raw?.args) ? raw.args.filter((item): item is string => typeof item === "string") : typeof raw?.text === "string" ? [raw.text] : [];
+  const words: string[] = [];
+  const flags: Record<string, string | true> = {};
+  for (let index = 0; index < list.length; index += 1) {
+    const item = list[index]!;
+    if (item === "--") {
+      words.push(...list.slice(index + 1));
+      break;
+    }
+    const match = item.match(/^--([a-z][a-z-]*)(?:=(.*))?$/);
+    if (!match) {
+      words.push(item);
+      continue;
+    }
+    const [, name, value] = match;
+    const next = list[index + 1];
+    if (value !== undefined) flags[name!] = value;
+    // Only these flags take the next word; `--wait` takes it when it is a number of seconds.
+    else if (next !== undefined && !next.startsWith("--") && (VALUED.has(name!) || (name === "wait" && /^\d+$/.test(next)))) flags[name!] = list[++index]!;
+    else flags[name!] = true;
+  }
+  return { words, flags };
+}
+
+const text = (value: string | true | undefined): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+const ok = (lines: (string | null | false | undefined)[], data: unknown): ShimResponse => ({ isError: false, text: lines.filter((line): line is string => typeof line === "string").join("\n"), data });
+const fail = (message: string): ShimResponse => ({ isError: true, text: message, data: { error: message } });
+
+export const CLIENT_HELP = `${CLIENT_BIN}: run tasks with an Atelier agent team in Orca, from any shell.
+
+  ${CLIENT_BIN} projects                         Orca's projects, their team files, and the presets
+  ${CLIENT_BIN} presets                          The preset teams: lead, roles, candidates, mode
+  ${CLIENT_BIN} presets save <team file> [--name <name>] [--no-roles]
+                                                 Save a .team.json as a preset, checked as the team editor checks
+                                                 it; a preset of that name is updated. --no-roles leaves out the
+                                                 fixed roles (their folders belong to one project)
+  ${CLIENT_BIN} presets rm <name|id>             Delete a preset, named in full or by id
+  ${CLIENT_BIN} start <path> [options] <request> Start a team session on the request; prints the lead's id
+      --preset <name|id>          a preset team (from \`presets\`), in this project or any other
+      --team <name|file>          a team file of the project (name or .agents/teams/… path); a preset name works
+                                  too when no team file has it. Default: the project's only team, else the
+                                  "Default team" setting
+      --mode auto|team|delegation|none   this session's mode (default: the team's)
+      --language zh|en            the agents' language (default: the team's, else Orca's)
+      --worktree <name>           run in a new worktree of the project instead of <path> itself
+      --wait [seconds]            then wait as \`wait\` does
+  ${CLIENT_BIN} sessions [--browser]             Team sessions and their state; --browser opens the live overview of all
+                                                 of them in a tab of your default browser
+  ${CLIENT_BIN} status <lead>                    A session: mode, run, members, pending brief, the lead's last reply
+  ${CLIENT_BIN} wait <lead> [--timeout seconds]  Wait until the lead stops working (default 540 s): it replied,
+                                                 a brief waits for confirmation, or it needs a permission
+  ${CLIENT_BIN} say <lead> <message>             Send the lead a message, as the person it works for
+  ${CLIENT_BIN} confirm <lead>                   Confirm the brief and task plan waiting in team mode (as the panel's Confirm)
+  ${CLIENT_BIN} mode <lead> <auto|team|delegation|none>   Switch the session's mode (until auto has chosen)
+  ${CLIENT_BIN} report <lead|run> [--open] [--browser]   The run: brief, tasks, members and their results; --open shows it
+                                                 in Orca, --browser in a tab of your default browser (live)
+  ${CLIENT_BIN} end <lead>                       End the session (its agents keep running in Orca)
+
+  Add --json to any command for JSON. <path> is a project or workspace folder Orca knows; <lead> is the id \`start\`
+  printed (a prefix is enough).
+
+A typical run, for an agent driving it:
+  ${CLIENT_BIN} start ~/code/app --team web "Add a dark mode toggle to the settings page" --wait
+  ${CLIENT_BIN} start ~/code/app --preset "Fast pair" "Fix the flaky login test"
+  # team mode: the lead first asks questions and records a brief; answer with \`say\`, confirm with \`confirm\`
+  ${CLIENT_BIN} wait <lead>        # until the lead reports
+  ${CLIENT_BIN} report <lead>      # what each member did`;
+
+type PresetEntry = { id: string; team: { name?: string; mode: string; lead: { agent: string; model?: string }; roles: unknown[]; candidates: { agent: string; model?: string }[] } };
+
+/** The preset a name or id names: its id, its name (any case), else a name it alone starts with. */
+function pickPreset<P extends PresetEntry>(presets: P[], given: string): P | string {
+  const key = given.trim().toLowerCase();
+  const exact = presets.find((entry) => entry.id === given.trim()) ?? presets.find((entry) => teamTitle(entry.team as never).toLowerCase() === key);
+  if (exact) return exact;
+  const starts = presets.filter((entry) => teamTitle(entry.team as never).toLowerCase().startsWith(key));
+  if (starts.length === 1) return starts[0]!;
+  const names = presets.map((entry) => `"${teamTitle(entry.team as never)}"`).join(", ") || `none yet (save one from the team editor, or with \`${CLIENT_BIN} presets save\`)`;
+  return starts.length ? `"${given}" matches ${starts.length} presets: ${starts.map((entry) => `"${teamTitle(entry.team as never)}"`).join(", ")}.` : `No preset "${given}". Presets: ${names}.`;
+}
+
+const presetLine = (preset: PresetEntry) => {
+  const team = preset.team;
+  const runtime = (entry: { agent: string; model?: string }) => `${entry.agent}${entry.model ? `/${entry.model}` : ""}`;
+  return `${teamTitle(team as never)} (${preset.id}) · ${team.mode} · lead ${runtime(team.lead)} · ${team.roles.length} roles · ${team.candidates.length ? `candidates ${team.candidates.map(runtime).join(", ")}` : "no candidates"}`;
+};
+
+/** The session a lead id (or a unique prefix of one) names, among the plugin's sessions. */
+function pickLead(leads: LeadView[], given: string | undefined): LeadView | string {
+  if (!given) return leads.filter((lead) => !lead.ended).length === 1 ? leads.find((lead) => !lead.ended)! : "Name the session: its lead id, from `atelier sessions`.";
+  const exact = leads.find((lead) => lead.terminalId === given);
+  if (exact) return exact;
+  const matches = leads.filter((lead) => lead.terminalId.startsWith(given) || lead.terminalId.includes(given));
+  if (matches.length === 1) return matches[0]!;
+  return matches.length ? `"${given}" matches ${matches.length} sessions: ${matches.map((lead) => lead.terminalId).join(", ")}.` : `No session "${given}". \`atelier sessions\` lists them.`;
+}
+
+const normalized = (path: string) => path.replace(/\/+$/, "");
+const realOr = (path: string) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+const home = () => process.env.HOME ?? "";
+const expand = (path: string) => (path.startsWith("~/") ? `${home()}${path.slice(1)}` : path);
+
+/**
+ * Where to start: the project a path is in (or names), and the checkout to run in: the workspace the path is in (a
+ * worktree may sit outside its project's folder), else the project's own folder.
+ */
+function placeOf(projects: ProjectView[], workspaces: { path: string; projectId?: string | null }[], given: string): { project: ProjectView; path: string } | null {
+  // Orca keeps real paths (/private/tmp, not /tmp): follow links in what was given.
+  const path = normalized(realOr(expand(given)));
+  const inside = (root: string) => path === normalized(root) || path.startsWith(`${normalized(root)}/`);
+  const workspace = workspaces.filter((row) => inside(row.path)).sort((a, b) => b.path.length - a.path.length)[0];
+  const project =
+    (workspace?.projectId ? projects.find((entry) => entry.id === workspace.projectId) : undefined) ??
+    projects.filter((entry) => inside(entry.path)).sort((a, b) => b.path.length - a.path.length)[0] ??
+    projects.find((entry) => entry.name === given);
+  if (!project) return null;
+  return { project, path: workspace ? normalized(workspace.path) : project.path };
+}
+
+function sessionLines(lead: LeadView): string[] {
+  const run = lead.run;
+  return [
+    `${lead.terminalId}  ${lead.teamTitle} · ${lead.effective}${lead.locked ? " (locked)" : ""} · ${lead.ended ? "ended" : lead.state} · ${lead.path}`,
+    run ? `  run ${run.id}: ${run.title} · ${run.mode} · ${run.status} · round ${run.round}/${run.rounds}` : "  no run yet",
+    lead.pendingBrief && !lead.pendingBrief.confirmed ? `  a brief waits for confirmation: ${lead.pendingBrief.brief.title}` : null,
+  ].filter((line): line is string => !!line);
+}
+
+function briefLines(lead: LeadView): string[] {
+  const pending = lead.pendingBrief;
+  if (!pending) return [];
+  const { brief } = pending;
+  const list = (title: string, items: string[]) => (items.length ? [title, ...items.map((item) => `  - ${item}`)] : []);
+  return [
+    `Brief${pending.confirmed ? " (confirmed)" : " (waiting for confirmation: `atelier confirm`, or `say` what to change)"}: ${brief.title}`,
+    `Goal: ${brief.goal}`,
+    ...list("Requirements:", brief.requirements),
+    ...list("Acceptance:", brief.acceptance),
+    ...list("Constraints:", brief.constraints),
+    ...list("Out of scope:", brief.outOfScope),
+    ...list("Task plan:", pending.tasks.map((task) => `${task.title}${task.role ? ` (${task.role})` : ""}${task.after.length ? ` after ${task.after.join(", ")}` : ""}`)),
+    `Roles: ${pending.roles.join(", ") || "-"} · rounds: ${pending.rounds}${pending.planApproval ? " · plans need approval" : ""}`,
+  ];
+}
+
+function statusLines(lead: LeadView, reply: string | null): string[] {
+  return [
+    ...sessionLines(lead),
+    lead.members.length ? `Members: ${lead.members.map((member) => `${member.title} (${member.agent}${member.model ? `/${member.model}` : ""}, ${member.state})`).join("; ")}` : "Members: none started yet",
+    ...briefLines(lead),
+    reply ? `\nThe lead's last reply:\n${reply}` : null,
+  ].filter((line): line is string => typeof line === "string");
+}
+
+function reportLines(run: RunDetail): string[] {
+  const lines = [`Run ${run.id}: ${run.title} · ${run.mode} · ${run.status} · round ${run.round}/${run.rounds}`];
+  if (run.reason) lines.push(`Why this mode: ${run.reason}`);
+  if (run.brief) lines.push(`Brief: ${run.brief.goal}`, ...run.brief.acceptance.map((item) => `  ✓ ${item}`));
+  for (const batch of run.batches) if (batch.summary) lines.push(`Summary (batch ${batch.round}): ${batch.summary}`);
+  if (run.tasks.length) {
+    lines.push("Tasks:");
+    for (const task of run.tasks) lines.push(`  ${task.id} [${task.state}] ${task.title}${task.ownerTitle ? ` — ${task.ownerTitle}` : task.role ? ` (${task.role})` : ""}${task.result ? `: ${task.result}` : ""}`);
+  }
+  lines.push("Members:");
+  for (const member of run.members) {
+    lines.push(`  ${member.title} (${member.role}, ${member.agent ?? "?"}${member.model ? `/${member.model}` : ""}) ${member.state}${member.result ? `\n    ${member.result.replace(/\n/g, "\n    ")}` : ""}`);
+    if (member.pr) lines.push(`    PR ${prText(member.pr, false)}`);
+    if (member.ciError) lines.push(`    CI can't be followed: ${member.ciError}`);
+  }
+  return lines;
+}
+
+/** Runs one `atelier` command. */
+export async function handleClient(request: ShimRequest, deps: ClientDeps): Promise<ShimResponse> {
+  const { api } = deps;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const now = deps.now ?? Date.now;
+  const command = request.command.trim().toLowerCase();
+  const { words, flags } = parseArgs(request.input);
+
+  const leads = async () => (await api.state()).leads;
+  const lead = async (given: string | undefined) => pickLead(await leads(), given);
+
+  /** Waits until the lead stops working: it replied, a brief waits, or it is blocked; or the time runs out. */
+  const waitFor = async (terminalId: string, seconds: number) => {
+    const deadline = now() + seconds * 1000;
+    const started = now();
+    let sawWork = false;
+    let idleSince: number | null = null;
+    for (;;) {
+      const view = await api.session({ terminalId });
+      if (!view) return fail(`The session ${terminalId} is gone.`);
+      const state = deps.state(terminalId) ?? view.state;
+      const leadWorking = state === "working";
+      // The lead doesn't wait for its members: it ends its turn while they work and is woken when they report. So the
+      // session is still busy while a member works, and while results wait for the lead's next turn.
+      const detail = !leadWorking && view.run?.status === "active" ? await api.runDetail({ runId: view.run.id }).catch(() => null) : null;
+      const members = (detail?.members ?? []).filter((member) => !member.retired);
+      const membersWorking = members.filter((member) => member.state === "working").length;
+      const membersBlocked = members.filter((member) => member.state === "attention");
+      const uncollected = members.filter((member) => !member.collected && member.state !== "working" && member.state !== "attention").length;
+      const working = leadWorking || membersWorking > 0;
+      if (working) {
+        sawWork = true;
+        idleSince = null;
+      } else if (idleSince === null) idleSince = now();
+      const briefWaits = !!view.pendingBrief && !view.pendingBrief.confirmed;
+      const idleFor = idleSince === null ? 0 : now() - idleSince;
+      // Results the lead hasn't collected: give it time to start its integration turn.
+      const settle = uncollected > 0 ? 90_000 : 4000;
+      const outcome =
+        view.ended ? "ended"
+        : state === "blocked" ? "blocked"
+        : membersBlocked.length ? "member"
+        : briefWaits && !working ? "brief"
+        // An agent reports idle while it starts: idle counts once it worked, or after a while without working.
+        : !working && ((sawWork && idleFor >= settle) || (!sawWork && now() - started >= 30_000 && idleFor >= settle)) ? "replied"
+        : now() >= deadline ? "timeout"
+        : null;
+      if (outcome) {
+        const reply = await deps.lastReply(terminalId).catch(() => null);
+        const head = {
+          ended: "The session has ended.",
+          blocked: "The lead is waiting for a permission in Orca: allow or deny it there, then wait again.",
+          member: `A member waits for a person in Orca (a permission prompt in its terminal or chat): ${membersBlocked.map((member) => member.title).join(", ")}. Answer it there, then wait again.`,
+          brief: "The lead recorded a brief and waits for confirmation: `confirm` it, or `say` what to change.",
+          replied: "The lead finished its turn.",
+          timeout: `Still working after ${seconds} s (the lead or its members): wait again.`,
+        }[outcome];
+        return ok([head, "", ...statusLines(view, reply)], { outcome, session: view, lastReply: reply });
+      }
+      await sleep(2000);
+    }
+  };
+
+  /** `presets save`: a team file, checked as the team editor checks it, kept as a preset; the preset of its name is updated. */
+  const savePresetFile = async (given: string) => {
+    if (!given) return fail(`Usage: ${CLIENT_BIN} presets save <team file> [--name <name>] [--no-roles]`);
+    if (flags.name !== undefined && !text(flags.name)) return fail("--name takes the preset's name.");
+    // Read by the worker, relative to the folder the command ran in.
+    const file = resolve(request.cwd, expand(given));
+    let source: string;
+    try {
+      source = await readFile(file, "utf8");
+    } catch (error) {
+      return fail(`Can't read the team file ${file}: ${(error as Error).message}`);
+    }
+    const parsed = parseTeam(source);
+    if (!parsed.ok) return fail([`${file} is not a valid team file:`, ...parsed.errors.map((error) => `  - ${error}`)].join("\n"));
+    // As the editor's "Save as preset": without the preset the file was made from.
+    const { preset: _origin, ...team } = parsed.team;
+    const name = text(flags.name) ?? teamTitle(parsed.team, file);
+    const dropped = flags["no-roles"] ? team.roles.length : 0;
+    const kept = { ...team, name, roles: dropped ? [] : team.roles };
+    const existing = (await api.presets()).find((entry) => teamTitle(entry.team).toLowerCase() === name.toLowerCase());
+    const saved = await api.savePreset({ preset: { ...(existing ? { id: existing.id } : {}), team: kept } });
+    if (!saved.ok) return fail([`The preset "${name}" was not saved:`, ...saved.errors.map((error) => `  - ${error}`)].join("\n"));
+    return ok(
+      [
+        `${existing ? "Updated" : "Saved"} the preset "${name}" (${saved.id})${dropped ? `, without its ${dropped} fixed role${dropped === 1 ? "" : "s"}` : ""}.`,
+        `Start it in any project: \`${CLIENT_BIN} start <path> --preset "${name}" <request>\``,
+      ],
+      { preset: { id: saved.id, name, updated: !!existing, roles: kept.roles.length, candidates: kept.candidates.length } },
+    );
+  };
+
+  /** `presets rm`: deletes the preset named in full or by id; sessions started from it keep their copy of the team. */
+  const removePreset = async (given: string) => {
+    if (!given) return fail(`Usage: ${CLIENT_BIN} presets rm <name|id>`);
+    const presets = await api.presets();
+    const found = presets.find((entry) => entry.id === given) ?? presets.find((entry) => teamTitle(entry.team).toLowerCase() === given.toLowerCase());
+    if (!found) return fail(`No preset "${given}" (name it in full, or by id). Presets: ${presets.map((entry) => `"${teamTitle(entry.team)}" (${entry.id})`).join(", ") || "none"}.`);
+    await api.deletePreset({ id: found.id });
+    const name = teamTitle(found.team);
+    return ok([`Deleted the preset "${name}" (${found.id}). Sessions started from it keep their copy of the team.`], { deleted: { id: found.id, name } });
+  };
+
+  switch (command) {
+    case "":
+    case "help":
+    case "--help":
+    case "-h":
+      return ok([CLIENT_HELP], { help: CLIENT_HELP });
+
+    case "projects": {
+      const state = await api.state();
+      const lines: string[] = [];
+      for (const project of state.projects) {
+        lines.push(`${project.name}  ${project.path}`);
+        for (const team of project.teams) lines.push(`  team ${team.title} (${team.file})${team.mode ? ` · ${team.mode}` : ""}${team.errors.length ? ` · problems: ${team.errors.join("; ")}` : ""}`);
+        if (!project.teams.length) lines.push("  no team file yet");
+      }
+      if (state.presets.length) lines.push("", "Presets:", ...state.presets.map((preset) => `  ${teamTitle(preset.team)} (${preset.id}) · ${preset.team.mode}`));
+      return ok(lines.length ? lines : ["Orca has no projects yet."], { projects: state.projects, presets: state.presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: preset.team.mode })) });
+    }
+
+    case "presets": {
+      const [action, ...rest] = words;
+      if (action === "save") return savePresetFile(rest.join(" ").trim());
+      if (action === "rm") return removePreset(rest.join(" ").trim());
+      if (action) return fail(`Unknown presets command "${action}": use \`${CLIENT_BIN} presets\`, \`presets save <team file>\` or \`presets rm <name|id>\`.`);
+      const { presets } = await api.state();
+      return ok(presets.length ? presets.map(presetLine) : [`No presets yet. Save a team as a preset from the team editor, or with \`${CLIENT_BIN} presets save <team file>\`.`], {
+        presets: presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: preset.team.mode, lead: preset.team.lead, roles: preset.team.roles.map((role) => ({ name: role.name, agent: role.agent, model: role.model })), candidates: preset.team.candidates.map((entry) => ({ name: entry.name, agent: entry.agent, model: entry.model })) })),
+      });
+    }
+
+    case "sessions": {
+      const list = await leads();
+      const shown = flags.all ? list : list.filter((entry) => !entry.ended);
+      const lines = shown.length ? shown.flatMap(sessionLines) : ["No team sessions. Start one with `atelier start <path> <request>`."];
+      if (flags.browser) {
+        const opened = await api.openInBrowser({});
+        if (!opened.ok) return fail(opened.error ?? "The overview could not be opened in the browser.");
+        return ok([...lines, "", `Opened in the browser: ${opened.url}`], { sessions: shown, url: opened.url });
+      }
+      return ok(lines, { sessions: shown });
+    }
+
+    case "start": {
+      const [where, ...rest] = words;
+      const requestText = rest.join(" ").trim();
+      if (!where || !requestText) return fail(`Usage: ${CLIENT_BIN} start <project or workspace path> [--team <name>] [--mode <mode>] <request>`);
+      const state = await api.state();
+      const place = placeOf(state.projects, await deps.workspaces().catch(() => []), where);
+      if (!place) return fail(`Orca has no project at ${where}. Add the folder to Orca first; \`atelier projects\` lists them.`);
+      const { project, path } = place;
+      const mode = text(flags.mode);
+      if (mode && !isTeamMode(mode)) return fail(`--mode takes ${TEAM_MODES.join(", ")}.`);
+      const language = text(flags.language);
+      if (language && !isPromptLanguage(language)) return fail("--language takes zh or en.");
+      // The team: a preset (--preset), a team file of the project (by name or path), a preset by name, the project's
+      // only team, or the "Default team" setting. For a new worktree the worker resolves it once the worktree exists,
+      // so a team file merged on the remote but not pulled into the project's checkout is found in the worktree.
+      const presetWanted = text(flags.preset);
+      if (flags.preset !== undefined && !presetWanted) return fail("--preset takes a preset's name or id (`atelier presets` lists them).");
+      if (presetWanted && flags.team !== undefined) return fail("Give --team or --preset, not both.");
+      const worktree = text(flags.worktree);
+      let file: ProjectView["teams"][number] | undefined;
+      let preset: (typeof state.presets)[number] | undefined;
+      let team: StartInput["team"];
+      if (presetWanted) {
+        const picked = pickPreset(state.presets, presetWanted);
+        if (typeof picked === "string") return fail(picked);
+        preset = picked;
+        team = { kind: "preset", presetId: preset.id };
+      } else if (worktree) {
+        const named = text(flags.team) ?? null;
+        const fallback = named ?? (state.settings.defaultTeam || null);
+        const picked = fallback ? pickPreset(state.presets, fallback) : undefined;
+        team = { kind: "named", name: named, root: project.path, ...(picked && typeof picked !== "string" ? { presetId: picked.id } : {}) };
+      } else {
+        const wanted = text(flags.team) ?? (project.teams.length === 1 ? project.teams[0]!.file : state.settings.defaultTeam || undefined);
+        if (!wanted) return fail(`${project.name} has ${project.teams.length ? `${project.teams.length} teams` : "no team file"}: name one with --team (${project.teams.map((team) => team.title).join(", ") || "none"}) or a preset with --preset (${state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none"}).`);
+        const key = wanted.toLowerCase();
+        file = project.teams.find((team) => team.file === wanted || team.title.toLowerCase() === key || team.file.toLowerCase().endsWith(`/${key}.team.json`));
+        if (!file) {
+          const picked = pickPreset(state.presets, wanted);
+          preset = typeof picked === "string" ? undefined : picked;
+        }
+        if (!file && !preset) return fail(`No team or preset "${wanted}" for ${project.name}. Teams: ${project.teams.map((team) => team.title).join(", ") || "none"}; presets: ${state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none"}.`);
+        if (file?.errors.length) return fail(`The team file ${file.file} has problems: ${file.errors.join("; ")}`);
+        team = file ? { kind: "file", file: file.file, root: project.path } : { kind: "preset", presetId: preset!.id };
+      }
+      const input: StartInput = {
+        ...(worktree ? { projectPath: project.path, newWorkspace: { name: worktree } } : { workspacePath: path }),
+        team,
+        request: requestText,
+        ...(mode ? { mode: mode as TeamMode } : {}),
+        ...(language ? { language: language as "zh" | "en" } : {}),
+      };
+      const started = await api.start(input);
+      const head = [`Started ${file ? `the team ${file.title}` : preset ? `the preset ${teamTitle(preset.team)}` : started.team} in ${started.path}.`, `Lead: ${started.terminalId}`];
+      if (flags.wait) {
+        const waited = await waitFor(started.terminalId, Number(text(flags.wait) ?? 540) || 540);
+        return { ...waited, text: [...head, "", waited.text].join("\n"), data: { started, ...(waited.data as object) } };
+      }
+      return ok([...head, `Next: \`${CLIENT_BIN} wait ${started.terminalId}\``], { started });
+    }
+
+    case "status": {
+      const found = await lead(words[0]);
+      if (typeof found === "string") return fail(found);
+      const reply = await deps.lastReply(found.terminalId).catch(() => null);
+      return ok(statusLines(found, reply), { session: found, lastReply: reply });
+    }
+
+    case "wait": {
+      const found = await lead(words[0]);
+      if (typeof found === "string") return fail(found);
+      const seconds = Math.min(Math.max(Number(text(flags.timeout) ?? 540) || 540, 5), 3600);
+      return waitFor(found.terminalId, seconds);
+    }
+
+    case "say": {
+      const [given, ...rest] = words;
+      const message = rest.join(" ").trim();
+      const found = await lead(given);
+      if (typeof found === "string") return fail(found);
+      if (!message) return fail(`Usage: ${CLIENT_BIN} say <lead> <message>`);
+      if (found.ended) return fail("That session has ended.");
+      const sent = await deps.send(found.terminalId, message);
+      return sent ? ok([`Sent to ${found.terminalId}. \`${CLIENT_BIN} wait ${found.terminalId}\` waits for its answer.`], { sent: true }) : fail("Orca did not take the message: the lead's terminal may be gone.");
+    }
+
+    case "confirm": {
+      const found = await lead(words[0]);
+      if (typeof found === "string") return fail(found);
+      if (!found.pendingBrief || found.pendingBrief.confirmed) return fail("No brief waits for confirmation in that session.");
+      const result = await api.confirmBrief({ terminalId: found.terminalId });
+      return result.ok ? ok([`Confirmed "${found.pendingBrief.brief.title}". The lead starts the team now.`], result) : fail("The brief could not be confirmed.");
+    }
+
+    case "mode": {
+      const [given, mode] = words;
+      const found = await lead(given);
+      if (typeof found === "string") return fail(found);
+      if (!mode || !isTeamMode(mode)) return fail(`Usage: ${CLIENT_BIN} mode <lead> <${TEAM_MODES.join("|")}>`);
+      const result = await api.setMode({ terminalId: found.terminalId, mode });
+      return result.ok ? ok([`The session runs in ${mode} mode now.`], result) : fail(result.error ?? "The mode could not be changed.");
+    }
+
+    case "report": {
+      const given = words[0];
+      const list = await leads();
+      const found = given ? pickLead(list, given) : pickLead(list, undefined);
+      const runId = typeof found === "string" ? given : found.run?.id;
+      if (!runId) return fail(typeof found === "string" ? found : "That session has no run yet.");
+      const run = await api.runDetail({ runId });
+      if (!run) return fail(typeof found === "string" ? found : `No run ${runId}.`);
+      if (flags.open) await api.openReport({ runId: run.id });
+      if (flags.browser) {
+        const opened = await api.openInBrowser({ runId: run.id });
+        if (!opened.ok) return fail(opened.error ?? "The report could not be opened in the browser.");
+        return ok([...reportLines(run), "", `Opened in the browser: ${opened.url}`], { run, url: opened.url });
+      }
+      return ok(reportLines(run), { run });
+    }
+
+    case "end": {
+      const found = await lead(words[0]);
+      if (typeof found === "string") return fail(found);
+      await api.endSession({ terminalId: found.terminalId });
+      return ok([`Ended the session ${found.terminalId} and closed its run. Its agents stay open in Orca.`], { ended: true });
+    }
+
+    default:
+      return fail(`Unknown command "${request.command}".\n\n${CLIENT_HELP}`);
+  }
+}

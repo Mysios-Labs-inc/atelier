@@ -21,6 +21,34 @@ omp supports.
 | [`presets/`](presets/) | Commission presets (fix, feature, epic, review, debug, chore) as Ensemble team files |
 | [`config/`](config/) | Example omp role maps: Claude only, and Anthropic → Codex → Grok |
 | [`plugins/atelier/`](plugins/atelier/) | The omp plugin: skills and a reviewer agent for each step of a commission |
+| `orca-plugin.json`, [`src/`](src/), [`dist/`](dist/) | The engine: the Atelier Orca plugin that runs commissions (a fork of Ensemble) |
+
+## Install the engine (Orca)
+
+```sh
+orca plugin install Mysios-Labs-inc/atelier
+```
+
+Orca shows what the plugin is granted and the command to approve it. The engine is a hard fork of
+[Ensemble](https://github.com/DueGin/orca-ensemble) with these changes:
+
+- **Named Atelier:** start a commission from the Atelier panel, with `@atelier` as the first line of a
+  new agent's prompt, or from any shell with the `atelier` command (Command palette → "Atelier:
+  Install the atelier command"). Agents reach it through `atelier-team`. It can run next to Ensemble.
+- **Never skips permissions:** members keep the permission mode Orca launches them with (Settings →
+  Agents). Ensemble ran terminal members with full access.
+- **Ships the presets:** the six presets in `presets/` are added on first start; a preset of the same
+  name you already have is kept.
+- **Caps hands across commissions:** at most `maxHands` members work at once over every open session
+  (Settings → Plugins → Atelier, default 4). A lead that would go over is told to wait.
+- **Prove and review:** hands prove their work with the checks that cover it, integration tests
+  included, and report what they could not verify; leads review with the `atelier-reviewer` agent.
+
+The rest of Ensemble's design (team and delegation modes, the task board, worktree members, CI watch,
+run reports) is unchanged; its manual is in [`docs/ENGINE.md`](docs/ENGINE.md).
+
+Develop: `npm ci`, then `npm run typecheck`, `npm test` and `npm run build` (the built `dist/` is
+committed so Orca can install from Git).
 
 ## Install the skills (omp)
 
@@ -44,24 +72,20 @@ model. Orca passes the role to omp (`orca agent launch --agent omp --model @task
 `config.yml` decides which model each role runs and what it falls back to. Change providers in one
 place and every preset follows. Use whatever providers you have: the roles stay the same.
 
-To use the presets today with the [Ensemble](https://github.com/DueGin/orca-ensemble) Orca plugin:
+The engine adds the presets on its first start. Start a commission with one:
 
 ```sh
-orca-ensemble presets save presets/fix.team.json
-orca-ensemble start ~/code/app --preset fix "The waitlist asks for a date it does not need"
+atelier start ~/code/app --preset fix "The waitlist asks for a date it does not need"
 ```
 
 Then merge a role map from [`config/`](config/) into `~/.omp/agent/config.yml` so each role resolves
-to a model you can run.
-
-Every preset passes Ensemble's own check (`orca-ensemble presets save`), and omp resolves the role
-names they use (`omp --model @task`, `omp --model @review`).
+to a model you can run. A test checks that every shipped preset is a valid team file naming roles,
+and omp resolves those roles (`omp --model @task`, `omp --model @review`).
 
 ## Status
 
-The rules, the design, the presets and the omp skills are usable now. The engine (an Orca plugin
-that runs the commission lifecycle with a global cap on hands, file claims, a prove step and cleanup)
-is planned; see [`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
+The rules, the design, the presets, the omp skills and the engine are usable now. Next: a metrics
+view on the board, and an always-on host; see [`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
 
 ## Credits
 

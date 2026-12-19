@@ -1,0 +1,111 @@
+# Atelier design
+
+Atelier is built in five layers. Each layer reuses an existing open tool where one exists; see
+[`NOTICE.md`](../NOTICE.md) for where each idea comes from.
+
+```
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 5 REACH    always-on host · reaching the shop from a phone              later │
+│ 4 BOARD    what waits on the master: queue capped at 5, lanes by project,     │
+│            who is working, metrics                                            │
+│ 3 ENGINE   the commission lifecycle as an Orca plugin                         │
+│ 2 METHOD   how each step is done well: rubrics and skills for omp             │
+│ 1 HARNESS  omp: roles, routing, rules, task agents                            │
+└───────────────────────────────────────────────────────────────────────────────┘
+```
+
+## 1. Harness: omp
+
+Every agent in the shop runs in omp, so one harness reaches every provider you have signed in to.
+omp maps **roles** to models in `~/.omp/agent/config.yml`:
+
+| Role | Used by | Notes |
+|---|---|---|
+| `@plan` | Foreman | Strong model, supervised |
+| `@slow` | Foreman on hard debugging | Strongest model, supervised |
+| `@task` | Hands | Cheap model; its fallbacks must never be a bigger model, since hands run unattended |
+| `@review` | Reviewers | Best when it is a different model family from `@task` |
+
+Orca's `orca agent launch --agent omp --model @task` passes a role straight to omp, so presets and
+tools name roles and the routing lives in one file. Each role's `retry.fallbackChains` entry says
+where work goes when a provider's quota runs out. See [`config/`](../config/) for examples.
+
+## 2. Method
+
+The quality of each step comes from short, reusable instructions, not from more agents:
+
+- **Intake rubric:** restate the goal, separate it from the proposed solution, one question at a
+  time, name the riskiest assumption.
+- **Review rubric:** risk order; required, suggestion or nit; each required finding with scenario,
+  evidence and how to verify. See [`ATELIER.md`](ATELIER.md#review-rubric).
+- **Adversarial review** for large pieces: several models try to break the diff, and only findings a
+  run proves are kept.
+- **Corrections become checks:** mine past sessions for corrections made twice and encode each one as
+  a lint rule, type, test or CI check.
+- **Decision log:** "Decided: X, because Y" in the issue or PR.
+
+These ship as an omp skills marketplace (planned) so that `omp plugin marketplace add MRCORD/atelier`
+installs them.
+
+## 3. Engine: the commission lifecycle
+
+```
+ @atelier <commission> + preset
+   ├─ INTAKE   brief → master confirms
+   ├─ PLAN     pieces, data shape, dependencies; master-only decisions → board
+   ├─ HANDS    one worktree each, launched with `--model @task`
+   ├─ PROVE    checks that cover what each piece touched; push once
+   ├─ REVIEW   `@review` agents with the rubric; adversarial review for big pieces
+   ├─ CI       watched; red goes back to the hand that owns the piece
+   ├─ READY    one item to the master with PRs, SHAs, checks and findings
+   └─ CLOSE    release terminals, prune worktrees, log metrics
+```
+
+The engine records every commission in Orca orchestration (a run, its tasks, each hand's report), so
+any Orca board can show it.
+
+### Several commissions at once
+
+```
+   FOREMAN A (api) ─── hands ─┐
+   FOREMAN B (web) ─── hands ─┼─► shared limits, checked before any hand starts:
+   FOREMAN C (review) ─ hands ─┘     · hands ≤ N across all commissions
+                                     · allowance left (`omp usage`)
+                                     · one commission per repo area, or file claims
+                                     · CI capacity
+```
+
+Each commission has its own foreman. The board shows one queue across all of them, capped at five
+decisions, with lanes by project.
+
+### One commission across several repos
+
+The plan writes the contract first, each repo gets its own hand and PR, the PRs link to each other,
+and the ready item states the merge order.
+
+## Presets
+
+A preset is a commission kind: mode, foreman role, the pool of hands and their limits, and notes the
+foreman treats as hard rules. Presets are [Ensemble](https://github.com/DueGin/orca-ensemble) team
+files and name roles, not models.
+
+| Preset | Mode | Foreman | Hands |
+|---|---|---|---|
+| [`fix`](../presets/fix.team.json) | delegation | `@plan` | `@task` |
+| [`feature`](../presets/feature.team.json) | delegation | `@plan` | `@task` |
+| [`epic`](../presets/epic.team.json) | delegation | `@plan` | `@task`, one per repo |
+| [`review`](../presets/review.team.json) | team | `@plan` | `@task` scout, `@review` lenses |
+| [`debug`](../presets/debug.team.json) | team | `@slow` | `@task` racing hypotheses |
+| [`chore`](../presets/chore.team.json) | delegation | `@task` | `@task` |
+
+## Roadmap
+
+| Phase | What | Form |
+|---|---|---|
+| 0 | Rules, design, presets and role maps (this repository) | Docs and config |
+| 1 | Method: the omp skills marketplace with the rubrics and review skills | Markdown |
+| 2 | Engine: an Orca plugin with presets read from files, a global cap on hands, file claims, the prove and close steps, and decision items for the board | Code |
+| 3 | Board: a metrics view | Code |
+| 4 | Reach: an always-on host and phone access | Setup |
+
+Phases 0 and 1 deliver most of the value without any plugin code.

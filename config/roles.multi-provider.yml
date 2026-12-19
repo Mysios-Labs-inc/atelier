@@ -1,0 +1,24 @@
+# Atelier role map: Anthropic first, then Codex, then Grok.
+# Merge these keys into ~/.omp/agent/config.yml after signing in to each provider in omp (`/login`).
+# Model ids change often: confirm each one with
+#   omp models --json | jq -r '.models[] | select(.provider=="openai-codex" or .provider=="xai-oauth") | .selector'
+# and probe it once (`omp -p --model <id> "ok"`), checking in the session log which model answered:
+# an unknown id falls back to the default model without an error.
+modelRoles:
+  plan: anthropic/claude-opus-5-5:medium     # foreman (supervised)
+  slow: anthropic/claude-opus-5-5:high       # foreman on hard debugging (supervised)
+  task: anthropic/claude-haiku-5-5           # hands (unattended)
+  review: openai-codex/gpt-5.6-luna:high     # reviewers: a different family from the hands
+retry:
+  fallbackChains:
+    plan:
+      - openai-codex/gpt-5.6-luna:high
+    slow:
+      - openai-codex/gpt-5.6-luna:high
+    task:
+      # Never fall back to a bigger Anthropic model: hands run unattended.
+      - openai-codex/gpt-5.6-luna
+      - xai-oauth/grok-4.7
+    review:
+      - xai-oauth/grok-4.7:high
+      - anthropic/claude-sonnet-5-5:high

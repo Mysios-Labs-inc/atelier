@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "name": "debug",
+  "goal": "Find the root cause of one failure. Write down each hypothesis and test it directly; when two fixes that share a premise fail, test the premise. Fix the cause where it starts, with a test that fails without the fix. House rules: docs/ATELIER.md in MRCORD/atelier. Check only what you changed: the typecheck of the package you touched and the tests of the files you changed; never the full local CI, a test command with no arguments, or database-backed suites on this machine. Hands commit on their own branch and push once, after their checks pass. Never deploy, merge, or push to the default branch: the master merges.",
+  "mode": "team",
+  "language": "en",
+  "lead": {
+    "agent": "omp",
+    "model": "@slow",
+    "surface": "terminal"
+  },
+  "roles": [],
+  "candidates": [
+    {
+      "name": "hypothesis-a",
+      "agent": "omp",
+      "model": "@task",
+      "surface": "terminal",
+      "notes": "Good at: testing one stated hypothesis with a reproduction, a log or a minimal experiment, and reporting what the evidence shows.\nDo not give it: a fix before the hypothesis is proven, or work on another hand's hypothesis."
+    },
+    {
+      "name": "hypothesis-b",
+      "agent": "omp",
+      "model": "@task",
+      "surface": "terminal",
+      "notes": "Good at: testing a competing hypothesis in parallel with hypothesis-a.\nDo not give it: a fix before the hypothesis is proven, or work on another hand's hypothesis."
+    }
+  ]
+}

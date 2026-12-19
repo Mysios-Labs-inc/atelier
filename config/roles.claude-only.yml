@@ -1,0 +1,18 @@
+# Atelier role map: Claude only.
+# Merge these keys into ~/.omp/agent/config.yml. Presets name the roles; this file decides the models.
+modelRoles:
+  plan: anthropic/claude-opus-5-5:medium     # foreman (supervised)
+  slow: anthropic/claude-opus-5-5:high       # foreman on hard debugging (supervised)
+  task: anthropic/claude-haiku-5-5           # hands (unattended)
+  review: anthropic/claude-sonnet-5-5:high   # reviewers
+retry:
+  fallbackChains:
+    plan:
+      - anthropic/claude-sonnet-5-5:high
+    slow:
+      - anthropic/claude-sonnet-5-5:high
+    task:
+      # Never fall back to a bigger model: hands run unattended.
+      - anthropic/claude-haiku-4-5
+    review:
+      - anthropic/claude-opus-5-5:medium

@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "name": "review",
+  "goal": "Review one change. Review in order of risk: correctness and security, design fit, tests, readability. Label every finding required, suggestion or nit; each required finding names the scenario, the evidence (file:line or a reproduction) and how to verify the fix. Reviewers find; they do not fix. Read the diff and the code it touches, not the whole repository.",
+  "mode": "team",
+  "language": "en",
+  "lead": {
+    "agent": "omp",
+    "model": "@plan",
+    "surface": "terminal"
+  },
+  "roles": [],
+  "candidates": [
+    {
+      "name": "scout",
+      "agent": "omp",
+      "model": "@task",
+      "surface": "terminal",
+      "notes": "Good at: mapping the diff: what changed, which callers and tests it touches, what the change claims to do. Reports a short map for the other lenses.\nDo not give it: judging the change or any edit."
+    },
+    {
+      "name": "correctness",
+      "agent": "omp",
+      "model": "@review",
+      "surface": "terminal",
+      "notes": "Good at: logic errors, edge cases, wrong assumptions, missing tests on error-prone logic.\nDo not give it: style a linter could enforce, or any edit."
+    },
+    {
+      "name": "failures",
+      "agent": "omp",
+      "model": "@review",
+      "surface": "terminal",
+      "notes": "Good at: silent failures: swallowed errors, fallbacks that hide problems, retries that mask bugs, missing error paths.\nDo not give it: style, or any edit."
+    },
+    {
+      "name": "security",
+      "agent": "omp",
+      "model": "@review",
+      "surface": "terminal",
+      "notes": "Good at: new trust boundaries, input validation, secrets, permissions, dependencies.\nDo not give it: publishing exploit details, or any edit."
+    }
+  ]
+}

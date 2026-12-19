@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "name": "feature",
+  "goal": "Build one feature: name the data shape first, split it into independent pieces, and prove each piece with the checks that cover it. House rules: docs/ATELIER.md in MRCORD/atelier. Check only what you changed: the typecheck of the package you touched and the tests of the files you changed; never the full local CI, a test command with no arguments, or database-backed suites on this machine. Hands commit on their own branch and push once, after their checks pass. Never deploy, merge, or push to the default branch: the master merges.",
+  "mode": "delegation",
+  "language": "en",
+  "lead": {
+    "agent": "omp",
+    "model": "@plan",
+    "surface": "terminal"
+  },
+  "roles": [],
+  "candidates": [
+    {
+      "name": "builder",
+      "agent": "omp",
+      "model": "@task",
+      "surface": "terminal",
+      "notes": "Good at: one bounded piece with a clear spec inside one package: a fix with a reproduction, a field added end to end, test updates, renames, reading code or logs to report back.\nDo not give it: ambiguous or judgment-heavy work, design decisions, changes spanning several packages, database migrations, CI or deploy configuration. The foreman keeps those."
+    },
+    {
+      "name": "investigator",
+      "agent": "omp",
+      "model": "@task",
+      "surface": "terminal",
+      "notes": "Good at: read-only investigation: how a subsystem works, where a change must go, what else it could break. Reports findings with file:line; edits nothing.\nDo not give it: any edit, commit or push."
+    }
+  ]
+}

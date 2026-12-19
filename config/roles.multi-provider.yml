@@ -1,4 +1,5 @@
-# Atelier role map: Anthropic first, then Codex, then Grok.
+# EXAMPLE. Atelier role map: Anthropic first, then Codex, then Grok.
+# The Codex and Grok model ids below are examples and have not been tested here; use the ids your omp lists.
 # Merge these keys into ~/.omp/agent/config.yml after signing in to each provider in omp (`/login`).
 # Model ids change often: confirm each one with
 #   omp models --json | jq -r '.models[] | select(.provider=="openai-codex" or .provider=="xai-oauth") | .selector'

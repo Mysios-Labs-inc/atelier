@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "debug",
-  "goal": "Find the root cause of one failure. Write down each hypothesis and test it directly; when two fixes that share a premise fail, test the premise. Fix the cause where it starts, with a test that fails without the fix. House rules: docs/ATELIER.md in MRCORD/atelier. Check only what you changed: the typecheck of the package you touched and the tests of the files you changed; never the full local CI, a test command with no arguments, or database-backed suites on this machine. Hands commit on their own branch and push once, after their checks pass. Never deploy, merge, or push to the default branch: the master merges.",
+  "goal": "Find the root cause of one failure. Write down each hypothesis and test it directly; when two fixes that share a premise fail, test the premise. Fix the cause where it starts, with a test that fails without the fix. House rules: docs/ATELIER.md in MRCORD/atelier. Check only what you changed: the typecheck of the package you touched and the tests of the files you changed. Heavy suites (the full test run, database-backed or end-to-end tests) run in CI or on a remote box, not on the shared machine. Hands commit on their own branch and push once, after their checks pass. Never deploy, merge, or push to the default branch: the master merges.",
   "mode": "team",
   "language": "en",
   "lead": {

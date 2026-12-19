@@ -38,6 +38,9 @@ orca-ensemble start ~/code/app --preset fix "The waitlist asks for a date it doe
 Then merge a role map from [`config/`](config/) into `~/.omp/agent/config.yml` so each role resolves
 to a model you can run.
 
+Every preset passes Ensemble's own check (`orca-ensemble presets save`), and omp resolves the role
+names they use (`omp --model @task`, `omp --model @review`).
+
 ## Status
 
 The rules, the design and the presets are usable now. The engine (an Orca plugin that runs the

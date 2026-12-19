@@ -1,0 +1,21 @@
+{
+  "name": "atelier",
+  "owner": { "name": "Mysios Labs inc" },
+  "metadata": {
+    "description": "Skills and agents for running an atelier with omp and Orca: a master, a foreman and a few hands."
+  },
+  "plugins": [
+    {
+      "name": "atelier",
+      "description": "Run a commission as foreman, prove a piece before pushing, review with a rubric, and turn repeated corrections into checks.",
+      "version": "0.1.0",
+      "author": { "name": "Mysios Labs inc" },
+      "homepage": "https://github.com/Mysios-Labs-inc/atelier",
+      "repository": "https://github.com/Mysios-Labs-inc/atelier",
+      "license": "MIT",
+      "category": "development",
+      "tags": ["atelier", "orchestration", "review", "orca"],
+      "source": "./plugins/atelier"
+    }
+  ]
+}

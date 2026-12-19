@@ -44,8 +44,10 @@ The quality of each step comes from short, reusable instructions, not from more 
   a lint rule, type, test or CI check.
 - **Decision log:** "Decided: X, because Y" in the issue or PR.
 
-These ship as an omp skills marketplace (planned) so that `omp plugin marketplace add Mysios-Labs-inc/atelier`
-installs them.
+These ship as the `atelier` omp plugin in [`plugins/atelier/`](../plugins/atelier/):
+`omp plugin marketplace add Mysios-Labs-inc/atelier`, then `omp plugin install atelier@atelier`. The
+skills are `atelier-commission`, `atelier-prove`, `atelier-review` and `atelier-correct`; the
+`atelier-reviewer` agent runs on the `@review` role.
 
 ## 3. Engine: the commission lifecycle
 
@@ -102,8 +104,8 @@ files and name roles, not models.
 
 | Phase | What | Form |
 |---|---|---|
-| 0 | Rules, design, presets and role maps (this repository) | Docs and config |
-| 1 | Method: the omp skills marketplace with the rubrics and review skills | Markdown |
+| 0 | Rules, design, presets and role maps (this repository) — done | Docs and config |
+| 1 | Method: the `atelier` omp plugin with the commission, prove, review and correct skills and the reviewer agent — done | Markdown |
 | 2 | Engine: an Orca plugin with presets read from files, a global cap on hands, file claims, the prove and close steps, and decision items for the board | Code |
 | 3 | Board: a metrics view | Code |
 | 4 | Reach: an always-on host and phone access | Setup |

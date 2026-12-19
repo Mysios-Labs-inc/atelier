@@ -20,6 +20,22 @@ omp supports.
 | [`docs/DESIGN.md`](docs/DESIGN.md) | The design: five layers, the commission lifecycle, running several commissions at once, the roadmap |
 | [`presets/`](presets/) | Commission presets (fix, feature, epic, review, debug, chore) as Ensemble team files |
 | [`config/`](config/) | Example omp role maps: Claude only, and Anthropic → Codex → Grok |
+| [`plugins/atelier/`](plugins/atelier/) | The omp plugin: skills and a reviewer agent for each step of a commission |
+
+## Install the skills (omp)
+
+```sh
+omp plugin marketplace add Mysios-Labs-inc/atelier
+omp plugin install atelier@atelier
+```
+
+| Skill or agent | Use |
+|---|---|
+| `atelier-commission` | Run a commission as foreman: intake, plan, hands, review, ready, close |
+| `atelier-prove` | A hand proves its piece with the checks that cover it, then pushes once |
+| `atelier-review` | The foreman reviews a piece; large or risky pieces get several lenses |
+| `atelier-correct` | Turn a correction made twice into a check |
+| `atelier-reviewer` (agent) | Reviews a diff with the rubric on the `@review` role; finds, never fixes |
 
 ## Presets name roles, not models
 
@@ -43,9 +59,9 @@ names they use (`omp --model @task`, `omp --model @review`).
 
 ## Status
 
-The rules, the design and the presets are usable now. The engine (an Orca plugin that runs the
-commission lifecycle with a global cap on hands, file claims, a prove step and cleanup) and the
-skills marketplace for omp are planned; see [`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
+The rules, the design, the presets and the omp skills are usable now. The engine (an Orca plugin
+that runs the commission lifecycle with a global cap on hands, file claims, a prove step and cleanup)
+is planned; see [`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
 
 ## Credits
 

@@ -1,0 +1,8 @@
+{
+  "name": "atelier",
+  "version": "0.1.0",
+  "description": "Atelier method for omp: run a commission as foreman, prove a piece before pushing, review with a rubric, and turn repeated corrections into checks.",
+  "author": { "name": "Mysios Labs inc" },
+  "homepage": "https://github.com/Mysios-Labs-inc/atelier",
+  "license": "MIT"
+}

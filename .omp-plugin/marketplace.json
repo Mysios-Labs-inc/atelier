@@ -8,7 +8,7 @@
     {
       "name": "atelier",
       "description": "Run a commission as foreman, prove a piece before pushing, review with a rubric, and turn repeated corrections into checks.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": { "name": "Mysios Labs inc" },
       "homepage": "https://github.com/Mysios-Labs-inc/atelier",
       "repository": "https://github.com/Mysios-Labs-inc/atelier",

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "epic",
-  "goal": "Deliver one change across several repositories: write the contract (API types, schemas) first, give each repository its own hand and PR, link the PRs, and state the merge order in the final report. House rules: docs/ATELIER.md in Mysios-Labs-inc/atelier. Check only what you changed: the typecheck of the package you touched and the tests of the files you changed. Heavy suites (the full test run, database-backed or end-to-end tests) run in CI or on a remote box, not on the shared machine. Hands commit on their own branch and push once, after their checks pass. Never deploy, merge, or push to the default branch: the master merges.",
+  "goal": "Deliver one change across several repositories: write the contract (API types, schemas) first, give each repository its own hand and PR, link the PRs, and state the merge order in the final report. House rules: docs/ATELIER.md in Mysios-Labs-inc/atelier. Check only what you changed: the typecheck of the package you touched and the tests of the files you changed. Heavy suites (the full test run, database-backed or end-to-end tests) run in CI or on a remote box, not on the shared machine. Hands commit on their own branch and report; the foreman reviews each branch, then pushes it once and opens the PR. Never deploy, merge, or push to the default branch: the master merges.",
   "mode": "delegation",
   "language": "en",
   "lead": {

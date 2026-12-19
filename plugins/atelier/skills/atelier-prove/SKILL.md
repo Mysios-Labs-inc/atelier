@@ -5,8 +5,9 @@ description: Prove a piece of work before pushing it. Use when you are a hand (a
 
 # Prove a piece before pushing
 
-You push once, after the checks that cover your change pass. Each push restarts CI, so a push that
-fails a check you could have run first costs everyone a CI cycle.
+Your piece is pushed once, after the checks that cover your change pass. Each push restarts CI, so a
+push that fails a check you could have run first costs everyone a CI cycle. If your task says the lead
+pushes (an Atelier engine worktree task), commit and report instead of pushing.
 
 ## 1. Find the checks that cover what you touched
 
@@ -22,15 +23,17 @@ From `git diff --name-only <base>...HEAD`:
 
 - Typechecks, unit tests and lint on the changed files: run them locally.
 - Heavy suites (full test runs, database-backed or end-to-end tests): don't run them on a shared
-  machine. Run only the files that cover your change, on a remote box or in a container, or push to a
-  draft PR and let CI run them, and say which you did.
+  machine. Run only the files that cover your change, on a remote box or in a container; where you
+  push yourself, you may push to a draft PR and let CI run them. Say which you did, or list them under
+  "Not verified" for the lead.
 
 A check that fails: fix the cause and run it again. Don't skip it, weaken it, or mark it as expected
 to fail.
 
-## 3. Push once and report evidence
+## 3. Push once (or commit) and report evidence
 
-Push when every check that covers your change has passed. Then report:
+When every check that covers your change has passed, push, or commit only if the lead pushes. Then
+report:
 
 ```
 Piece: <one line>

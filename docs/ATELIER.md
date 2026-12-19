@@ -43,8 +43,9 @@ orchestration run.
 6. **Every repeated correction becomes a check.** When the foreman or master corrects the same thing
    twice, add a lint rule, type, test or CI check for it. Prose instructions are the weakest guard; use
    them only for what a check cannot express.
-7. **Push once.** A hand pushes after its local checks pass, not commit by commit, so CI does not cancel
-   and restart on every push.
+7. **Push once.** A piece is pushed after its checks pass and the foreman has reviewed it, not commit by
+   commit, so CI does not cancel and restart on every push. With the engine the hand commits and the
+   foreman pushes.
 8. **Close what you open.** When a commission ends, settle its tasks, release its terminals and remove
    merged worktrees. Stale state hides what is actually waiting.
 

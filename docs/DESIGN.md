@@ -56,7 +56,7 @@ skills are `atelier-commission`, `atelier-prove`, `atelier-review` and `atelier-
    ├─ INTAKE   brief → master confirms
    ├─ PLAN     pieces, data shape, dependencies; master-only decisions → board
    ├─ HANDS    one worktree each, launched with `--model @task`
-   ├─ PROVE    checks that cover what each piece touched; push once
+   ├─ PROVE    checks that cover what each piece touched; the hand commits, reports evidence
    ├─ REVIEW   `@review` agents with the rubric; adversarial review for big pieces
    ├─ CI       watched; red goes back to the hand that owns the piece
    ├─ READY    one item to the master with PRs, SHAs, checks and findings

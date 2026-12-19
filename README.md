@@ -64,7 +64,7 @@ omp plugin install atelier@atelier
 | Skill or agent | Use |
 |---|---|
 | `atelier-commission` | Run a commission as foreman: intake, plan, hands, review, ready, close |
-| `atelier-prove` | A hand proves its piece with the checks that cover it, then pushes once |
+| `atelier-prove` | A hand proves its piece with the checks that cover it and reports evidence; each piece is pushed once |
 | `atelier-review` | The foreman reviews a piece; large or risky pieces get several lenses |
 | `atelier-correct` | Turn a correction made twice into a check |
 | `atelier-reviewer` (agent) | Reviews a diff with the rubric on the `@review` role; finds, never fixes |

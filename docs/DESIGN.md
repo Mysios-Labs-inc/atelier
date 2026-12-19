@@ -106,7 +106,7 @@ files and name roles, not models.
 |---|---|---|
 | 0 | Rules, design, presets and role maps (this repository) — done | Docs and config |
 | 1 | Method: the `atelier` omp plugin with the commission, prove, review and correct skills and the reviewer agent — done | Markdown |
-| 2 | Engine: the Atelier Orca plugin (a fork of Ensemble) with shipped presets, a global cap on hands, no permission skipping, and prove and review steps — built and tested, not yet run end to end. Still open: decision items for the board | Code |
+| 2 | Engine: the Atelier Orca plugin (a fork of Ensemble) with shipped presets, a global cap on hands, no permission skipping, and prove and review steps — done; one live commission run, PR and CI steps not yet. Still open: decision items for the board | Code |
 | 3 | Board: a metrics view | Code |
 | 4 | Reach: an always-on host and phone access | Setup |
 

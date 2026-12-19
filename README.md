@@ -88,9 +88,12 @@ and omp resolves those roles (`omp --model @task`, `omp --model @review`).
 
 ## Status
 
-The rules, the design, the presets and the omp skills are usable now. The engine builds, passes its
-tests and installs, but has not yet run a commission end to end in Orca. Next: decision items and a
-metrics view on the board, and an always-on host; see [`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
+The rules, the design, the presets, the omp skills and the engine are usable now. The engine has run a
+`fix` commission end to end in Orca on a local repository: an `@plan` lead, an `@task` hand, the hand's
+evidence report and the lead's review. The PR and CI steps have not run under Atelier yet, and with an
+omp lead the run summary shows omp's status bar
+([#1](https://github.com/Mysios-Labs-inc/atelier/issues/1)). Next: decision items and a metrics view
+on the board, and an always-on host; see [`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
 
 ## Credits
 

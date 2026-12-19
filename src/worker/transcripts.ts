@@ -1,6 +1,6 @@
 // What an agent last said, and what the user typed: from Claude's session transcript when there is one, else from the
 // agent's terminal screen.
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ChatMessage } from "../shared/collab";
@@ -80,6 +80,91 @@ export async function claudeTurn(cwd: string, sessionId: string | null | undefin
     return { found: true, ended: last?.stop === "end_turn", endedAt: last?.at ?? 0, text };
   }
   return { found: false, ended: false, endedAt: 0, text: "" };
+}
+
+/** omp's session folders: `$PI_CODING_AGENT_DIR/sessions`, else `~/.omp/agent/sessions`. */
+function ompSessionsRoot(): string {
+  return join(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".omp", "agent"), "sessions");
+}
+
+/**
+ * The folders omp most likely keeps a working directory's sessions in: `-<path below home>` for a folder in the home
+ * directory, `--<path>--` elsewhere ("/" and ":" become "-"). omp has more cases (temp folders, hashed names), so a
+ * session not found there is looked up in every folder.
+ */
+function ompSessionDirs(root: string, cwd: string): string[] {
+  const home = homedir();
+  const dash = (path: string) => path.replace(/^[/\\]+/, "").replace(/[/\\:]/g, "-");
+  const names = new Set<string>();
+  for (const path of new Set([cwd, cwd.replace(/^\/private\//, "/")])) {
+    if (path === home) names.add("-");
+    else if (path.startsWith(`${home}/`)) names.add(`-${dash(path.slice(home.length))}`);
+    names.add(`--${dash(path)}--`);
+  }
+  return [...names].map((name) => join(root, name));
+}
+
+/** Session files found once: a session id always names the same file. */
+const ompFiles = new Map<string, string>();
+/** When each session id was last looked up in every folder and not found: not looked up there again for a minute. */
+const ompMisses = new Map<string, number>();
+const OMP_MISS_MS = 60_000;
+
+/** The file of an omp session (`<time>_<session id>.jsonl`), or null when no folder has it. */
+async function ompSessionFile(cwd: string, sessionId: string): Promise<string | null> {
+  const known = ompFiles.get(sessionId);
+  if (known) return known;
+  const root = ompSessionsRoot();
+  const suffix = `_${sessionId}.jsonl`;
+  const findIn = async (dir: string) => (await readdir(dir).catch(() => [] as string[])).find((name) => name.endsWith(suffix));
+  const likely = ompSessionDirs(root, cwd);
+  const scanAll = Date.now() - (ompMisses.get(sessionId) ?? 0) >= OMP_MISS_MS;
+  const others = scanAll ? (await readdir(root).catch(() => [] as string[])).map((name) => join(root, name)).filter((dir) => !likely.includes(dir)) : [];
+  for (const dir of [...likely, ...others]) {
+    const name = await findIn(dir);
+    if (!name) continue;
+    const file = join(dir, name);
+    ompFiles.set(sessionId, file);
+    ompMisses.delete(sessionId);
+    return file;
+  }
+  if (scanAll) ompMisses.set(sessionId, Date.now());
+  return null;
+}
+
+/**
+ * The last turn of an omp session, as claudeTurn reads Claude's: the text of the last assistant message since the
+ * user's last message, whether that message ended the turn (any stop reason but a tool call), and when it was written.
+ */
+export async function ompTurn(cwd: string, sessionId: string | null | undefined): Promise<{ found: boolean; ended: boolean; endedAt: number; text: string }> {
+  const missing = { found: false, ended: false, endedAt: 0, text: "" };
+  if (!sessionId) return missing;
+  const file = await ompSessionFile(cwd, sessionId);
+  if (!file) return missing;
+  let raw: string;
+  try {
+    raw = await readFile(file, "utf8");
+  } catch {
+    ompFiles.delete(sessionId);
+    return missing;
+  }
+  let last: { at: number; stop: string | null } | null = null;
+  let text = "";
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const entry = JSON.parse(line) as { type?: string; timestamp?: string; message?: { role?: string; content?: unknown; stopReason?: string | null } };
+      if (entry.type !== "message") continue;
+      if (entry.message?.role === "user" && textOf(entry.message.content)) text = "";
+      if (entry.message?.role !== "assistant") continue;
+      last = { at: entry.timestamp ? Date.parse(entry.timestamp) : 0, stop: entry.message.stopReason ?? null };
+      const said = textOf(entry.message.content);
+      if (said) text = said;
+    } catch {
+      // A partial last line while omp writes.
+    }
+  }
+  return { found: true, ended: last !== null && last.stop !== "toolUse", endedAt: last?.at ?? 0, text };
 }
 
 const CHROME = /^[\s─━│┃╭╮╰╯┌┐└┘├┤┬┴┼═║]*$/;

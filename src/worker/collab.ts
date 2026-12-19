@@ -26,7 +26,7 @@ import { branchHints, failureOf, findPr, ghStatus, GhError, instaboxJobs, prChec
 import { detectOrchestration, Orchestra, resetOrchestrationSupport } from "./orchestra";
 import { prLine } from "./pr-lines";
 import { asActor, newLaunchId, type LeadSession, type MemberSession, type SessionRole, type Store } from "./store";
-import { claudeTranscript, claudeTurn, lastReplyFromScreen, typedAfter } from "./transcripts";
+import { claudeTranscript, claudeTurn, lastReplyFromScreen, ompTurn, typedAfter } from "./transcripts";
 
 const BOARD_LIMIT = 24_000;
 
@@ -418,8 +418,15 @@ async function lastMessage(id: string): Promise<string | null> {
   }
   const member = store.member(id);
   const lead = member ? store.lead(member.leadTerminalId) : store.lead(id);
+  const agent = member?.agent ?? lead?.team.lead.agent ?? orca().agents.get(id)?.agent ?? null;
+  if (agent === "omp" && lead) {
+    // omp draws in the alternate screen, so its terminal holds only the status bar: its session file has the reply.
+    const sessionId = orca().agents.get(id)?.sessionId ?? (member ? member.agentSessionId : lead.agentSessionId) ?? null;
+    const said = (await ompTurn(member?.worktree?.path ?? lead.path, sessionId)).text;
+    if (said) return said;
+  }
   const sessionId = orca().agents.get(id)?.sessionId ?? null;
-  if (lead && sessionId) {
+  if (lead && sessionId && agent !== "omp") {
     const transcript = await claudeTranscript(lead.path, sessionId);
     const last = transcript?.filter((message) => message.role === "assistant").at(-1)?.text;
     if (last) return last;
@@ -441,6 +448,11 @@ async function turnEnded(terminalId: string, since: number): Promise<{ ended: bo
     if (!sessionId) return { ended: null, text: null };
     const turn = await claudeTurn(lead.path, sessionId);
     if (turn.found) return { ended: turn.ended && turn.endedAt >= since - 2000, text: turn.text || null };
+  }
+  if (agent === "omp" && lead) {
+    const turn = await ompTurn(member?.worktree?.path ?? lead.path, sessionId ?? member?.agentSessionId ?? null);
+    // Only a message written since `since` tells: an older one (or none) leaves it to the idle check.
+    if (turn.found && turn.endedAt >= since - 2000) return { ended: turn.ended, text: turn.ended ? turn.text || null : null };
   }
   return { ended: null, text: null };
 }

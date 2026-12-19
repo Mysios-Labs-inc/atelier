@@ -9708,7 +9708,7 @@ var Store = class {
 var newLaunchId = () => `L${Math.floor(Math.random() * 4294967296).toString(16).padStart(8, "0").toUpperCase()}`;
 
 // src/worker/transcripts.ts
-import { readFile as readFile2 } from "node:fs/promises";
+import { readdir as readdir2, readFile as readFile2 } from "node:fs/promises";
 import { homedir as homedir4 } from "node:os";
 import { join as join5 } from "node:path";
 function claudeProjectDirs(cwd) {
@@ -9772,6 +9772,72 @@ async function claudeTurn(cwd, sessionId) {
     return { found: true, ended: last?.stop === "end_turn", endedAt: last?.at ?? 0, text: text2 };
   }
   return { found: false, ended: false, endedAt: 0, text: "" };
+}
+function ompSessionsRoot() {
+  return join5(process.env.PI_CODING_AGENT_DIR || join5(homedir4(), ".omp", "agent"), "sessions");
+}
+function ompSessionDirs(root, cwd) {
+  const home2 = homedir4();
+  const dash = (path) => path.replace(/^[/\\]+/, "").replace(/[/\\:]/g, "-");
+  const names = /* @__PURE__ */ new Set();
+  for (const path of /* @__PURE__ */ new Set([cwd, cwd.replace(/^\/private\//, "/")])) {
+    if (path === home2) names.add("-");
+    else if (path.startsWith(`${home2}/`)) names.add(`-${dash(path.slice(home2.length))}`);
+    names.add(`--${dash(path)}--`);
+  }
+  return [...names].map((name2) => join5(root, name2));
+}
+var ompFiles = /* @__PURE__ */ new Map();
+var ompMisses = /* @__PURE__ */ new Map();
+var OMP_MISS_MS = 6e4;
+async function ompSessionFile(cwd, sessionId) {
+  const known = ompFiles.get(sessionId);
+  if (known) return known;
+  const root = ompSessionsRoot();
+  const suffix = `_${sessionId}.jsonl`;
+  const findIn = async (dir) => (await readdir2(dir).catch(() => [])).find((name2) => name2.endsWith(suffix));
+  const likely = ompSessionDirs(root, cwd);
+  const scanAll = Date.now() - (ompMisses.get(sessionId) ?? 0) >= OMP_MISS_MS;
+  const others = scanAll ? (await readdir2(root).catch(() => [])).map((name2) => join5(root, name2)).filter((dir) => !likely.includes(dir)) : [];
+  for (const dir of [...likely, ...others]) {
+    const name2 = await findIn(dir);
+    if (!name2) continue;
+    const file = join5(dir, name2);
+    ompFiles.set(sessionId, file);
+    ompMisses.delete(sessionId);
+    return file;
+  }
+  if (scanAll) ompMisses.set(sessionId, Date.now());
+  return null;
+}
+async function ompTurn(cwd, sessionId) {
+  const missing = { found: false, ended: false, endedAt: 0, text: "" };
+  if (!sessionId) return missing;
+  const file = await ompSessionFile(cwd, sessionId);
+  if (!file) return missing;
+  let raw;
+  try {
+    raw = await readFile2(file, "utf8");
+  } catch {
+    ompFiles.delete(sessionId);
+    return missing;
+  }
+  let last = null;
+  let text2 = "";
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const entry = JSON.parse(line);
+      if (entry.type !== "message") continue;
+      if (entry.message?.role === "user" && textOf(entry.message.content)) text2 = "";
+      if (entry.message?.role !== "assistant") continue;
+      last = { at: entry.timestamp ? Date.parse(entry.timestamp) : 0, stop: entry.message.stopReason ?? null };
+      const said = textOf(entry.message.content);
+      if (said) text2 = said;
+    } catch {
+    }
+  }
+  return { found: true, ended: last !== null && last.stop !== "toolUse", endedAt: last?.at ?? 0, text: text2 };
 }
 var CHROME = /^[\s─━│┃╭╮╰╯┌┐└┘├┤┬┴┼═║]*$/;
 function lastReplyFromScreen(lines) {
@@ -10066,8 +10132,14 @@ async function lastMessage(id) {
   }
   const member = store.member(id);
   const lead = member ? store.lead(member.leadTerminalId) : store.lead(id);
+  const agent = member?.agent ?? lead?.team.lead.agent ?? orca().agents.get(id)?.agent ?? null;
+  if (agent === "omp" && lead) {
+    const sessionId2 = orca().agents.get(id)?.sessionId ?? (member ? member.agentSessionId : lead.agentSessionId) ?? null;
+    const said = (await ompTurn(member?.worktree?.path ?? lead.path, sessionId2)).text;
+    if (said) return said;
+  }
   const sessionId = orca().agents.get(id)?.sessionId ?? null;
-  if (lead && sessionId) {
+  if (lead && sessionId && agent !== "omp") {
     const transcript = await claudeTranscript(lead.path, sessionId);
     const last = transcript?.filter((message) => message.role === "assistant").at(-1)?.text;
     if (last) return last;
@@ -10084,6 +10156,10 @@ async function turnEnded(terminalId, since) {
     if (!sessionId) return { ended: null, text: null };
     const turn = await claudeTurn(lead.path, sessionId);
     if (turn.found) return { ended: turn.ended && turn.endedAt >= since - 2e3, text: turn.text || null };
+  }
+  if (agent === "omp" && lead) {
+    const turn = await ompTurn(member?.worktree?.path ?? lead.path, sessionId ?? member?.agentSessionId ?? null);
+    if (turn.found && turn.endedAt >= since - 2e3) return { ended: turn.ended, text: turn.ended ? turn.text || null : null };
   }
   return { ended: null, text: null };
 }
@@ -12066,11 +12142,11 @@ ${text2}`;
 
 // src/worker/teams.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { mkdir, readdir as readdir2, readFile as readFile4, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir, readdir as readdir3, readFile as readFile4, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join7 } from "node:path";
 async function teamFiles(root) {
   const dir = join7(root, TEAMS_DIR);
-  const names = await readdir2(dir).catch(() => []);
+  const names = await readdir3(dir).catch(() => []);
   const files = [];
   for (const name2 of names.filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
     const file = `${TEAMS_DIR}/${name2}`;
@@ -12124,7 +12200,7 @@ async function seedPresets(orca2, folder) {
   const stored = await orca2.storage.get(SEEDED_KEY).catch(() => null);
   const seeded = new Set(Array.isArray(stored) ? stored.filter((entry) => typeof entry === "string") : []);
   const shipped = [];
-  for (const name2 of (await readdir2(folder).catch(() => [])).filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
+  for (const name2 of (await readdir3(folder).catch(() => [])).filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
     const parsed = parseTeam(await readFile4(join7(folder, name2), "utf8").catch(() => ""));
     if (parsed.ok && !seeded.has(teamTitle(parsed.team))) shipped.push(parsed.team);
   }
@@ -12316,7 +12392,7 @@ var OrcaModels = class {
 // src/worker/preset-edits.ts
 import { createHash as createHash2 } from "node:crypto";
 import { watch } from "node:fs";
-import { mkdir as mkdir2, readdir as readdir3, readFile as readFile5, rm, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir2, readdir as readdir4, readFile as readFile5, rm, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join9 } from "node:path";
 var PRESET_EDIT_DIR = ".agents/runs/presets";
 var STATE_KEY = "presetEdits";
@@ -12363,7 +12439,7 @@ var PresetEdits = class {
     const kept = (await this.state()).roots.filter((root) => this.follow(root));
     await this.save((current) => ({ ...current, roots: kept }));
     for (const root of kept) {
-      const names = await readdir3(join9(root, PRESET_EDIT_DIR)).catch(() => []);
+      const names = await readdir4(join9(root, PRESET_EDIT_DIR)).catch(() => []);
       for (const name2 of names.filter((entry) => entry.endsWith(TEAM_SUFFIX))) await this.sync(root, name2).catch(() => false);
     }
   }

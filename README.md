@@ -44,6 +44,8 @@ Orca shows what the plugin is granted and the command to approve it. The engine 
   A plugin update never changes a preset you already have.
 - **Caps hands across commissions:** at most `maxHands` members work at once over every open session
   (Settings → Plugins → Atelier, default 4). A lead that would go over is told to wait.
+- **Reads omp's session files:** an omp agent's last reply and turn end come from its session file
+  (omp draws in the alternate screen, so its terminal shows only the status bar).
 - **Prove and review:** hands prove their work with the checks that cover it, integration tests
   included, and report what they could not verify; leads review with a review agent when they have
   one (`atelier-reviewer` from the omp plugin below), otherwise themselves.
@@ -90,10 +92,9 @@ and omp resolves those roles (`omp --model @task`, `omp --model @review`).
 
 The rules, the design, the presets, the omp skills and the engine are usable now. The engine has run a
 `fix` commission end to end in Orca on a local repository: an `@plan` lead, an `@task` hand, the hand's
-evidence report and the lead's review. The PR and CI steps have not run under Atelier yet, and with an
-omp lead the run summary shows omp's status bar
-([#1](https://github.com/Mysios-Labs-inc/atelier/issues/1)). Next: decision items and a metrics view
-on the board, and an always-on host; see [`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
+evidence report and the lead's review. The PR and CI steps have not run under Atelier yet. Next:
+decision items and a metrics view on the board, and an always-on host; see
+[`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
 
 ## Credits
 

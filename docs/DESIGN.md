@@ -44,7 +44,7 @@ The quality of each step comes from short, reusable instructions, not from more 
   a lint rule, type, test or CI check.
 - **Decision log:** "Decided: X, because Y" in the issue or PR.
 
-These ship as an omp skills marketplace (planned) so that `omp plugin marketplace add MRCORD/atelier`
+These ship as an omp skills marketplace (planned) so that `omp plugin marketplace add Mysios-Labs-inc/atelier`
 installs them.
 
 ## 3. Engine: the commission lifecycle

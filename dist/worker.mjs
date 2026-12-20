@@ -15105,10 +15105,17 @@ function startWebServer(deps, options = {}) {
     return send(response, 404, "text/plain; charset=utf-8", "Not found.");
   }
   const ready = new Promise((resolve2, reject) => {
+    const retry = options.portRetry ?? { tries: 10, wait: () => new Promise((done) => setTimeout(done, 200)) };
+    let triesLeft = retry.tries;
     const listen = (wanted2, fallback) => {
       const failed2 = (error2) => {
         server.off("listening", listening);
         if (fallback && "code" in error2 && error2.code === "EADDRINUSE") {
+          if (triesLeft > 0) {
+            triesLeft -= 1;
+            void retry.wait().then(() => listen(wanted2, true));
+            return;
+          }
           token = randomBytes4(24).toString("base64url");
           deps.log(`browser report: port ${wanted2} is taken; listening on a free one under a new key (pages opened before need reopening)`);
           listen(0, false);

@@ -121,7 +121,7 @@ describe("the browser report server", () => {
       const html = join(dir, "app.html");
       writeFileSync(html, `<!doctype html><html><head></head><body><div id="root"></div><script>window.__counter = 1;</script></body></html>`);
       const deps = { appHtml: html, leadOfRun: async () => null, handler: () => undefined, log: () => undefined };
-      web = startWebServer(deps, { token: TOKEN, port: taken, portFallback: true });
+      web = startWebServer(deps, { token: TOKEN, port: taken, portFallback: true, portRetry: { tries: 2, wait: async () => undefined } });
       const url = await listening(web);
       expect(web.port()).not.toBe(taken);
       expect((await hit(url)).status).toBe(200);
@@ -134,6 +134,23 @@ describe("the browser report server", () => {
     } finally {
       blocker.close();
     }
+  });
+
+  it("waits for the saved port while the old worker lets go of it, and keeps its key there", async () => {
+    // During a plugin update the old worker can hold the port a moment longer than the new one takes to start.
+    const blocker = createNetServer();
+    await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
+    const held = (blocker.address() as AddressInfo).port;
+    const dir = mkdtempSync(join(tmpdir(), "oat-web-"));
+    const html = join(dir, "app.html");
+    writeFileSync(html, `<!doctype html><html><head></head><body><div id="root"></div><script>window.__counter = 1;</script></body></html>`);
+    // The first wait is when the old worker closes: the next try finds the port free.
+    const wait = () => new Promise<void>((resolve) => blocker.close(() => resolve()));
+    web = startWebServer({ appHtml: html, leadOfRun: async () => null, handler: () => undefined, log: () => undefined }, { token: TOKEN, port: held, portFallback: true, portRetry: { tries: 3, wait } });
+    const url = await listening(web);
+    expect(web.port()).toBe(held);
+    expect(web.token()).toBe(TOKEN);
+    expect((await hit(url)).status).toBe(200);
   });
 
   it("answers 503 with the missing file named when the counter is not built", async () => {

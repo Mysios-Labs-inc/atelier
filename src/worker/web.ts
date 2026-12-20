@@ -164,6 +164,9 @@ export interface WebOptions {
   /** When `port` is taken, listen on a free one instead of failing, under a new token (the loopback server: a saved
    *  port is only a wish, and pages still calling the old one must not reach a live token there). */
   portFallback?: boolean;
+  /** Before falling back, wait for the port this many times (each wait resolves when to try again). During a plugin
+   *  update the old worker may still hold the port for a moment. Default: ten waits of 200 ms. */
+  portRetry?: { tries: number; wait(): Promise<void> };
   /** The key in the URL. */
   token?: string;
   /** Which Host headers to answer, given the port it listens on. Only this machine's own address by default. */
@@ -257,10 +260,17 @@ export function startWebServer(deps: WebDeps, options: WebOptions = {}): WebServ
 
   // The executor form: the plugin targets Node 20 (ES2023), which has no Promise.withResolvers.
   const ready = new Promise<void>((resolve, reject) => {
+    const retry = options.portRetry ?? { tries: 10, wait: () => new Promise<void>((done) => setTimeout(done, 200)) };
+    let triesLeft = retry.tries;
     const listen = (wanted: number, fallback: boolean) => {
       const failed = (error: Error) => {
         server.off("listening", listening);
         if (fallback && "code" in error && error.code === "EADDRINUSE") {
+          if (triesLeft > 0) {
+            triesLeft -= 1;
+            void retry.wait().then(() => listen(wanted, true));
+            return;
+          }
           token = randomBytes(24).toString("base64url");
           deps.log(`browser report: port ${wanted} is taken; listening on a free one under a new key (pages opened before need reopening)`);
           listen(0, false);

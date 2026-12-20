@@ -92,7 +92,8 @@ export function Start({ place, preset, sidebar }: { place: Place; preset?: strin
     return chosen.file && root ? { kind: "file", file: chosen.file, root } : null;
   };
   const worktreeName = worktree.trim() || suggestedWorktree(request);
-  const placeName = where === "worktree" && git ? t("start.newWorktree", { name: worktreeName }) : inFocus ? t("start.thisWorkspace", { name: focused!.name }) : t("start.checkout");
+  // Mid-sentence in the confirm ("Start fix in acme, in the project's checkout"), not the buttons' own labels.
+  const placeName = where === "worktree" && git ? t("start.newWorktree", { name: worktreeName }) : inFocus ? t("start.inWorkspace", { name: focused!.name }) : t("start.inCheckout");
   const missing = !request.trim() ? t("start.needRequest") : !choice.project ? t("start.noProject") : !card ? t("start.noPresets") : null;
   const modeLabel = (chosenMode: ModeChoice) => t(`presets.mode.${chosenMode === "preset" ? card?.mode ?? "auto" : chosenMode}`);
   const loose = inFocus ? focused!.agents.filter((agent) => agent.role === null) : [];

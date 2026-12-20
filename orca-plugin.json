@@ -122,6 +122,22 @@
         "maximum": 32
       },
       {
+        "key": "tailnetCounter",
+        "title": "Counter on your tailnet",
+        "description": "The counter also listens on this Mac's Tailscale address, so a phone on the same tailnet can open it in Safari. Anyone on your tailnet who has the link can act as you do on this Mac: confirm, answer, message and end commissions. Takes effect right away; if it does not, restart the plugin.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "tailnetPort",
+        "title": "Tailnet counter port",
+        "description": "The port the counter uses on the Tailscale address, when \"Counter on your tailnet\" is on.",
+        "type": "integer",
+        "default": 47700,
+        "minimum": 1024,
+        "maximum": 65535
+      },
+      {
         "key": "language",
         "title": "Agent language",
         "description": "The language of the instructions the plugin gives agents, and of their replies, briefs and board posts. A team can set its own.",

@@ -35,6 +35,7 @@
 /* Who the picked figure is, under its own bench. */
 .shop .s-floor-pick { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--s-line); font-size: 12.5px; color: var(--s-soft); }
 .shop .s-floor-pick .s-failed { flex-basis: 100%; margin: 0; }
+.shop .s-floor-pick .s-floor-work { flex-basis: 100%; color: var(--s-fg); overflow-wrap: anywhere; }
 .shop .s-floor-hint { margin-top: 14px; font-size: 12.5px; color: var(--s-muted); }
 /* Two or more idle hands on a bench: a count in a dashed outline, where they would stand. */
 .shop .s-fig-count { display: grid; place-items: center; width: 40px; height: 40px; box-sizing: border-box; border: 1.5px dashed var(--s-idle); border-radius: 10px; font: 600 12px var(--s-mono); color: var(--s-soft); }

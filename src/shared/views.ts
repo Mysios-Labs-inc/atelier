@@ -16,7 +16,7 @@ export interface RunView {
   createdAt: string;
   updatedAt: string;
   brief: { title: string; goal: string; acceptance: string[] } | null;
-  members: { role: string; agentId: string; title: string; state: "working" | "done" | "attention" | "failed"; task: string; retired: boolean; agent: string | null; model: string | null; /** Its worktree branch's PR and CI, once the plugin found one. */ pr: PrCiView | null; /** Why its PR can't be followed (gh missing or signed out, no access, an error that repeats); null when it can. */ ciError: string | null }[];
+  members: { role: string; agentId: string; title: string; state: "working" | "done" | "attention" | "failed"; task: string; retired: boolean; /** When it was last given work. */ dispatchedAt: string; agent: string | null; model: string | null; /** Its worktree branch's PR and CI, once the plugin found one. */ pr: PrCiView | null; /** Why its PR can't be followed (gh missing or signed out, no access, an error that repeats); null when it can. */ ciError: string | null }[];
   tasks: { id: string; title: string; role: string | null; state: "todo" | "doing" | "done" | "dropped"; ownerTitle: string | null; waitingOn: string[]; plan: "pending" | "approved" | "rejected" | null; sentBack: boolean }[];
   posts: { seq: number; round: number; author: string; kind: string; text: string; to: string[]; at: string }[];
   postCount: number;

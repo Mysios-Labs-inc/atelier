@@ -81,7 +81,7 @@ function App() {
           : (
             <>
               {!view && !error ? <Sketch /> : null}
-              {view ? <Counter view={view} place="full" now={now} onDone={load} /> : null}
+              {view ? <Counter view={view} place="full" now={now} onDone={load} focus={new URLSearchParams(location.search).get("for")} /> : null}
             </>
           )}
       </main>

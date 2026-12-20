@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Lane, LaneCommission, WaitItem } from "../src/shared/board";
 import type { DockLane, DockPr, DockRun } from "../src/shared/dock";
 import type { FloorAgent, Pose } from "../src/shared/floor";
-import { benchFigures, dockInOrder, endedInView, lanesInOrder, lookFirst, prNeedsLook, restByKind } from "../src/ui/shop/fold";
+import { benchFigures, dockInOrder, endedInView, focusedWait, lanesInOrder, lookFirst, prNeedsLook, restByKind } from "../src/ui/shop/fold";
 
 const wait = (kind: WaitItem["kind"], terminalId: string): WaitItem => ({
   kind, leadId: "lead", terminalId, project: "acme-web", commission: "Fix the totals", who: null, pr: null, brief: null, ci: null, detail: null, prompt: null, question: null, url: null, since: "2026-12-01T10:00:00.000Z",
@@ -13,11 +13,28 @@ const commission = (leadId: string, waiting: number): LaneCommission => ({
 });
 const lane = (project: string, ...commissions: LaneCommission[]): Lane => ({ project, commissions });
 
-const figure = (title: string, pose: Pose, role: FloorAgent["role"] = "hand"): FloorAgent => ({ terminalId: title, leadId: "lead", role, title, agent: "omp", model: null, pose, commission: "Fix the totals" });
+const figure = (title: string, pose: Pose, role: FloorAgent["role"] = "hand"): FloorAgent => ({ terminalId: title, leadId: "lead", role, title, agent: "omp", model: null, pose, commission: "Fix the totals", piece: null, since: null, onCounter: false });
 
 const pr = (number: number, over: Partial<DockPr> = {}): DockPr => ({ number, title: `PR ${number}`, url: `https://github.com/acme/web/pull/${number}`, author: "ana", draft: false, branch: `b${number}`, ticket: null, checks: "pass", reviewRequested: false, ...over });
 const run = (id: number, conclusion: string | null): DockRun => ({ id, branch: "main", sha: "abc", workflow: "CI", status: "completed", conclusion, url: "https://github.com/acme/web/actions/runs/1", createdAt: "2026-12-01T10:00:00.000Z", rerun: null });
 const dockLane = (project: string, over: Partial<DockLane> = {}): DockLane => ({ project, repo: `acme/${project}`, problem: null, issues: [], prs: [], runs: [run(1, "success")], checkedAt: null, ...over });
+
+describe("focusedWait", () => {
+  const items = [wait("permission", "a"), wait("permission", "b"), wait("question", "lead"), wait("brief", "lead"), wait("ci", "lead"), wait("merge", "lead"), wait("permission", "late")];
+
+  it("finds the most urgent card filed under the terminal, shown among the first five", () => {
+    expect(focusedWait(items, "lead")).toEqual({ item: items[2], folded: false });
+  });
+
+  it("says a card past the first five is folded, so its kind opens", () => {
+    expect(focusedWait(items, "late")).toEqual({ item: items[6], folded: true });
+  });
+
+  it("finds nothing for a terminal with no card, or no terminal asked for", () => {
+    expect(focusedWait(items, "gone")).toBeNull();
+    expect(focusedWait(items, null)).toBeNull();
+  });
+});
 
 describe("restByKind", () => {
   it("counts only the waits past the first five, one group per kind, in the order the kinds first wait", () => {

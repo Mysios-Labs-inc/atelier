@@ -17,7 +17,7 @@ const pr = (number: number, over: Partial<PrCiView> = {}): PrCiView => ({
 });
 
 type RunMember = NonNullable<LeadView["run"]>["members"][number];
-const runMember = (agentId: string, over: Partial<RunMember> = {}): RunMember => ({ role: "builder", agentId, title: agentId, state: "working", task: "", retired: false, agent: "omp", model: "@task", pr: null, ciError: null, ...over });
+const runMember = (agentId: string, over: Partial<RunMember> = {}): RunMember => ({ role: "builder", agentId, title: agentId, state: "working", task: "", retired: false, dispatchedAt: ago(30), agent: "omp", model: "@task", pr: null, ciError: null, ...over });
 
 function lead(id: string, over: Partial<LeadView> = {}, members: RunMember[] = []): LeadView {
   return {

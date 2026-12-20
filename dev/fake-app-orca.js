@@ -149,11 +149,13 @@
     const rooms = CROWD.map(({ project }) => {
       const leads = crowdLeads.filter((lead) => lead.project === project);
       const agents = leads.flatMap((lead) => {
-        const foreman = { terminalId: `${lead.leadId}-f`, leadId: lead.leadId, role: "foreman", title: "fix", agent: "omp", model: "claude-opus-5-5", pose: "working", commission: lead.title };
+        const foreman = { terminalId: `${lead.leadId}-f`, leadId: lead.leadId, role: "foreman", title: "fix", agent: "omp", model: "claude-opus-5-5", pose: "working", commission: lead.title, piece: null, since: null, onCounter: false };
         const crew = Array.from({ length: crews[crowdLeads.indexOf(lead)] }, (_, n) => {
           hands += 1;
           const [agent, model] = marks[hands % marks.length];
-          return { terminalId: `${lead.leadId}-h${n}`, leadId: lead.leadId, role: "hand", title: `${project.split("-").pop()}#${n + 1}`, agent, model, pose: poses[hands % poses.length], commission: lead.title };
+          const pose = poses[hands % poses.length];
+          const busy = pose === "working" || pose === "waits";
+          return { terminalId: `${lead.leadId}-h${n}`, leadId: lead.leadId, role: "hand", title: `${project.split("-").pop()}#${n + 1}`, agent, model, pose, commission: lead.title, piece: busy ? { id: `T${n + 2}`, title: `Piece ${n + 2} of ${lead.title}` } : null, since: busy ? ago(5 + hands * 3) : null, onCounter: false };
         });
         return [foreman, ...crew];
       });
@@ -219,7 +221,9 @@
   }
 
   function fullFloor() {
-    const agent = (terminalId, leadId, role, title, cli, model, pose, commission) => ({ terminalId, leadId, role, title, agent: cli, model, pose, commission });
+    // The foremen's terminals are their commissions', and the hands that wait are the counter's (fullBoard), so the
+    // floor's "Its card on the Counter" finds a card.
+    const agent = (terminalId, leadId, role, title, cli, model, pose, commission, extra = {}) => ({ terminalId, leadId, role, title, agent: cli, model, pose, commission, piece: null, since: null, onCounter: false, ...extra });
     const apiCommission = "Rate-limit the export endpoint";
     const webCommission = "Fix the checkout totals";
     return {
@@ -227,19 +231,19 @@
         {
           project: "acme-api",
           agents: [
-            agent("t-api-lead", "lead-api-1", "foreman", "feature", "omp", "claude-opus-5-5", "working", apiCommission),
-            agent("t-api1", "lead-api-1", "hand", "api#1", "omp", "claude-haiku-5-5", "working", apiCommission),
-            agent("t-api2", "lead-api-1", "hand", "api#2", "claude", "claude-sonnet-5-5", "waits", apiCommission),
+            agent("lead-api-1", "lead-api-1", "foreman", "feature", "omp", "claude-opus-5-5", "working", apiCommission, { onCounter: true }),
+            agent("t-api1", "lead-api-1", "hand", "api#1", "omp", "claude-haiku-5-5", "working", apiCommission, { piece: { id: "T1", title: "Add the limiter middleware to the export route" }, since: ago(25) }),
+            agent("t-builder2", "lead-api-1", "hand", "builder#2", "claude", "claude-sonnet-5-5", "waits", apiCommission, { piece: { id: "T2", title: "Install express-rate-limit" }, since: ago(7), onCounter: true }),
           ],
           commissions: 1,
         },
         {
           project: "acme-web",
           agents: [
-            agent("t-web-lead", "lead-web-1", "foreman", "fix", "omp", "claude-opus-5-5", "working", webCommission),
-            agent("t-web1", "lead-web-1", "hand", "builder#1", "claude", "claude-haiku-5-5", "working", webCommission),
+            agent("lead-web-1", "lead-web-1", "foreman", "fix", "omp", "claude-opus-5-5", "working", webCommission, { onCounter: true }),
+            agent("t-web1", "lead-web-1", "hand", "builder#1", "claude", "claude-haiku-5-5", "working", webCommission, { piece: { id: "T3", title: "Round totals per line, not per order" }, since: ago(40) }),
             agent("t-web3", "lead-web-1", "hand", "builder#3", "codex", "gpt-5.5", "idle", webCommission),
-            agent("t-web4", "lead-web-1", "hand", "builder#4", "gemini", "gemini-2.5-pro", "waits", webCommission),
+            agent("t-deploy1", "lead-web-1", "hand", "deploy#1", "gemini", "gemini-2.5-pro", "waits", webCommission, { piece: { id: "T4", title: "Migrate the staging orders and payments tables" }, since: ago(9), onCounter: true }),
             agent("t-search4", "lead-web-1", "hand", "search#4", "omp", "claude-haiku-5-5", "failed", webCommission),
           ],
           commissions: 1,

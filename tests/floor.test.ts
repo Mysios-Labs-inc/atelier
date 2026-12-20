@@ -18,7 +18,7 @@ function hand(id: string, viewState: ViewMember["state"], run: Partial<RunMember
   const role = "builder";
   return {
     view: { terminalId: id, role, title: `api#${id}`, agent: "omp", model: "anthropic/claude-haiku-5-5", state: viewState, worktree: null },
-    run: { role, agentId: id, title: `api#${id}`, state: "working", task: "", retired: false, agent: "omp", model: "anthropic/claude-haiku-5-5", pr: null, ciError: null, ...run },
+    run: { role, agentId: id, title: `api#${id}`, state: "working", task: "", retired: false, dispatchedAt: "2026-12-20T11:35:00.000Z", agent: "omp", model: "anthropic/claude-haiku-5-5", pr: null, ciError: null, ...run },
   };
 }
 
@@ -114,5 +114,23 @@ describe("the floor", () => {
     expect(floor.rooms[1]!.commissions).toBe(2);
     expect(floor.rooms[1]!.agents.map((agent) => agent.terminalId)).toEqual(["L1", "L2", "m-web-1", "m-web-2"]);
     expect(floor.at).toBe(NOW);
+  });
+
+  it("gives a hand the piece it is doing and when it was given work, and marks the figures with a card on the counter", () => {
+    const lead = commission("L1", "api", [hand("m1", "working"), hand("m2", "blocked"), hand("m3", "done", { state: "done" })]);
+    const task = (id: string, state: "todo" | "doing" | "done", ownerTitle: string | null, title = `Piece ${id}`) => ({ id, title, role: null, state, ownerTitle, waitingOn: [], plan: null, sentBack: false });
+    lead.view.run!.tasks = [task("T1", "done", "api#m1"), task("T2", "doing", "api#m1", "Edit /Users/ana/app/a.ts"), task("T3", "todo", null), task("T4", "doing", "api#m3")];
+    const byId = Object.fromEntries(agentsOf(floorOf([lead], 4, NOW)).map((agent) => [agent.terminalId, agent]));
+
+    // Its doing piece, not a finished one, with home paths as `~`; a hand whose own piece is doing elsewhere gets none.
+    expect(byId.m1!.piece).toEqual({ id: "T2", title: "Edit ~/app/a.ts" });
+    expect(byId.m2!.piece).toBeNull();
+    // When it was given work, for a hand at the bench or with a hand raised; not for an idle hand or the foreman.
+    expect(byId.m1!.since).toBe("2026-12-20T11:35:00.000Z");
+    expect(byId.m2!.since).toBe("2026-12-20T11:35:00.000Z");
+    expect(byId.m3!.since).toBeNull();
+    expect(byId.L1!.since).toBeNull();
+    // The blocked hand's permission card is filed under its terminal; the others have none.
+    expect([byId.m1!.onCounter, byId.m2!.onCounter, byId.m3!.onCounter, byId.L1!.onCounter]).toEqual([false, true, false, false]);
   });
 });

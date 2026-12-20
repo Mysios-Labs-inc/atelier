@@ -181,6 +181,8 @@ html:has(.shop.full) { scroll-padding-top: calc(var(--s-head-h, 57px) + 8px); }
 .s-row-main { min-width: 0; }
 .s-row-t { display: block; max-width: 100%; border: 0; background: none; padding: 0; text-align: left; font-size: 13px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s-row-t:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* The card a link from the floor asked for: outlined in its kind's tone, still (nothing in the shop moves). */
+.shop .s-ask.focused { box-shadow: inset 0 0 0 1.5px var(--k); }
 /* A link on a full page, a button in the sidebar: the same plain title either way. Blue means "working" on the floor. */
 .shop .s-row-t { color: var(--s-fg); text-decoration: none; }
 .shop .s-row-t:hover, .shop .s-row-t:focus-visible { text-decoration: underline; text-underline-offset: 3px; }

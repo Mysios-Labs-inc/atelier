@@ -213,9 +213,11 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   // ----- Commands
   orca.commands.register("atelier.openLatestReport", async () => {
     await store.load();
-    const run = store.allRuns().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-    if (!run) return locale.startsWith("zh") ? "还没有团队运行。" : "No team run yet.";
-    const result = await api.openTicket({ leadId: run.leadAgentId });
+    // The newest commission still running, else the newest one: a commission at its brief has a ticket too.
+    const newest = [...store.leads()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const lead = newest.find((entry) => !entry.endedAt) ?? newest[0];
+    if (!lead) return locale.startsWith("zh") ? "还没有委托。" : "No commission yet.";
+    const result = await api.openTicket({ leadId: lead.terminalId });
     return result.ok ? undefined : result.error;
   });
   orca.commands.register("atelier.openFullScreen", async () => {

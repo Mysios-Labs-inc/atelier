@@ -1,35 +1,29 @@
-// One page per component of a run, laid out for the width they get: the run report's wide tab (Kanban board, chat
-// timeline with an inbox column, card grids) or the sidebar (stacked lists). Each page ends with who uses the component
-// and its history (see ComponentBody).
+// Ensemble's run pages the ticket keeps as its tabs (src/ui/shop/ticket.tsx): the messages, the hands' reports and the
+// foreman's summary, the PRs' checks, the brief and the data flow. Laid out for the width they get: the full screen
+// (chat timeline with an inbox column, card grids) or the sidebar (stacked lists).
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PrCiView } from "../../shared/ci";
-import { flowTotals, type RunComponent, type RunEvent } from "../../shared/flow";
+import { flowTotals, type RunComponent } from "../../shared/flow";
 import type { PendingBriefView, RunDetail } from "../../shared/views";
 import { t } from "../i18n";
 import { BUCKET_TONE, checkTime, ExtLink, prStatus, STATUS_TONE, StatusChip } from "../ci";
 import { AgentAvatar, Badge, Button, Chip, Dot, Empty, Icon, TONE } from "../kit";
 import {
-  aboutText, agoText, Bullets, COMPONENT_ICON, componentColor, componentName, componentsOfRun, durationText, EventRow, Field, History, liveText, LongText, memberTone, partyName, PartyTag, SectionTitle, tint, Usage, type ComponentPage,
+  agoText, Bullets, COMPONENT_ICON, componentColor, componentName, componentsOfRun, durationText, Field, History, LongText, memberTone, partyName, PartyTag, SectionTitle, tint, Usage,
 } from "./common";
 
-type Task = RunDetail["tasks"][number];
 type RunMember = RunDetail["members"][number];
 type Batch = RunDetail["batches"][number];
 interface PageProps {
   run: RunDetail;
   now: number;
-  /** Room for columns: the run report's tab rather than the sidebar. */
+  /** Room for columns: the full screen rather than the sidebar. */
   wide: boolean;
   onFocusAgent?(terminalId: string): void;
 }
 
-const TASK_COLUMNS = ["todo", "doing", "done", "dropped"] as const;
-const TASK_TONE: Record<Task["state"], string> = { todo: "var(--c-tasks)", doing: TONE.working, done: TONE.done, dropped: TONE.idle };
-const PLAN_TONE = { pending: "var(--c-plans)", approved: TONE.done, rejected: TONE.attention } as const;
-const planLabel = (status: keyof typeof PLAN_TONE) => (status === "pending" ? t("flow.plans.pending") : status === "approved" ? t("flow.plans.approved") : t("flow.plans.rejected"));
-const planBadge = (status: keyof typeof PLAN_TONE) => (status === "pending" ? t("session.planPending") : status === "approved" ? t("session.planApproved") : t("session.planRejected"));
 const memberOf = (run: RunDetail, agentId: string | null) => (agentId ? run.members.find((member) => member.agentId === agentId) : undefined);
-const taskNumber = (task: Task) => Number(task.id.replace(/\D/g, "")) || 0;
+
 
 /** A member as a clickable name with its state dot. */
 function MemberTag({ run, agentId, fallback, onFocusAgent }: { run: RunDetail; agentId: string | null; fallback?: string | null; onFocusAgent?(id: string): void }) {
@@ -69,18 +63,7 @@ function Drawer({ title, onClose, children }: { title: ReactNode; onClose(): voi
 }
 
 /** Small label-and-value pairs in a row. */
-function Facts({ items }: { items: readonly (readonly [ReactNode, ReactNode] | null | false)[] }) {
-  return (
-    <dl className="r-facts">
-      {items.filter((item): item is readonly [ReactNode, ReactNode] => !!item).map(([label, value], index) => (
-        <div key={index}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
+
 
 function FileList({ files }: { files: readonly string[] }) {
   return (
@@ -93,219 +76,18 @@ function FileList({ files }: { files: readonly string[] }) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Team mode
 
-function TaskCard({ run, task, now, selected, onSelect, onFocusAgent, children }: { run: RunDetail; task: Task; now: number; selected: boolean; onSelect(): void; onFocusAgent?(id: string): void; children?: ReactNode }) {
-  const sentBack = task.feedback !== "" && task.state !== "done";
-  return (
-    <div
-      className={`r-tcard${selected ? " on" : ""}${task.state === "dropped" ? " dropped" : ""}`}
-      style={tint(TASK_TONE[task.state])}
-      role="button"
-      tabIndex={0}
-      aria-expanded={selected}
-      onClick={onSelect}
-      onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onSelect(); } }}
-    >
-      <div className="r-tcard-top">
-        <span className="r-tid">{task.id}</span>
-        <span className={`r-role${task.role ? "" : " any"}`}>{task.role ?? t("session.anyone")}</span>
-        <span className="grow" />
-        {task.plan ? <Badge tone={PLAN_TONE[task.plan.status]}>{planBadge(task.plan.status)}</Badge> : null}
-      </div>
-      <div className="r-tcard-title">{task.title}</div>
-      {task.ownerTitle || task.waitingOn.length || sentBack ? (
-        <div className="r-tcard-meta">
-          {task.ownerTitle ? <MemberTag run={run} agentId={task.owner} fallback={task.ownerTitle} onFocusAgent={onFocusAgent} /> : null}
-          {task.waitingOn.length ? <Badge tone={TONE.working}><Icon name="hourglass" size={11} />{t("session.waitsFor", { ids: task.waitingOn.join(", ") })}</Badge> : null}
-          {sentBack ? <Badge tone={TONE.attention}><Icon name="undo" size={11} />{t("session.sentBack")}</Badge> : null}
-        </div>
-      ) : null}
-      <div className="r-tcard-foot">
-        <span>{t("flow.tasks.updated", { ago: agoText(task.updatedAt, now) })}</span>
-        {task.files.length ? <span className="r-tcard-files" title={task.files.join("\n")}><Icon name="file" size={11} />{task.files.length}</span> : null}
-        {task.deps.length && !task.waitingOn.length ? <span title={task.deps.join(", ")}><Icon name="check" size={11} />{task.deps.join(", ")}</span> : null}
-      </div>
-      {children ? <div className="r-tcard-more" onClick={(event) => event.stopPropagation()}>{children}</div> : null}
-    </div>
-  );
-}
 
-function TaskDetail({ run, task, now, onFocusAgent }: { run: RunDetail; task: Task; now: number; onFocusAgent?(id: string): void }) {
-  const history = run.events.filter((event) => (event.component === "tasks" || event.component === "plans" || event.component === "split") && event.subject === task.id);
-  return (
-    <div className="r-tdetail">
-      {task.detail && task.detail !== task.title ? <Field label={t("flow.details")}><LongText text={task.detail} lines={12} /></Field> : null}
-      <Facts
-        items={[
-          [t("flow.tasks.role"), task.role ?? t("session.anyone")],
-          [t("flow.tasks.owner"), task.ownerTitle ? <MemberTag run={run} agentId={task.owner} fallback={task.ownerTitle} onFocusAgent={onFocusAgent} /> : "–"],
-          [t("flow.tasks.createdBy"), task.createdBy === "lead" ? t("flow.lead") : task.createdBy],
-          task.deps.length > 0 && [
-            t("flow.tasks.waitsFor"),
-            <span className="r-deps">
-              {task.deps.map((dep) => {
-                const waiting = task.waitingOn.includes(dep);
-                return <span key={dep} className={waiting ? "warn" : "ok"} title={waiting ? t("report.depWaiting") : t("report.depDone")}><Icon name={waiting ? "hourglass" : "check"} size={11} />{dep}</span>;
-              })}
-            </span>,
-          ],
-        ]}
-      />
-      {task.files.length ? <Field label={t("flow.tasks.files")}><FileList files={task.files} /></Field> : null}
-      {task.plan ? (
-        <div className="r-subcard" style={tint(PLAN_TONE[task.plan.status])}>
-          <div className="r-subcard-head">
-            <span className="r-field-label">{t("flow.tasks.plan")}</span>
-            <Badge tone={PLAN_TONE[task.plan.status]}>{planLabel(task.plan.status)}</Badge>
-            {task.plan.status !== "pending" ? <span className="tiny muted">{task.plan.delivered ? t("flow.plans.delivered") : t("flow.plans.notDelivered")}</span> : null}
-          </div>
-          <LongText text={task.plan.text} lines={8} />
-          {task.plan.feedback ? <div className="r-verdict"><b>{t("flow.lead")}:</b> {task.plan.feedback}</div> : null}
-        </div>
-      ) : null}
-      {task.result ? <Field label={t("flow.tasks.result")}><LongText text={task.result} lines={10} /></Field> : null}
-      {task.feedback ? <Callout icon="undo" tone={TONE.attention}><div className="r-field-label">{t("flow.tasks.feedback")}</div><div className="r-text">{task.feedback}</div></Callout> : null}
-      {history.length ? (
-        <Field label={t("flow.history")}>
-          <div className="r-events">{[...history].reverse().map((event) => <EventRow key={event.seq} event={event} members={run.members} mode={run.mode} now={now} />)}</div>
-        </Field>
-      ) : null}
-    </div>
-  );
-}
 
-function TaskTitle({ task }: { task: Task }) {
-  return (
-    <div className="stack" style={{ "--gap": "4px" } as CSSProperties}>
-      <div className="row">
-        <span className="r-tid">{task.id}</span>
-        <Badge tone={TASK_TONE[task.state]}>{t(`session.taskState.${task.state}`)}</Badge>
-      </div>
-      <div className="r-drawer-title">{task.title}</div>
-    </div>
-  );
-}
 
-const columnOrder = (state: Task["state"]) => (a: Task, b: Task) => {
-  if (state === "todo") return a.waitingOn.length - b.waitingOn.length || taskNumber(a) - taskNumber(b);
-  if (state === "done") return b.updatedAt.localeCompare(a.updatedAt);
-  return taskNumber(a) - taskNumber(b);
-};
+
+
+
+
 
 /** The shared task board: a Kanban board when wide, the same columns stacked in the sidebar. */
-export function TasksPage({ run, now, wide, onFocusAgent }: PageProps) {
-  const [role, setRole] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  const roles = [...new Set(run.tasks.map((task) => task.role ?? ""))];
-  const tasks = run.tasks.filter((task) => role === null || (task.role ?? "") === role);
-  const current = selected ? run.tasks.find((task) => task.id === selected) : undefined;
-  const live = run.tasks.filter((task) => task.state !== "dropped");
-  const done = live.filter((task) => task.state === "done").length;
-  if (!run.tasks.length) return <Empty icon="kanban">{t("flow.tasks.none")}</Empty>;
-  const toggle = (id: string) => setSelected((value) => (value === id ? null : id));
-  return (
-    <div className="stack" style={{ "--gap": "12px" } as CSSProperties}>
-      <div className="r-toolbar">
-        <div className="r-progress-line">
-          <span className="strong">{t("report.doneOf", { done, total: live.length })}</span>
-          <span className="r-meter"><span style={{ width: `${live.length ? Math.round((done / live.length) * 100) : 0}%` }} /></span>
-        </div>
-        {roles.length > 1 ? (
-          <div className="r-chips">
-            <Chip on={role === null} onClick={() => setRole(null)}>{t("flow.filterAll")}</Chip>
-            {roles.map((entry) => <Chip key={entry} on={role === entry} color="var(--c-tasks)" onClick={() => setRole(entry)}>{entry || t("session.anyone")}</Chip>)}
-          </div>
-        ) : null}
-      </div>
-      {wide ? (
-        <div className="r-kanban">
-          {TASK_COLUMNS.map((state) => {
-            const list = tasks.filter((task) => task.state === state).sort(columnOrder(state));
-            return (
-              <section key={state} className={`r-kcol${state === "dropped" && !list.length ? " slim" : ""}`} style={tint(TASK_TONE[state])}>
-                <header className="r-kcol-head">
-                  <span className="dot" style={{ "--tone": TASK_TONE[state] } as CSSProperties} />
-                  <span className="grow">{t(`session.taskState.${state}`)}</span>
-                  <span className="r-count">{list.length}</span>
-                </header>
-                <div className="r-kcol-body">
-                  {list.map((task) => <TaskCard key={task.id} run={run} task={task} now={now} selected={task.id === selected} onSelect={() => toggle(task.id)} onFocusAgent={onFocusAgent} />)}
-                  {!list.length ? <div className="r-kcol-empty">{t("report.columnEmpty")}</div> : null}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      ) : (
-        TASK_COLUMNS.map((state) => {
-          const list = tasks.filter((task) => task.state === state).sort(columnOrder(state));
-          if (!list.length) return null;
-          return (
-            <section key={state} className="r-kstack" style={tint(TASK_TONE[state])}>
-              <header className="r-kcol-head">
-                <span className="dot" style={{ "--tone": TASK_TONE[state] } as CSSProperties} />
-                <span className="grow">{t(`session.taskState.${state}`)}</span>
-                <span className="r-count">{list.length}</span>
-              </header>
-              {list.map((task) => (
-                <TaskCard key={task.id} run={run} task={task} now={now} selected={task.id === selected} onSelect={() => toggle(task.id)} onFocusAgent={onFocusAgent}>
-                  {task.id === selected ? <TaskDetail run={run} task={task} now={now} onFocusAgent={onFocusAgent} /> : null}
-                </TaskCard>
-              ))}
-            </section>
-          );
-        })
-      )}
-      {wide && current ? (
-        <Drawer title={<TaskTitle task={current} />} onClose={() => setSelected(null)}>
-          <TaskDetail run={run} task={current} now={now} onFocusAgent={onFocusAgent} />
-        </Drawer>
-      ) : null}
-    </div>
-  );
-}
 
-export function PlansPage({ run, now, wide, onFocusAgent }: PageProps) {
-  const withPlans = run.tasks.filter((task) => task.plan);
-  if (!run.planApproval && !withPlans.length) return <Callout icon="info" tone="var(--muted-fg)">{t("flow.plans.off")}</Callout>;
-  if (!withPlans.length) return <Empty icon="clipboard">{t("flow.plans.none")}</Empty>;
-  const order = { pending: 0, rejected: 1, approved: 2 } as const;
-  const count = (status: keyof typeof order) => withPlans.filter((task) => task.plan!.status === status).length;
-  return (
-    <div className="stack" style={{ "--gap": "12px" } as CSSProperties}>
-      <div className="r-stats">
-        {(["pending", "rejected", "approved"] as const).map((status) => (
-          <div key={status} className="r-stat" style={tint(PLAN_TONE[status])}>
-            <span className="r-stat-num">{count(status)}</span>
-            <span className="r-stat-label">{planLabel(status)}</span>
-          </div>
-        ))}
-      </div>
-      <div className="r-list">
-        {[...withPlans].sort((a, b) => order[a.plan!.status] - order[b.plan!.status] || taskNumber(a) - taskNumber(b)).map((task) => {
-          const plan = task.plan!;
-          return (
-            <article key={task.id} className="r-plan" style={tint(PLAN_TONE[plan.status])}>
-              <header className="r-plan-head">
-                <span className="r-tid">{task.id}</span>
-                <span className="r-plan-title grow">{task.title}</span>
-                <Badge tone={PLAN_TONE[plan.status]}>{planLabel(plan.status)}</Badge>
-              </header>
-              <div className="r-plan-meta">
-                {task.ownerTitle ? <MemberTag run={run} agentId={task.owner} fallback={task.ownerTitle} onFocusAgent={onFocusAgent} /> : null}
-                {plan.status !== "pending" ? <span className={plan.delivered ? "ok" : "warn"}><Icon name={plan.delivered ? "check" : "clock"} size={11} /> {plan.delivered ? t("flow.plans.delivered") : t("flow.plans.notDelivered")}</span> : null}
-                <span className="muted">{t("flow.tasks.updated", { ago: agoText(task.updatedAt, now) })}</span>
-              </div>
-              <div className={wide && plan.feedback ? "r-two" : "stack"}>
-                <Field label={t("flow.tasks.plan")}><LongText text={plan.text} lines={wide ? 10 : 6} /></Field>
-                {plan.feedback ? <Field label={t("flow.lead")}><div className="r-verdict">{plan.feedback}</div></Field> : null}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
+
+
 
 const KIND_TONE: Record<string, string> = { brief: "var(--c-brief)", update: "var(--info)", finding: "var(--warn)", question: "var(--c-plans)", answer: "var(--c-board)", done: "var(--ok)", note: "var(--muted-fg)" };
 const AUTHOR_TONES = ["#60a5fa", "#f472b6", "#34d399", "#f5a524", "#a78bfa", "#22d3ee", "#e879f9", "#84cc16"];
@@ -440,49 +222,7 @@ export function BoardPage({ run, now, wide, onFocusAgent }: PageProps) {
   );
 }
 
-export function ClaimsPage({ run, now, onFocusAgent }: PageProps) {
-  const holders = [...new Set(run.claims.map((claim) => claim.agentId))];
-  const refused = run.events.filter((event) => event.component === "claims" && event.action === "conflict").slice(-8).reverse();
-  return (
-    <div className="stack" style={{ "--gap": "12px" } as CSSProperties}>
-      {!holders.length ? <Empty icon="file-lock">{t("flow.claims.none")}</Empty> : null}
-      <div className="r-grid" style={{ "--min": "300px" } as CSSProperties}>
-        {holders.map((holder) => {
-          const member = memberOf(run, holder);
-          const claims = run.claims.filter((claim) => claim.agentId === holder);
-          const tasks = run.tasks.filter((task) => task.owner === holder && task.state === "doing");
-          return (
-            <article key={holder} className="r-holder">
-              <header className="row between">
-                <MemberTag run={run} agentId={holder} fallback={claims[0]?.role ?? holder} onFocusAgent={onFocusAgent} />
-                <span className="tiny muted">{member?.role ?? claims[0]?.role} · {t("report.paths", { count: claims.length })}</span>
-              </header>
-              <div className="r-claims">
-                {claims.map((claim) => {
-                  const task = tasks.find((entry) => entry.files.includes(claim.path));
-                  return (
-                    <div key={claim.path} className="r-claim">
-                      <Icon name="file-lock" size={13} style={{ color: "var(--c-claims)" }} />
-                      <span className="mono grow r-claim-path">{claim.path}</span>
-                      {task ? <span className="r-tid small" title={task.title}>{task.id}</span> : null}
-                      <span className="tiny muted">{t("flow.claims.since", { ago: agoText(claim.at, now) })}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-      {refused.length ? (
-        <section className="r-panel">
-          <SectionTitle icon="alert">{t("report.refused")}</SectionTitle>
-          <div className="r-events">{refused.map((event) => <EventRow key={event.seq} event={event} members={run.members} mode={run.mode} now={now} showComponent={false} />)}</div>
-        </section>
-      ) : null}
-    </div>
-  );
-}
+
 
 export function BriefPage({ run }: PageProps) {
   const brief = run.brief;
@@ -569,140 +309,13 @@ const runtimeOf = (run: RunDetail, member: RunMember) => {
   return run.events.find((event) => event.component === "contexts" && event.action === "start" && event.to.includes(member.agentId))?.note || null;
 };
 
-function PacketCard({ run, task, open, onToggle, onFocusAgent, extra }: { run: RunDetail; task: Task; open: boolean; onToggle(): void; onFocusAgent?(id: string): void; extra?: ReactNode }) {
-  return (
-    <div className={`r-packet${open ? " on" : ""}`} style={tint(TASK_TONE[task.state])} role="button" tabIndex={0} aria-expanded={open} onClick={onToggle} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onToggle(); } }}>
-      <div className="r-packet-head">
-        <span className="r-tid">{task.id}</span>
-        {/* A member's title starts with its role, so the role shows on its own only while no one has the packet. */}
-        {task.ownerTitle ? <MemberTag run={run} agentId={task.owner} fallback={task.ownerTitle} onFocusAgent={onFocusAgent} /> : <span className={`r-role${task.role ? "" : " any"}`}>{task.role ?? t("session.anyone")}</span>}
-        <span className="grow" />
-        <Badge tone={TASK_TONE[task.state]}>{t(`session.taskState.${task.state}`)}</Badge>
-        <Icon name={open ? "down" : "right"} size={14} style={{ color: "var(--muted-fg)" }} />
-      </div>
-      {extra}
-      {open ? (
-        <div className="r-packet-more" onClick={(event) => event.stopPropagation()}>
-          <LongText text={task.detail || task.title} lines={14} />
-          {task.result ? <Field label={t("flow.tasks.result")}><LongText text={task.result} lines={8} /></Field> : null}
-        </div>
-      ) : (
-        <div className="r-packet-title">{task.title}</div>
-      )}
-    </div>
-  );
-}
+
 
 /** Delegation, step 1: each split of a request into packets, with why delegation and the overlap check. */
-export function SplitPage(props: PageProps) {
-  const { run, now, onFocusAgent } = props;
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  // Runs from before splits were recorded show their packets as a task list.
-  if (!run.batches.length) return run.tasks.length ? <TasksPage {...props} /> : <Empty icon="split">{t("flow.split.none")}</Empty>;
-  return (
-    <div className="stack" style={{ "--gap": "14px" } as CSSProperties}>
-      {[...run.batches].reverse().map((batch) => {
-        const tasks = batch.taskIds.map((id) => run.tasks.find((task) => task.id === id)).filter((task): task is Task => !!task);
-        const check = batch.warnings.length ? "warn" : !batch.followUp && tasks.length > 1 ? "ok" : null;
-        return (
-          <article key={`${batch.round}-${batch.at}`} className="r-batch" style={tint("var(--c-split)")}>
-            <header className="r-batch-head">
-              <span className="r-batch-no">{batchLabel(batch)}</span>
-              <span className="r-batch-title grow">{batch.title}</span>
-              {check === "warn" ? <Badge tone={TONE.working}><Icon name="alert" size={11} />{t("flow.split.overlap")}</Badge> : null}
-              {check === "ok" ? <Badge tone={TONE.done}><Icon name="check" size={11} />{t("flow.split.disjoint")}</Badge> : null}
-            </header>
-            <div className="r-batch-meta">
-              <span title={new Date(batch.at).toLocaleString()}><Icon name="clock" size={11} /> {agoText(batch.at, now)}</span>
-              <span><Icon name="boxes" size={11} /> {t("flow.split.packets")} {batch.taskIds.length}</span>
-              <span>{t("report.doneOf", { done: tasks.filter((task) => task.state === "done").length, total: tasks.length })}</span>
-            </div>
-            {batch.reason ? <Field label={t("flow.split.reason")}>{batch.reason}</Field> : null}
-            {batch.warnings.length ? (
-              <Callout icon="alert" tone={TONE.working}>
-                <div className="strong">{t("flow.split.overlap")}</div>
-                <Bullets items={batch.warnings} />
-              </Callout>
-            ) : null}
-            <div className="r-grid" style={{ "--min": "300px" } as CSSProperties}>
-              {tasks.map((task) => {
-                const key = `${batch.round}:${task.id}`;
-                return <PacketCard key={task.id} run={run} task={task} open={open[key] ?? false} onToggle={() => setOpen((current) => ({ ...current, [key]: !current[key] }))} onFocusAgent={onFocusAgent} />;
-              })}
-            </div>
-          </article>
-        );
-      })}
-    </div>
-  );
-}
+
 
 /** Delegation, step 2: each sub-agent's own context, holding only the packets it was given. */
-export function ContextsPage({ run, now, onFocusAgent }: PageProps) {
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  if (!run.members.length) return <Empty icon="boxes">{t("flow.contexts.none")}</Empty>;
-  const batchOf = (id: string) => run.batches.find((batch) => batch.taskIds.includes(id));
-  return (
-    <div className="stack" style={{ "--gap": "12px" } as CSSProperties}>
-      <Callout icon="lock" tone="var(--c-contexts)">{t("flow.contexts.isolation")}</Callout>
-      <div className="r-grid" style={{ "--min": "340px" } as CSSProperties}>
-        {run.members.map((member) => {
-          const contexts = run.events.filter((event) => event.component === "contexts" && event.to.includes(member.agentId) && (event.action === "start" || event.action === "continue"));
-          const attention = run.events.filter((event) => event.component === "contexts" && event.action === "attention" && event.from === member.agentId).reduce((sum, event) => sum + event.count, 0);
-          const packets = run.tasks.filter((task) => task.owner === member.agentId);
-          const latest = contexts.at(-1);
-          const runtime = runtimeOf(run, member);
-          const { tone, pulse } = memberTone(member, member.live);
-          const busy = member.state === "working" || member.state === "attention";
-          return (
-            <article key={member.agentId} className={`r-context${member.retired ? " retired" : ""}`}>
-              <header className="r-context-head">
-                <span className="r-avatar" style={{ "--tone": tone } as CSSProperties}><AgentAvatar agent={member.agent ?? "unknown"} model={member.model} size={28} title={runtime ?? member.role} /></span>
-                <div className="grow" style={{ minWidth: 0 }}>
-                  <PartyTag name={member.title} tone={tone} pulse={pulse} onClick={onFocusAgent ? () => onFocusAgent(member.agentId) : undefined} />
-                  <div className="tiny muted">{member.role}</div>
-                </div>
-                <Badge tone={tone}>{member.retired ? t("session.retired") : t(`session.state.${member.state}`)}</Badge>
-              </header>
-              <Facts
-                items={[
-                  [t("report.runtime"), runtime ? <span className="mono">{runtime}</span> : <span className="muted">{t("report.unknown")}</span>],
-                  [t("report.context"), latest ? (latest.action === "continue" ? t("flow.contexts.continued") : t("flow.contexts.started")) : "–"],
-                  member.live ? [t("report.liveState"), liveText(member.live)] : null,
-                  busy ? [t("report.elapsed"), durationText(now - Date.parse(member.dispatchedAt))] : null,
-                  attention > 0 && [t("report.attention"), <span className="bad">{t("report.attentionCount", { count: attention })}</span>],
-                ]}
-              />
-              <div className="r-field-label">{t("flow.contexts.received")} · {packets.length}</div>
-              <div className="r-context-packets">
-                {packets.map((task) => {
-                  const key = `${member.agentId}:${task.id}`;
-                  const batch = batchOf(task.id);
-                  const context = batch ? contexts.find((event) => event.at >= batch.at) : undefined;
-                  const expanded = open[key] ?? false;
-                  return (
-                    <div key={task.id} className={`r-context-packet${expanded ? " on" : ""}`} role="button" tabIndex={0} onClick={() => setOpen((current) => ({ ...current, [key]: !expanded }))}>
-                      <div className="row">
-                        <span className="r-tid">{task.id}</span>
-                        {batch ? <span className="tiny muted">{batchLabel(batch)}</span> : null}
-                        {context ? <span className={`r-ctx-tag${context.action === "continue" ? " reused" : ""}`}>{context.action === "continue" ? t("report.reused") : t("report.fresh")}</span> : null}
-                        <span className="grow" />
-                        <span className="dot" style={{ "--tone": TASK_TONE[task.state] } as CSSProperties} title={t(`session.taskState.${task.state}`)} />
-                        <Icon name={expanded ? "down" : "right"} size={13} style={{ color: "var(--muted-fg)" }} />
-                      </div>
-                      {expanded ? <div onClick={(event) => event.stopPropagation()}><LongText text={task.detail || task.title} lines={14} /></div> : <div className="r-packet-title">{task.title}</div>}
-                    </div>
-                  );
-                })}
-                {!packets.length ? <div className="r-empty-line">–</div> : null}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
+
 
 /** Delegation, step 3: what each sub-agent reported back, and how long its packet took. */
 export function ReportsPage({ run, now, wide, onFocusAgent }: PageProps) {
@@ -943,34 +556,4 @@ export function FlowPage({ run, now, wide }: PageProps) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** A component's page: what it is, its content, who uses it and its history. */
-export function ComponentBody({ run, page, now, wide, onFocusAgent }: PageProps & { page: ComponentPage }) {
-  const events: RunEvent[] = run.events.filter((event) => page === "flow" || event.component === page);
-  const props: PageProps = { run, now, wide, onFocusAgent };
-  const content = (() => {
-    switch (page) {
-      case "brief": return <BriefPage {...props} />;
-      case "tasks": return <TasksPage {...props} />;
-      case "plans": return <PlansPage {...props} />;
-      case "board": return <BoardPage {...props} />;
-      case "claims": return <ClaimsPage {...props} />;
-      case "split": return <SplitPage {...props} />;
-      case "contexts": return <ContextsPage {...props} />;
-      case "reports": return <ReportsPage {...props} />;
-      case "summary": return <SummaryPage {...props} />;
-      case "ci": return <CiPage {...props} />;
-      case "flow": return <FlowPage {...props} />;
-    }
-  })();
-  return (
-    <div className={`r-page${wide ? " wide" : ""}`} style={tint(page === "flow" ? "var(--flow)" : componentColor(page))}>
-      <div className="r-about"><Icon name="info" size={14} /><span>{aboutText(page, run.mode)}</span></div>
-      {content}
-      {page !== "flow" ? (
-        <div className="r-page-foot">
-          <Usage events={events} members={run.members} />
-          <History events={events} members={run.members} mode={run.mode} now={now} showComponent={false} />
-        </div>
-      ) : null}
-    </div>
-  );
-}
+

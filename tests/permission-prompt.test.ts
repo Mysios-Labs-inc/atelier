@@ -338,12 +338,19 @@ describe("saying something to a foreman from the counter", () => {
     expect(said).toEqual([{ terminalId: "lead1", text: "first second third fourth" }]);
   });
 
-  it("logs a screen it could not read once per terminal, and still sends", async () => {
+  it("types nothing into a screen it could not read while Orca knows no state, says why, and logs the failure once", async () => {
+    // The screen might hold a permission prompt, which typed words would answer (deny) and lose.
     readError = "Orca returned no rendered screen";
+    states.delete("lead1");
     const worker = api();
-    expect(await worker.say({ terminalId: "lead1", text: "one" })).toEqual({ ok: true });
-    expect(await worker.say({ terminalId: "lead1", text: "two" })).toEqual({ ok: true });
+    const refused = { ok: false, error: "The foreman's screen could not be read; open its terminal and try again." };
+    expect(await worker.say({ terminalId: "lead1", text: "one" })).toEqual(refused);
+    expect(await worker.say({ terminalId: "lead1", text: "two" })).toEqual(refused);
+    expect(said).toEqual([]);
     expect(logged).toHaveLength(1);
+    // Orca knowing the foreman is not on a permission (blocked is refused before) is enough to type.
+    states.set("lead1", "done");
+    expect(await worker.say({ terminalId: "lead1", text: "three" })).toEqual({ ok: true });
     expect(logged[0]).toContain("lead1");
     expect(logged[0]).toContain("Orca returned no rendered screen");
   });
@@ -440,6 +447,17 @@ describe("answering a foreman's question from the counter", () => {
     const echoed = text.slice(text.indexOf('"') + 1, text.indexOf('…": ') + 1);
     expect(echoed.length).toBe(120);
     expect(store.lead("lead1")!.question).toBeNull();
+  });
+
+  it("sends nothing and keeps the question open when the foreman's screen can't be read", async () => {
+    // Typed into a permission prompt the screen could not show, the label would deny the tool call and be lost.
+    await ask();
+    readError = "terminal gone";
+    // Nor does Orca know its state: nothing tells a pending permission prompt apart.
+    states.delete("lead1");
+    expect(await api().answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "The foreman's screen could not be read; open its terminal and try again." });
+    expect(said).toEqual([]);
+    expect(store.lead("lead1")!.question?.id).toBe("q1");
   });
 
   it("keeps a short question whole and double spaces in a label as they are", async () => {

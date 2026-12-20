@@ -29,12 +29,12 @@ export async function teamFiles(root: string): Promise<TeamFile[]> {
 }
 
 /**
- * Keeps run report links and preset edit files (both under `.agents/runs/`) out of git, by writing `.agents/.gitignore`
+ * Keeps preset edit files (under `.agents/runs/`) out of git, by writing `.agents/.gitignore`
  * when the checkout has none; an existing one, which the project may track, is left alone. Team files are shared.
  */
 export async function ensureIgnored(root: string): Promise<void> {
   const ignore = join(root, ".agents", ".gitignore");
-  if (!existsSync(ignore)) await writeFile(ignore, "# Atelier plugin: run report links and preset edits are local; team files are shared.\nruns/\n").catch(() => undefined);
+  if (!existsSync(ignore)) await writeFile(ignore, "# Atelier plugin: preset edits are local; team files are shared.\nruns/\n").catch(() => undefined);
 }
 
 /** Writes a team into a checkout; a new file gets a name from the team's title. Returns the relative path. */

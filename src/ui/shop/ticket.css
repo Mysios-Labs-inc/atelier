@@ -80,6 +80,7 @@
 
 /* Ensemble's pages inside the ticket keep their own layout; the panel skin gives them the shop's colours. */
 .s-legacy { background: transparent; }
+.s-flow { display: grid; gap: 18px; }
 
 /* The side column. */
 .s-side { display: grid; gap: 10px; align-content: start; min-width: 0; }

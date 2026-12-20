@@ -9,6 +9,7 @@ import { Icon } from "../kit";
 import { call, isZh } from "../orca";
 import { agoText } from "../run/common";
 import { QuestionAnswer } from "./question";
+import { routeOf } from "./route";
 
 /** Where the counter is shown: the sidebar opens a ticket in its Ticket tab; the full screen links to its ticket page. */
 export type Place = "panel" | "full";
@@ -50,7 +51,7 @@ function useAction(onDone: () => void): { busy: boolean; outcome: Outcome; run(l
 }
 
 /** Shows an agent's terminal in Orca. Not an answer: it never marks a card done, and only a failure is shown. */
-function useFocus(): { problem: string | null; open(terminalId: string): void } {
+export function useFocus(): { problem: string | null; open(terminalId: string): void } {
   const [problem, setProblem] = useState<string | null>(null);
   const open = (terminalId: string) => {
     setProblem(null);
@@ -212,9 +213,9 @@ function CommissionRow({ commission, place, onDone, onOpenTicket }: { commission
   const focus = useFocus();
   const total = commission.tasks.todo + commission.tasks.doing + commission.tasks.done;
   const parts = [commission.team, total ? t("shop.pieces", { done: commission.tasks.done, total }) : null, commission.hands.length ? t("shop.handsCount", { count: commission.hands.length }) : null].filter(Boolean);
-  // The counter lives at /<token>/counter, so `c/<leadId>` is the ticket's page next to it.
+  // The ticket's page sits next to the counter in the token's folder; built from it, so `/counter/` with a slash works too.
   const title = place === "full" || !onOpenTicket
-    ? <a className="s-row-t" title={commission.title} href={`c/${encodeURIComponent(commission.leadId)}`}>{commission.title}</a>
+    ? <a className="s-row-t" title={commission.title} href={`${routeOf(location.pathname).base}c/${encodeURIComponent(commission.leadId)}`}>{commission.title}</a>
     : <button type="button" className="s-row-t" title={commission.title} onClick={() => onOpenTicket(commission.leadId)}>{commission.title}</button>;
   return (
     <li className="s-row">

@@ -10,7 +10,8 @@
   const dark = params.get("theme") !== "light";
   const locale = params.get("lang") === "zh" ? "zh-CN" : "en-US";
   const empty = params.get("empty") === "1";
-  const tickets = window.__TICKETS ?? {};
+  // The same tickets with the strip's notes in Chinese, for ?lang=zh (dev/make-fixtures.ts).
+  const tickets = (locale === "zh-CN" ? window.__TICKETS_ZH : window.__TICKETS) ?? {};
   const routed = /^#c\/(.+)$/.exec(location.hash);
   window.__ROUTE = routed ? `c/${routed[1]}` : null;
 

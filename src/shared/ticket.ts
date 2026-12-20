@@ -53,15 +53,18 @@ export interface TicketView {
   /** The run's title, else the brief's, else the team's. */
   title: string;
   team: string;
-  mode: TeamMode | null;
+  /** The mode the session runs in, and whether it is the team file's (no override set from the panel or the CLI). */
+  mode: TeamMode;
+  modeFromFile: boolean;
   /** The mode the session is locked to, if any: the ticket's mode control is disabled then. */
   locked: CollabMode | null;
   round: number | null;
   rounds: number | null;
   stamp: Stamp;
   ended: boolean;
-  /** Worktrees the session's hands left on disk after it ended, for the master to remove (LeadView.worktrees). */
-  worktreesLeft: { name: string; branch: string; path: string }[];
+  /** Worktrees the session's hands left on disk after it ended, for the master to remove (LeadView.worktrees). No path:
+   *  the ticket reaches browsers, and a path names the master's home folder. */
+  worktreesLeft: { name: string; branch: string }[];
   createdAt: string;
   punches: Punch[];
   foreman: { terminalId: string; agent: string; model: string | null; state: string };

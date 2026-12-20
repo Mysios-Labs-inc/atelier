@@ -8,7 +8,7 @@ import { plannerPrompt } from "../shared/planner";
 import { teamFileName, TEAMS_DIR } from "../shared/team";
 import { blankTeam, checkTeam, newPresetId, teamTitle, type Preset, type Team } from "../shared/team";
 import type { AppState, LeadView, MemberWorktreeView, PendingBriefView, ProjectView, RunDetail, RunView, StartInput } from "../shared/views";
-import { handsAtWork, lanesOf, metricsOf, readySinceOf, revertedBy, waitingItems, type BoardLead, type BoardMetrics, type BoardView, type LedgerEntry } from "../shared/board";
+import { handsAtWork, lanesOf, metricsOf, readySinceOf, redactPaths, revertedBy, waitingItems, type BoardLead, type BoardMetrics, type BoardView, type LedgerEntry } from "../shared/board";
 import { prCiView } from "../shared/ci";
 import { lifecycleOf, stampOf } from "../shared/lifecycle";
 import type { TicketHand, TicketView } from "../shared/ticket";
@@ -18,7 +18,7 @@ import { ompUsage } from "./transcripts";
 import { answerKeys, maskQuestion, recognizePrompt } from "./permission-prompt";
 import type { Question } from "../shared/ticket";
 import type { OrcaAdapter, WorkspaceRow } from "./adapter";
-import { surfaceOf, type Surface } from "../shared/agents";
+import { isChatHandle, surfaceOf, type Surface } from "../shared/agents";
 import { LaunchRefused } from "./adapter";
 import { advance, endLeadSession, resolveModel } from "./collab";
 import { newLaunchId, type LeadSession, type MemberSession, type Store, type TeamSource } from "./store";
@@ -410,8 +410,12 @@ export function createApi(deps: ApiDeps) {
   }
 
   async function setMode(input: { terminalId: string; mode: TeamMode }): Promise<{ ok: boolean; error?: string; notified?: boolean }> {
+    // A browser or phone posts this JSON too: the mode is checked here, not trusted from the caller's types.
+    if (!isTeamMode(input.mode)) return { ok: false, error: `No mode ${String(input.mode)}.` };
+    await store.load();
     const lead = store.lead(input.terminalId);
     if (!lead) return { ok: false, error: "That session is gone." };
+    if (lead.endedAt) return { ok: false, error: "That session has ended." };
     if (lead.locked) return { ok: false, error: lead.language === "zh" ? `本会话已锁定为${lead.locked === "team" ? "团队" : "委派"}模式。` : `This session is locked to ${lead.locked} mode.` };
     const { team } = await teamOfLead(orca, lead);
     const next = input.mode === team.mode ? null : input.mode;
@@ -469,14 +473,23 @@ export function createApi(deps: ApiDeps) {
    * Opens a page of the browser view (the counter, or a ticket at `route`) in a new Orca browser tab of the current
    * worktree, shown without switching to that worktree. `page` names it in the messages.
    */
-  async function openTab(route: string | undefined, page: "counter" | "ticket"): Promise<{ ok: boolean; url?: string; error?: string }> {
+  async function openTab(route: string | undefined, page: "counter" | "ticket", fallbackPath: string | null = null): Promise<{ ok: boolean; url?: string; error?: string }> {
     const url = deps.browser?.url(route);
     if (!url) return { ok: false, error: browserMissing() };
     // The CLI resolves `--worktree active` through the caller's folder, and the worker runs in the plugin's own folder,
     // which no workspace contains (seen live: "No Orca workspace contains the current directory"). So the tab goes to
-    // the workspace Orca shows now, named by its path as the other CLI calls here name workspaces.
-    const focusedId = (await adapter.focusedWorkspace().catch(() => null))?.workspaceId ?? null;
-    const { path } = focusedOf(focusedId, focusedId ? await adapter.listWorkspaces().catch(() => []) : []);
+    // the workspace Orca shows now, named by its path as the other CLI calls here name workspaces; with none shown, to
+    // `fallbackPath` (a ticket's own checkout).
+    let focusedId: string | null;
+    try {
+      focusedId = (await adapter.focusedWorkspace())?.workspaceId ?? null;
+    } catch (error) {
+      if (!fallbackPath) return { ok: false, url, error: `Orca did not say which workspace is open: ${String(error)}` };
+      deps.log?.(`open ${page}: Orca did not say which workspace is open (${String(error)}); opening it in the commission's checkout`);
+      focusedId = null;
+    }
+    // A list that fails still leaves a `<repo>::<path>` id readable (focusedOf).
+    const path = focusedOf(focusedId, focusedId ? await adapter.listWorkspaces().catch(() => []) : []).path ?? fallbackPath;
     if (!path) return { ok: false, url, error: `Open a workspace in Orca first: the ${page} opens as a tab of the workspace you are in.` };
     try {
       await adapter.runCli(["tab", "create", "--url", url, "--worktree", `path:${path}`, "--focus"], 30_000);
@@ -491,8 +504,9 @@ export function createApi(deps: ApiDeps) {
   /** Opens a commission's ticket in an Orca tab, as Open full screen opens the counter. */
   async function openTicket(input: { leadId: string }): Promise<{ ok: boolean; url?: string; error?: string }> {
     await store.load();
-    if (!store.lead(input.leadId)) return { ok: false, error: "That session is gone." };
-    return openTab(`c/${encodeURIComponent(input.leadId)}`, "ticket");
+    const lead = store.lead(input.leadId);
+    if (!lead) return { ok: false, error: "That session is gone." };
+    return openTab(`c/${encodeURIComponent(input.leadId)}`, "ticket", lead.path);
   }
 
   /** The merged PRs (`repo#number`) GitHub's revert PRs name, per repository, kept for a while; null when gh can't be asked. */
@@ -536,16 +550,39 @@ export function createApi(deps: ApiDeps) {
     return found ? { cost, tokens } : null;
   }
 
-  /** The ledger's CI verdicts of a commission's PRs (one per PR head, the last recorded) and the time of its first green. */
-  function ciOfLead(ledger: readonly LedgerEntry[], runIds: ReadonlySet<string>, prKeys: ReadonlySet<string>, since: string): { finished: number; failed: number; firstPass: string | null } {
+  /** The ledger's CI verdicts of a run's PRs since it started (one per PR head, the last recorded) and its first green. */
+  function ciOfRun(ledger: readonly LedgerEntry[], runId: string, prKeys: ReadonlySet<string>, since: string): { finished: number; failed: number; firstPass: string | null } {
     const heads = new Map<string, LedgerEntry & { kind: "ci" }>();
     for (const entry of ledger) {
-      if (entry.kind !== "ci" || !((entry.runId !== null && runIds.has(entry.runId)) || prKeys.has(`${entry.repo}#${entry.pr}`))) continue;
+      if (entry.kind !== "ci" || entry.at < since || !(entry.runId === runId || prKeys.has(`${entry.repo}#${entry.pr}`))) continue;
       heads.set(`${entry.repo}#${entry.pr}@${entry.sha}`, entry);
     }
     const verdicts = [...heads.values()];
-    const passes = verdicts.filter((entry) => entry.verdict === "pass" && entry.at >= since).map((entry) => entry.at).sort();
+    const passes = verdicts.filter((entry) => entry.verdict === "pass").map((entry) => entry.at).sort();
     return { finished: verdicts.length, failed: verdicts.filter((entry) => entry.verdict === "fail").length, firstPass: passes[0] ?? null };
+  }
+
+  /** A ticket's spend, kept for a moment: the ticket is read every few seconds and working agents' transcripts change
+   *  all the time, so each read would parse them again. */
+  const ticketUsage = new Map<string, { at: number; usage: Promise<{ cost: number; tokens: number } | null> }>();
+  /**
+   * What the foreman and the hands of its latest run spent, or null unless every one of their sessions was read: a total
+   * with a session missing (another agent than omp, a session not known yet, a transcript that can't be read) would
+   * show part of the spend as all of it.
+   */
+  function usageOfTicket(lead: LeadSession, hands: readonly MemberSession[]): Promise<{ cost: number; tokens: number } | null> {
+    const known = ticketUsage.get(lead.terminalId);
+    if (known && Date.now() - known.at < METRICS_REUSE_MS) return known.usage;
+    const crew = [{ agent: lead.team.lead.agent, sessionId: lead.agentSessionId, cwd: lead.path }, ...hands.map((hand) => ({ agent: hand.agent, sessionId: hand.agentSessionId, cwd: hand.worktree?.path ?? lead.path }))];
+    const usage = (async () => {
+      if (crew.some((agent) => agent.agent !== "omp" || !agent.sessionId)) return null;
+      const read = await Promise.all(crew.map((agent) => ompUsage(agent.cwd, agent.sessionId, 0)));
+      if (read.some((used) => used === null)) return null;
+      return read.reduce<{ cost: number; tokens: number }>((sum, used) => ({ cost: sum.cost + used!.cost, tokens: sum.tokens + used!.tokens }), { cost: 0, tokens: 0 });
+    })();
+    ticketUsage.set(lead.terminalId, { at: Date.now(), usage });
+    usage.catch(() => ticketUsage.delete(lead.terminalId));
+    return usage;
   }
 
   /**
@@ -559,7 +596,10 @@ export function createApi(deps: ApiDeps) {
     const view = await leadView({ ...deps, live: liveState }, lead);
     const run = store.leadRun(lead.terminalId, false) ?? null;
     const ended = lead.endedAt !== null;
-    const members = store.members().filter((member) => member.leadTerminalId === lead.terminalId);
+    // The lead's hands across all its runs stay on record: the ticket is about the latest run, so only its hands count
+    // (an earlier run's red PR must not fail this one's CI).
+    const inRun = run ? new Set(run.members.map((member) => member.agentId)) : null;
+    const members = store.members().filter((member) => member.leadTerminalId === lead.terminalId && (!inRun || inRun.has(member.terminalId)));
     const retired = new Set((run?.members ?? []).filter((member) => member.retired).map((member) => member.agentId));
     const hands: TicketHand[] = members.map((member) => ({
       terminalId: member.terminalId,
@@ -572,38 +612,48 @@ export function createApi(deps: ApiDeps) {
       worktree: member.worktree ? { name: member.worktree.name, branch: member.worktree.branch } : null,
       pr: member.pr ? { number: member.pr.number, url: member.pr.url, state: member.pr.state, verdict: member.pr.verdict } : null,
     }));
-    const question = lead.question ?? null;
+    // The ticket reaches browsers and the phone: the question is masked as the counter masks it.
+    const question = lead.question ? maskQuestion(lead.question) : null;
+    // A hand owes its branch's PR when the engine found none after it reported (`noPr`), its PR (if any) was closed
+    // unmerged, and it still works on its worktree: released hands and removed worktrees owe nothing.
+    const owesPr = (member: MemberSession) => !!member.noPr && (!member.pr || member.pr.state === "closed") && !retired.has(member.terminalId) && !member.worktree?.removedAt;
     const lifecycle = {
       pendingBrief: view.pendingBrief,
       run,
-      hands: members.map((member) => ({ agentId: member.terminalId, pr: member.pr ? prCiView(member.pr) : null, ciError: member.ciError?.message ?? null })),
+      hands: members.map((member) => ({ agentId: member.terminalId, pr: member.pr ? prCiView(member.pr) : null, ciError: member.ciError?.message ?? null, owesPr: owesPr(member) })),
       ended,
       question: question !== null,
       personWaiting: !ended && [view.state, ...hands.filter((hand) => !hand.retired).map((hand) => hand.state)].some((state) => state === "blocked" || state === "waiting"),
+      // The notes in the session's language, as its prompts and the ticket around them.
+      language: lead.language,
     };
     const punches = lifecycleOf(lifecycle);
 
-    const runIds = new Set(store.allRuns().filter((entry) => entry.leadAgentId === lead.terminalId).map((entry) => entry.id));
     const prKeys = new Set(members.flatMap((member) => (member.pr ? [`${member.pr.repo}#${member.pr.number}`] : [])));
-    const ci = ciOfLead(await readLedger(store.dir), runIds, prKeys, run?.createdAt ?? "");
-    // From the brief's confirmation (the run starts then) to the first green PR; with no PR at all, to the run finishing.
-    const readyAt = ci.firstPass ?? (run && prKeys.size === 0 && runFinished(run) ? run.updatedAt : null);
+    const ci = run ? ciOfRun(await readLedger(store.dir), run.id, prKeys, run.createdAt) : { finished: 0, failed: 0, firstPass: null };
+    // From the brief's confirmation (the run starts then) to the first green PR; with no PR at all and none owed, to the
+    // last piece a hand finished (a report in delegation, a done piece in a team run), not to the run's last change,
+    // which closing it or a late post would move.
+    const lastDone = run?.events.filter((event) => event.action === "report" || event.action === "collect" || event.action === "done").map((event) => event.at).sort().at(-1) ?? null;
+    const readyAt = ci.firstPass ?? (run && prKeys.size === 0 && !members.some(owesPr) && runFinished(run) ? lastDone : null);
     const readyMinutes = run && readyAt ? Math.max(0, Math.round((Date.parse(readyAt) - Date.parse(run.createdAt)) / 60_000)) : null;
-    const usage = await usageOfLeads(new Set([lead.terminalId]), 0);
+    const usage = await usageOfTicket(lead, members);
 
     return {
       leadId: lead.terminalId,
       runId: run?.id ?? null,
       project: lead.projectName || view.workspaceName,
-      title: run?.title || view.pendingBrief?.brief.title || view.teamTitle,
+      // The foreman's own words, which may name a checkout: redacted as the board redacts them.
+      title: redactPaths(run?.title || view.pendingBrief?.brief.title || view.teamTitle),
       team: view.teamTitle,
       mode: view.effective,
+      modeFromFile: view.override === null,
       locked: lead.locked,
       round: run?.round ?? null,
       rounds: run?.rounds ?? null,
       stamp: stampOf(lifecycle, punches),
       ended,
-      worktreesLeft: ended ? view.worktrees : [],
+      worktreesLeft: ended ? view.worktrees.map(({ name, branch }) => ({ name, branch })) : [],
       createdAt: lead.createdAt,
       punches,
       foreman: { terminalId: lead.terminalId, agent: lead.team.lead.agent, model: lead.team.lead.model ?? null, state: view.state },
@@ -641,20 +691,22 @@ export function createApi(deps: ApiDeps) {
   const readFailureLogged = new Set<string>();
 
   /**
-   * The permission prompt on an agent's screen when its keys are known and the screen shows one pending, else null. A
-   * failed read is no prompt (the counter then offers "Open terminal"); the first failure per terminal is logged.
+   * The permission prompt on an agent's screen when its keys are known and the screen shows one pending, else null;
+   * "unreadable" when the screen could not be read (the first failure per terminal is logged). The counter shows an
+   * unreadable screen as no prompt and offers "Open terminal"; typing to the foreman refuses it.
    */
-  async function promptOf(terminalId: string): Promise<{ lines: string[]; truncated: boolean } | null> {
+  async function promptOf(terminalId: string): Promise<{ lines: string[]; truncated: boolean } | null | "unreadable"> {
     const agent = agentOf(terminalId);
-    // An agent whose keys are unknown never gets a button, so its screen is not read.
-    if (!agent || answerKeys(agent, "deny") === null) return null;
+    // An agent whose keys are unknown never gets a button, so its screen is not read; a chat has no screen prompt (it
+    // takes words as a message), so it has none to read either.
+    if (!agent || answerKeys(agent, "deny") === null || isChatHandle(terminalId)) return null;
     const screen = await adapter.readScreen(terminalId);
     if ("error" in screen) {
       if (!readFailureLogged.has(terminalId)) {
         readFailureLogged.add(terminalId);
         deps.log?.(`counter: could not read the screen of ${terminalId}: ${screen.error}`);
       }
-      return null;
+      return "unreadable";
     }
     return recognizePrompt(agent, screen.rows);
   }
@@ -733,7 +785,15 @@ export function createApi(deps: ApiDeps) {
   async function typeToForeman(lead: LeadSession, text: string): Promise<{ ok: boolean; error?: string }> {
     const permissionWait = "The foreman waits on a permission; answer it first.";
     // An answer in flight has just sent a key there: typing now could land in the prompt it is waiting to see leave.
-    if (answering.has(lead.terminalId) || adapter.stateOf(lead.terminalId) === "blocked" || (await promptOf(lead.terminalId))) return { ok: false, error: permissionWait };
+    if (answering.has(lead.terminalId) || adapter.stateOf(lead.terminalId) === "blocked") return { ok: false, error: permissionWait };
+    const prompt = await promptOf(lead.terminalId);
+    // Typed into a permission prompt the words would deny the tool call and be lost. A screen that can't be read is
+    // typed into only when the foreman's last known state (Orca's, else the board's probe) says it is working or has
+    // finished its turn: "waiting" may be a prompt, and no state tells nothing.
+    if (prompt === "unreadable") {
+      const state = liveState(lead.terminalId);
+      if (state !== "working" && state !== "done") return { ok: false, error: "The foreman's screen could not be read; open its terminal and try again." };
+    } else if (prompt) return { ok: false, error: permissionWait };
     return (await adapter.send(lead.terminalId, text)) ? { ok: true } : { ok: false, error: "Orca did not take the message: the foreman's terminal may be gone." };
   }
 
@@ -776,8 +836,15 @@ export function createApi(deps: ApiDeps) {
       const echo = flat.length > QUESTION_ECHO_MAX ? `${flat.slice(0, QUESTION_ECHO_MAX - 1).trimEnd()}…` : flat;
       const sent = await typeToForeman(lead, `${PLUGIN_MESSAGE_PREFIX} The master answered your question "${echo}": ${chosen.label}`);
       if (!sent.ok) return sent;
-      await store.closeQuestion(lead.terminalId, open.id);
       boardRead = null;
+      try {
+        // The store closes it in memory first, so this worker never offers it again; only the file may lag.
+        await store.closeQuestion(lead.terminalId, open.id);
+      } catch (error) {
+        // The foreman has the answer: saying it failed would invite a second one. A restart before the next save may
+        // show the question again; the log says why.
+        deps.log?.(`ask: the answer to ${open.id} reached ${lead.terminalId} but closing the question was not saved: ${String(error)}`);
+      }
       return { ok: true };
     };
     const tail = (questionTails.get(input.terminalId) ?? Promise.resolve()).then(run, run);
@@ -814,7 +881,8 @@ export function createApi(deps: ApiDeps) {
       await Promise.all(waitingItems(leads, readySince).filter((item) => item.kind === "permission").map(async (item) => {
         const agent = adapter.agents.get(item.terminalId);
         if (agent) stoppedSince.set(item.terminalId, new Date(agent.stateStartedAt).toISOString());
-        const found = await promptOf(item.terminalId);
+        const read = await promptOf(item.terminalId);
+        const found = read === "unreadable" ? null : read;
         if (found) prompts.set(item.terminalId, found);
       }));
       const waiting = waitingItems(leads, readySince, prompts, stoppedSince);

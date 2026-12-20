@@ -237,18 +237,8 @@ export const STRINGS = {
    "formedRoles": "Roles formed in this session",
    "taskBoard": "Task board",
    "waitsFor": "waits for {{ids}}",
-   "planPending": "plan awaiting approval",
-   "planApproved": "plan approved",
-   "planRejected": "plan sent back",
-   "sentBack": "sent back",
    "anyone": "anyone",
-   "retired": "replaced",
-   "taskState": {
-    "todo": "To do",
-    "doing": "In progress",
-    "done": "Done",
-    "dropped": "Dropped"
-   }
+   "retired": "replaced"
   },
   "flow": {
    "title": "Data flow",
@@ -293,18 +283,9 @@ export const STRINGS = {
    },
    "split": {
     "batch": "Batch {{round}}",
-    "followUp": "Follow-up",
-    "reason": "Why delegation",
-    "overlap": "Write sets may overlap",
-    "disjoint": "The roles' folders don't overlap",
-    "packets": "Packets",
-    "none": "Nothing delegated yet."
+    "followUp": "Follow-up"
    },
    "contexts": {
-    "isolation": "Sees only its own packets; can't see the other sub-agents or their results; reports only to the orchestrator.",
-    "received": "What it was given",
-    "started": "new context",
-    "continued": "continued (keeps its earlier context)",
     "attention": "needed attention {{count}} times",
     "none": "No sub-agents yet."
    },
@@ -315,19 +296,6 @@ export const STRINGS = {
     "slowest": "Slowest packet: {{member}}, {{time}}",
     "noCheck": "No check step in delegation mode: the reports are summarized as they are.",
     "none": "No batch yet."
-   },
-   "about": {
-    "brief": "The requirement the orchestrator agreed with you during intake. Every member gets it when it joins, and it opens the team board as post #1.",
-    "tasks": "The shared task board. The orchestrator and members add tasks; members take ready ones, or the plugin hands them to idle members; owners mark them done; reviewers can send them back.",
-    "delegationTasks": "What the orchestrator delegated: one self-contained task per member. Members only see their own task.",
-    "plans": "With plan approval on, a member submits a plan for its task and waits; the orchestrator approves it or sends it back; the plugin delivers the verdict.",
-    "board": "Messages between the orchestrator and members: updates, findings, questions, answers and done reports. A post addressed to an agent reaches it with its next tool result, or wakes it when idle.",
-    "claims": "Paths a member is editing. An overlapping claim by another member is refused, so two members never change the same files at once.",
-    "reports": "Each member's final report goes to the orchestrator, which collects them and integrates the result.",
-    "split": "The orchestrator splits the request into self-contained packets, one per role, each stating the goal, the files and what to report. Each delegation is a batch; the plugin checks that the roles' folders don't overlap, so no two packets write the same files.",
-    "contexts": "Each sub-agent works in its own context: it sees only the packets it was given, not the other sub-agents or their results, and reports only to the orchestrator. A member that is reused keeps what it learned in earlier packets.",
-    "summary": "Once the reports are in, the orchestrator merges them into one answer for you. Delegation (MA-04) has no check step: sub-task results are summarized as they are; use team mode when members should check each other.",
-    "ci": "The plugin follows the pull request of each worktree member: its required checks on GitHub, every sweep. When a head commit finishes it tells the orchestrator once: green, red with where it failed, or an infrastructure failure the plugin reruns once itself. The orchestrator never waits in a command."
    },
    "summary": {
     "briefConfirmed": "confirmed · {{count}} acceptance criteria",
@@ -405,26 +373,7 @@ export const STRINGS = {
      "doing": "In progress",
      "done": "Done",
      "dropped": "Dropped"
-    },
-    "owner": "Owner",
-    "role": "Role",
-    "createdBy": "Added by",
-    "waitsFor": "Waits for",
-    "files": "Files",
-    "result": "Result",
-    "plan": "Plan",
-    "feedback": "Sent back because",
-    "none": "No tasks here.",
-    "updated": "Updated {{ago}}"
-   },
-   "plans": {
-    "off": "Plan approval is off for this run: members start on a task as soon as they take it.",
-    "pending": "Waiting for the orchestrator",
-    "approved": "Approved",
-    "rejected": "Sent back",
-    "delivered": "verdict delivered",
-    "notDelivered": "verdict not delivered yet",
-    "none": "No plans yet."
+    }
    },
    "board": {
     "inbox": "Inboxes",
@@ -432,10 +381,6 @@ export const STRINGS = {
     "unread": "{{count}} unread",
     "to": "to {{to}}",
     "none": "No posts."
-   },
-   "claims": {
-    "since": "since {{ago}}",
-    "none": "No file is claimed right now."
    },
    "reports": {
     "task": "Task",
@@ -638,6 +583,8 @@ export const STRINGS = {
     "pieces": "Pieces",
     "flow": "Flow",
     "messages": "Messages",
+    "reports": "Reports",
+    "ci": "CI",
     "brief": "Brief"
    },
    "column": {
@@ -650,6 +597,8 @@ export const STRINGS = {
    "noPieces": "No pieces yet: the foreman has not split the work.",
    "noRun": "No run yet: the work starts once the brief is confirmed.",
    "handsTitle": "Hands",
+   "notCounted": "not counted",
+   "notCountedHint": "Only omp sessions' transcripts are read: a crew with other agents, or a transcript that can't be read, is not counted.",
    "measuresTitle": "This commission",
    "measure": {
     "tokens": "Fresh tokens",
@@ -662,7 +611,6 @@ export const STRINGS = {
    "none": "No commission here yet. Start one, or open one from the counter."
   },
   "report": {
-   "title": "Run report",
    "modeTag": {
     "team": "Team · MA-08",
     "delegation": "Delegation · MA-04"
@@ -672,15 +620,10 @@ export const STRINGS = {
     "zh": "Chinese"
    },
    "focus": "Show its terminal in Orca",
-   "allFlows": "All flows",
    "daysAgo": "{{count}} d ago",
    "showMore": "Show more",
    "showLess": "Show less",
    "close": "Close",
-   "doneOf": "{{done}} of {{total}} done",
-   "columnEmpty": "Nothing here",
-   "depDone": "done",
-   "depWaiting": "not done yet",
    "kinds": "Post kinds",
    "kind": {
     "brief": "brief",
@@ -693,20 +636,7 @@ export const STRINGS = {
    },
    "deliveredUpTo": "delivered up to #{{seq}}",
    "showEarlier": "Show {{count}} earlier posts",
-   "paths_one": "{{count}} path",
-   "paths_other": "{{count}} paths",
-   "refused": "Refused claims",
    "briefSentTo": "Sent to",
-   "runtime": "Runtime",
-   "unknown": "unknown",
-   "context": "Context",
-   "liveState": "In Orca",
-   "elapsed": "Working for",
-   "attention": "Attention",
-   "attentionCount_one": "needed attention once",
-   "attentionCount_other": "needed attention {{count}} times",
-   "fresh": "new context",
-   "reused": "reused context",
    "noResult": "No result yet.",
    "metricLatency": "Split → summary",
    "metricSlowest": "Slowest packet ({{member}})",
@@ -1043,18 +973,8 @@ export const STRINGS = {
    "formedRoles": "本会话创建的角色",
    "taskBoard": "任务板",
    "waitsFor": "等待 {{ids}}",
-   "planPending": "计划待审批",
-   "planApproved": "计划已批准",
-   "planRejected": "计划被打回",
-   "sentBack": "已打回",
    "anyone": "任何人",
-   "retired": "已替换",
-   "taskState": {
-    "todo": "待办",
-    "doing": "进行中",
-    "done": "已完成",
-    "dropped": "已取消"
-   }
+   "retired": "已替换"
   },
   "flow": {
    "title": "数据流",
@@ -1099,18 +1019,9 @@ export const STRINGS = {
    },
    "split": {
     "batch": "第 {{round}} 批",
-    "followUp": "跟进",
-    "reason": "为什么用委派",
-    "overlap": "写集合可能重叠",
-    "disjoint": "各角色的文件夹互不重叠",
-    "packets": "任务包",
-    "none": "还没有委派。"
+    "followUp": "跟进"
    },
    "contexts": {
-    "isolation": "只看得到自己的任务包；看不到其他子智能体和它们的结果；只向协调器汇报。",
-    "received": "它收到的内容",
-    "started": "新建的上下文",
-    "continued": "复用（保留之前的上下文）",
     "attention": "需要处理 {{count}} 次",
     "none": "还没有子智能体。"
    },
@@ -1121,19 +1032,6 @@ export const STRINGS = {
     "slowest": "最慢的任务包：{{member}}，{{time}}",
     "noCheck": "委派模式没有验收环节：汇报会被直接汇总。",
     "none": "还没有批次。"
-   },
-   "about": {
-    "brief": "协调器在需求对接中和你确认的需求。每个成员加入时都会收到它，它也是团队黑板上的第 1 条帖子。",
-    "tasks": "共享任务板。协调器和成员新增任务；成员领取可以开始的任务，或由插件派给空闲成员；负责人完成后标记完成；评审者可以打回。",
-    "delegationTasks": "协调器委派出去的任务：每个成员一个独立完整的任务，成员只看得到自己的任务。",
-    "plans": "开启计划审批后，成员先为任务提交计划并等待；协调器批准或打回；插件把审批结果送达成员。",
-    "board": "协调器和成员之间的消息：进展、发现的问题、提问、回答和完成汇报。发给某个智能体的帖子会在它下一次调用工具时送达，空闲时会唤醒它。",
-    "claims": "成员正在修改的路径。其他成员认领重叠路径会被拒绝，避免两个成员同时改同一批文件。",
-    "reports": "每个成员的最终汇报交给协调器，协调器收取后整合结果。",
-    "split": "协调器把需求拆成互相独立的任务包，每个角色一个，写清目标、文件和要汇报的内容。每次委派是一批；插件会检查各角色的文件夹是否重叠，避免两个任务包改同一批文件。",
-    "contexts": "每个子智能体只在自己的上下文里工作：只看得到交给它的任务包，看不到其他子智能体和它们的结果，也只向协调器汇报。复用已有成员时，它会保留之前任务包里的上下文。",
-    "summary": "汇报收齐后，协调器把它们整合成一个结果交给你。委派模式（MA-04）没有验收环节：子任务的结果会被直接汇总；需要成员互相检查时，请用团队模式。",
-    "ci": "插件会跟踪每个工作树成员的 PR：每次巡检都读取它在 GitHub 上的必需检查。某个提交的检查结束后，只通知协调器一次：通过、失败（附失败位置），或基础设施故障（插件会自己重跑一次）。协调器不必在命令里干等。"
    },
    "summary": {
     "briefConfirmed": "已确认 · {{count}} 条验收标准",
@@ -1211,26 +1109,7 @@ export const STRINGS = {
      "doing": "进行中",
      "done": "已完成",
      "dropped": "已取消"
-    },
-    "owner": "负责人",
-    "role": "角色",
-    "createdBy": "创建者",
-    "waitsFor": "等待",
-    "files": "文件",
-    "result": "结果",
-    "plan": "计划",
-    "feedback": "打回原因",
-    "none": "这里没有任务。",
-    "updated": "{{ago}}更新"
-   },
-   "plans": {
-    "off": "本次运行没有开启计划审批：成员领取任务后直接开始。",
-    "pending": "等待协调器审批",
-    "approved": "已批准",
-    "rejected": "已打回",
-    "delivered": "结果已送达",
-    "notDelivered": "结果尚未送达",
-    "none": "还没有计划。"
+    }
    },
    "board": {
     "inbox": "收件状态",
@@ -1238,10 +1117,6 @@ export const STRINGS = {
     "unread": "{{count}} 条未读",
     "to": "发给 {{to}}",
     "none": "没有帖子。"
-   },
-   "claims": {
-    "since": "{{ago}}认领",
-    "none": "现在没有被认领的文件。"
    },
    "reports": {
     "task": "任务",
@@ -1444,6 +1319,8 @@ export const STRINGS = {
     "pieces": "工件",
     "flow": "数据流",
     "messages": "消息",
+    "reports": "报告",
+    "ci": "CI",
     "brief": "简报"
    },
    "column": {
@@ -1456,6 +1333,8 @@ export const STRINGS = {
    "noPieces": "还没有工件：工头尚未拆分工作。",
    "noRun": "还没有运行：简报确认后才开始工作。",
    "handsTitle": "工匠",
+   "notCounted": "未计入",
+   "notCountedHint": "只读取 omp 会话的记录：团队里有其他智能体，或记录无法读取时，不计入。",
    "measuresTitle": "这个委托",
    "measure": {
     "tokens": "新增 token",
@@ -1468,7 +1347,6 @@ export const STRINGS = {
    "none": "这里还没有委托。开始一个，或从柜台打开一个。"
   },
   "report": {
-   "title": "运行报告",
    "modeTag": {
     "team": "团队 · MA-08",
     "delegation": "委派 · MA-04"
@@ -1478,15 +1356,10 @@ export const STRINGS = {
     "zh": "中文"
    },
    "focus": "在 Orca 中显示它的终端",
-   "allFlows": "全部数据流",
    "daysAgo": "{{count}} 天前",
    "showMore": "展开",
    "showLess": "收起",
    "close": "关闭",
-   "doneOf": "已完成 {{done}}/{{total}}",
-   "columnEmpty": "暂无",
-   "depDone": "已完成",
-   "depWaiting": "尚未完成",
    "kinds": "帖子类型",
    "kind": {
     "brief": "需求简报",
@@ -1499,20 +1372,7 @@ export const STRINGS = {
    },
    "deliveredUpTo": "已送达到 #{{seq}}",
    "showEarlier": "显示更早的 {{count}} 条帖子",
-   "paths_one": "{{count}} 个路径",
-   "paths_other": "{{count}} 个路径",
-   "refused": "被拒绝的认领",
    "briefSentTo": "已发给",
-   "runtime": "运行环境",
-   "unknown": "未知",
-   "context": "上下文",
-   "liveState": "Orca 状态",
-   "elapsed": "已工作",
-   "attention": "需处理",
-   "attentionCount_one": "需要处理过 1 次",
-   "attentionCount_other": "需要处理过 {{count}} 次",
-   "fresh": "新上下文",
-   "reused": "沿用上下文",
    "noResult": "还没有结果。",
    "metricLatency": "拆分 → 汇总",
    "metricSlowest": "最慢的任务包（{{member}}）",

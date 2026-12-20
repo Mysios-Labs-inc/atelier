@@ -32,7 +32,7 @@ const stampFor = (over: Partial<LifecycleInput>) => {
   const given = input(over);
   return stampOf(given, lifecycleOf(given));
 };
-const hand = (agentId: string, pull?: LifecyclePr, ciError: string | null = null): LifecycleHand => ({ agentId, pr: pull ?? null, ciError });
+const hand = (agentId: string, pull?: LifecyclePr, ciError: string | null = null, owesPr = false): LifecycleHand => ({ agentId, pr: pull ?? null, ciError, owesPr });
 
 /** A team run with every piece done and every hand idle: past Hands. */
 const worked = (over: Partial<Run> = {}): Run =>
@@ -82,6 +82,12 @@ describe("Intake", () => {
   it("starts the strip again when a new brief waits after an earlier run, even if that run's CI had failed", () => {
     const over = { pendingBrief: { confirmed: false }, run: worked(), hands: [hand("api", pr(4, { verdict: "fail" }))] };
     expect(stripOf(over)).toBe("NAAAAAAA");
+  });
+
+  it("starts again after a run the foreman closed: the session goes on, so a new brief waits at Intake, not behind a Closed stamp", () => {
+    const over = { pendingBrief: { confirmed: false }, run: worked({ status: "closed" }) };
+    expect(stripOf(over)).toBe("NAAAAAAA");
+    expect(stampFor(over)).toBe("intake");
   });
 });
 
@@ -163,6 +169,24 @@ describe("Hands", () => {
     expect(stripOf({ run: team, ended: true })).toBe("PPPPPPPP");
     const delegation = newRun({ mode: "delegation", status: "closed", batches: [{ round: 1, title: "fix", reason: "", at: NOW, taskIds: ["T1"], warnings: [], followUp: false, summary: "", summaryAt: null }], members: [member("fix", released)], tasks: [task("T1", { state: "done", owner: "fix" })] });
     expect(stripOf({ run: delegation, ended: true })).toBe("PPPPPPPP");
+  });
+
+  it("writes its notes in the session's language", () => {
+    const run = worked({ tasks: [task("T1", { state: "done", owner: "api" }), task("T2", { state: "doing", owner: "ui" })], members: [member("api", { state: "done" }), member("ui")] });
+    expect(noteOf(lifecycleOf(input({ run, language: "zh" })), "hands")).toBe("2 个工件完成了 1 个");
+    expect(noteOf(lifecycleOf(input({ run })), "hands")).toBe("1 of 2 pieces done");
+  });
+
+  it("goes back when a hand failed: the engine drops its pieces, which must not read as done", () => {
+    const run = worked({ members: [member("api", { state: "failed" }), member("ui", { state: "done", result: "done" })] });
+    const punches = lifecycleOf(input({ run }));
+    expect(strip(punches).slice(0, 3)).toBe("PPF");
+    expect(noteOf(punches, "hands")).toBe("1 hand failed");
+  });
+
+  it("moves on once a new hand of the failed one's role took over: the engine starts another and never retires the old", () => {
+    const run = worked({ members: [member("api", { state: "failed" }), member("api2", { role: "api", state: "done", result: "done" }), member("ui", { state: "done", result: "done" })] });
+    expect(strip(lifecycleOf(input({ run }))).slice(0, 3)).toBe("PPP");
   });
 
   it("in delegation counts the hands that reported", () => {
@@ -253,6 +277,14 @@ describe("Review", () => {
 
 describe("CI", () => {
   const withPrs = (...prs: LifecycleHand[]) => ({ run: worked(), hands: prs });
+
+  it("waits while a hand that reported still owes its branch's PR, and the stamp is not ready", () => {
+    const over = { run: worked(), hands: [hand("api", undefined, null, true), hand("ui")] };
+    const punches = lifecycleOf(input(over));
+    expect(strip(punches).slice(4, 7)).toBe("PNA");
+    expect(noteOf(punches, "ci")).toBe("1 hand reported with no PR yet");
+    expect(stampFor(over)).not.toBe("ready");
+  });
 
   it("is passed with the note \"no PR\" when no hand opened a PR", () => {
     const punches = lifecycleOf(input(withPrs()));

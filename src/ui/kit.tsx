@@ -1,4 +1,4 @@
-// Small building blocks shared by the panel, the team editor and the run report.
+// Small building blocks shared by the panel, the team editor and the ticket's run pages.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { clientMark, hasIds, modelMark, withIdSuffix, type Mark } from "../shared/agent-marks";
 

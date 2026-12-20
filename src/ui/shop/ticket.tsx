@@ -9,9 +9,10 @@ import type { RunDetail } from "../../shared/views";
 import { ExtLink } from "../ci";
 import { t } from "../i18n";
 import { call, onChanged } from "../orca";
-import { agoText } from "../run/common";
-import { BoardPage, BriefPage, FlowPage, PendingBrief } from "../run/pages";
-import type { Place } from "./counter";
+import { agoText, hasCi, overviewOf, type ComponentPage } from "../run/common";
+import { FlowDiagram } from "../run/diagram";
+import { BoardPage, BriefPage, CiPage, FlowPage, PendingBrief, ReportsPage, SummaryPage } from "../run/pages";
+import { useFocus, type Place } from "./counter";
 import { QuestionAnswer } from "./question";
 
 /** How often the ticket is read again when the worker reports no change: the hands' live states move on their own. */
@@ -149,7 +150,7 @@ function Controls({ ticket, onDone }: { ticket: TicketView; onDone(): void }) {
         {ticket.worktreesLeft.length ? (
           <div className="s-left">
             <p className="s-note">{t("app.worktreesLeft", { count: ticket.worktreesLeft.length })}</p>
-            <ul>{ticket.worktreesLeft.map((worktree) => <li key={worktree.path} title={worktree.path}>{t("app.worktreeItem", { name: worktree.name, branch: worktree.branch })}</li>)}</ul>
+            <ul>{ticket.worktreesLeft.map((worktree) => <li key={`${worktree.name}\u0000${worktree.branch}`}>{t("app.worktreeItem", { name: worktree.name, branch: worktree.branch })}</li>)}</ul>
           </div>
         ) : null}
       </div>
@@ -172,9 +173,11 @@ function Controls({ ticket, onDone }: { ticket: TicketView; onDone(): void }) {
           <button type="button" className="s-btn" onClick={() => { setSent(false); setWriting(true); }}>{t("shop.tellForeman")}</button>
           <label className="s-mode">
             <span>{t("mode.label")}</span>
-            <select value={ticket.mode ?? "auto"} disabled={action.busy || ticket.locked !== null} title={ticket.locked ? t("app.modeLocked", { mode: t(`mode.${ticket.locked}`) }) : t(`mode.${ticket.mode ?? "auto"}Hint`)} onChange={(event) => setMode(event.target.value as TeamMode)}>
+            <select value={ticket.mode} disabled={action.busy || ticket.locked !== null} title={ticket.locked ? t("app.modeLocked", { mode: t(`mode.${ticket.locked}`) }) : t(`mode.${ticket.mode}Hint`)} onChange={(event) => setMode(event.target.value as TeamMode)}>
               {TEAM_MODES.map((mode) => <option key={mode} value={mode}>{t(`mode.${mode}`)}</option>)}
             </select>
+            {/* Whether the mode is the team file's or one set for this session, as the Session tab said. */}
+            {ticket.modeFromFile && !ticket.locked ? <span>{t("mode.fromFile")}</span> : null}
           </label>
           {!ending ? <button type="button" className="s-link quiet" onClick={() => setEnding(true)}>{t("shop.end")}</button> : null}
         </div>
@@ -254,30 +257,57 @@ function Pieces({ run, now, place }: { run: RunDetail; now: number; place: Place
   );
 }
 
-type Tab = "pieces" | "flow" | "messages" | "brief";
+type Tab = "pieces" | "flow" | "messages" | "reports" | "ci" | "brief";
+
+/** The tab that shows a part of the run the flow diagram names. */
+const TAB_OF: Record<ComponentPage, Tab> = { brief: "brief", tasks: "pieces", plans: "pieces", split: "pieces", claims: "flow", contexts: "flow", board: "messages", reports: "reports", summary: "reports", ci: "ci", flow: "flow" };
 
 function Tabs({ run, now, place }: { run: RunDetail; now: number; place: Place }) {
   const [tab, setTab] = useState<Tab>("pieces");
+  const focus = useFocus();
   const wide = place === "full";
   const pieces = run.tasks.filter((task) => task.state !== "dropped").length || run.members.length;
+  const reports = run.members.filter((member) => member.result).length;
+  // A delegation foreman sums up each batch of reports: shown with them.
+  const summaries = run.mode === "delegation" && run.batches.some((batch) => batch.summary);
   const tabs: { value: Tab; label: string }[] = [
     { value: "pieces", label: pieces ? `${t("ticket.tab.pieces")} ${pieces}` : t("ticket.tab.pieces") },
     { value: "flow", label: t("ticket.tab.flow") },
     { value: "messages", label: run.posts.length ? `${t("ticket.tab.messages")} ${run.posts.length}` : t("ticket.tab.messages") },
+    // The hands' reports (what each did and how it checked it) and the PRs' checks, once there are any.
+    ...(reports || summaries ? [{ value: "reports" as const, label: reports ? `${t("ticket.tab.reports")} ${reports}` : t("ticket.tab.reports") }] : []),
+    ...(hasCi(run) ? [{ value: "ci" as const, label: t("ticket.tab.ci") }] : []),
     { value: "brief", label: t("ticket.tab.brief") },
   ];
-  const focusAgent = (terminalId: string) => void call("focus", { terminalId });
   let body: ReactNode;
   if (tab === "pieces") body = <Pieces run={run} now={now} place={place} />;
   // Ensemble's pages, kept: drawn in the shop's colours by the panel skin.
-  else if (tab === "flow") body = <div className="atelier-panel s-legacy"><FlowPage run={run} now={now} wide={wide} /></div>;
-  else if (tab === "messages") body = <div className="atelier-panel s-legacy"><BoardPage run={run} now={now} wide={wide} onFocusAgent={focusAgent} /></div>;
+  // Who handed what to whom, the newest handoff moving (Ensemble's diagram), then who used each part and the history.
+  else if (tab === "flow") {
+    body = (
+      <div className="atelier-panel s-legacy s-flow">
+        <FlowDiagram run={overviewOf(run)} pending={null} now={now} leadId={run.leadAgentId} onOpen={(page) => setTab(TAB_OF[page])} onFocusAgent={focus.open} hint={false} />
+        <FlowPage run={run} now={now} wide={wide} />
+      </div>
+    );
+  }
+  else if (tab === "messages") body = <div className="atelier-panel s-legacy"><BoardPage run={run} now={now} wide={wide} onFocusAgent={focus.open} /></div>;
+  else if (tab === "reports") {
+    body = (
+      <div className="atelier-panel s-legacy">
+        {summaries ? <SummaryPage run={run} now={now} wide={wide} /> : null}
+        {reports ? <ReportsPage run={run} now={now} wide={wide} onFocusAgent={focus.open} /> : null}
+      </div>
+    );
+  }
+  else if (tab === "ci") body = <div className="atelier-panel s-legacy"><CiPage run={run} now={now} wide={wide} onFocusAgent={focus.open} /></div>;
   else body = <div className="atelier-panel s-legacy"><BriefPage run={run} now={now} wide={wide} /></div>;
   return (
     <div className="s-ticket-tabs">
       <div className="s-tabs" role="tablist" aria-label={t("ticket.tabs")}>
         {tabs.map((item) => <button key={item.value} type="button" role="tab" aria-selected={tab === item.value} onClick={() => setTab(item.value)}>{item.label}</button>)}
       </div>
+      {focus.problem ? <p className="s-failed" role="alert">{focus.problem}</p> : null}
       <div role="tabpanel">{body}</div>
     </div>
   );
@@ -299,9 +329,11 @@ function tokensText(tokens: number): string {
 
 function Side({ ticket }: { ticket: TicketView }) {
   const { measures } = ticket;
+  const focus = useFocus();
   const rows: [string, string][] = [
-    [t("ticket.measure.tokens"), measures.tokens === null ? t("shop.noData") : tokensText(measures.tokens)],
-    [t("ticket.measure.cost"), measures.cost === null ? t("shop.noData") : `$${measures.cost.toFixed(2)}`],
+    // Null spend is not "none yet": only omp transcripts can be read, so a crew with other agents is not counted.
+    [t("ticket.measure.tokens"), measures.tokens === null ? t("ticket.notCounted") : tokensText(measures.tokens)],
+    [t("ticket.measure.cost"), measures.cost === null ? t("ticket.notCounted") : `$${measures.cost.toFixed(2)}`],
     [t("ticket.measure.ci"), measures.ciRounds.finished ? t("shop.week.ciValue", { failed: measures.ciRounds.failed, finished: measures.ciRounds.finished }) : t("shop.noData")],
     [t("ticket.measure.ready"), measures.readyMinutes === null ? t("shop.noData") : minutesText(measures.readyMinutes)],
   ];
@@ -314,7 +346,7 @@ function Side({ ticket }: { ticket: TicketView }) {
             {ticket.hands.map((hand) => (
               <li key={hand.terminalId} className={hand.retired ? "retired" : undefined}>
                 <span className="s-dot" style={{ "--c": hand.retired ? "var(--s-idle)" : HAND_TONE[hand.state] ?? "var(--s-idle)" } as CSSProperties} />
-                <button type="button" className="s-hand" title={t("ticket.openHand")} onClick={() => void call("focus", { terminalId: hand.terminalId })}>
+                <button type="button" className="s-hand" title={t("ticket.openHand")} onClick={() => focus.open(hand.terminalId)}>
                   <span>{hand.title}</span>
                   <small>{[hand.model ? `${hand.agent} ${hand.model}` : hand.agent, hand.worktree?.branch].filter(Boolean).join(" · ")}</small>
                 </button>
@@ -322,11 +354,12 @@ function Side({ ticket }: { ticket: TicketView }) {
               </li>
             ))}
           </ul>
+          {focus.problem ? <p className="s-failed" role="alert">{focus.problem}</p> : null}
         </section>
       ) : null}
       <section className="s-side-card" aria-labelledby="s-this">
         <h2 id="s-this">{t("ticket.measuresTitle")}</h2>
-        <dl className="s-measures">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        <dl className="s-measures">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd title={value === t("ticket.notCounted") ? t("ticket.notCountedHint") : undefined}>{value}</dd></div>)}</dl>
       </section>
     </aside>
   );

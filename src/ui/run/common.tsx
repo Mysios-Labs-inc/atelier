@@ -1,7 +1,7 @@
 // What every run view shares: component names and icons, how a flow event reads, times and durations, the live summary
 // of a component, and the small widgets (event rows, usage bars, history) each component page ends with.
 import { useLayoutEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { componentsOf, flowTotals, RUN_COMPONENTS, type RunComponent, type RunEvent } from "../../shared/flow";
+import { componentsOf, flowTotals, type RunComponent, type RunEvent } from "../../shared/flow";
 import type { CollabMode } from "../../shared/modes";
 import type { PendingBriefView, RunDetail, RunView } from "../../shared/views";
 import { t } from "../i18n";
@@ -9,7 +9,6 @@ import { Icon, stateTone, TONE } from "../kit";
 
 /** A page of a run: one component, or the whole data flow. */
 export type ComponentPage = RunComponent | "flow";
-export const COMPONENT_PAGES: readonly ComponentPage[] = [...RUN_COMPONENTS, "flow"];
 
 /** A flow this recent is drawn moving. */
 export const LIVE_MS = 30_000;
@@ -27,7 +26,6 @@ export const COMPONENT_ICON: Record<RunComponent, string> = {
   ci: "git-pull-request",
 };
 
-export const pageIcon = (page: ComponentPage) => (page === "flow" ? "activity" : COMPONENT_ICON[page]);
 export const componentColor = (component: RunComponent) => `var(--c-${component})`;
 /** Inline style that sets the component color `--c` for the CSS. */
 export const tint = (color: string): CSSProperties => ({ "--c": color }) as CSSProperties;
@@ -50,14 +48,6 @@ export function agoText(at: string, now: number): string {
   if (seconds < 3600) return t("flow.ago.minutes", { count: Math.round(seconds / 60) });
   if (seconds < 48 * 3600) return t("flow.ago.hours", { count: Math.round(seconds / 3600) });
   return t("report.daysAgo", { count: Math.round(seconds / 86400) });
-}
-
-/** A date and time short enough for a header: "Nov 16, 18:46". */
-export function timeText(at: string): string {
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return at;
-  const locale = window.orca?.locale || navigator.language;
-  return date.toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 export function partyName(party: string, members: readonly Member[]): string {
@@ -96,8 +86,6 @@ export function describeEvent(event: RunEvent, members: readonly Member[]): stri
 }
 
 export const componentName = (component: RunComponent, mode: CollabMode) => (component === "tasks" && mode === "delegation" ? t("flow.delegationTasks") : t(`flow.component.${component}`));
-export const pageName = (page: ComponentPage, mode: CollabMode) => (page === "flow" ? t("report.allFlows") : componentName(page, mode));
-export const aboutText = (page: ComponentPage, mode: CollabMode) => (page === "flow" ? t("flow.hint") : page === "tasks" && mode === "delegation" ? t("flow.about.delegationTasks") : t(`flow.about.${page}`));
 
 /** One line on how a component stands right now. */
 export function summaryOf(component: RunComponent, run: RunView, pending: PendingBriefView | null): string {
@@ -164,12 +152,6 @@ export function overviewOf(run: RunDetail): RunView {
     batches: run.batches.map((batch) => ({ round: batch.round, title: batch.title, packets: batch.taskIds.length, warnings: batch.warnings.length, followUp: batch.followUp, summarized: batch.summaryAt !== null })),
   };
 }
-
-/** The lead's terminal, when the worker sends it along with the run. */
-export const leadIdOf = (run: object): string | null => {
-  const id = (run as { leadAgentId?: unknown }).leadAgentId;
-  return typeof id === "string" && id ? id : null;
-};
 
 /** A member's state color and whether it pulses: Orca's live agent state when known, else the run's. */
 export function memberTone(member: { state: RunView["members"][number]["state"]; retired: boolean }, live?: string | null): { tone: string; pulse: boolean } {

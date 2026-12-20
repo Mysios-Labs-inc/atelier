@@ -1,4 +1,4 @@
-// What the panel, the team editor and the run report get from the worker.
+// What the panel, the team editor and the ticket get from the worker.
 import type { PrCiView } from "./ci";
 import type { RunEvent } from "./flow";
 import type { CollabMode, PromptLanguage, TeamMode } from "./modes";

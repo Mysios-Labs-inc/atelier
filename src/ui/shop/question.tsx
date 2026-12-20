@@ -16,7 +16,12 @@ export function QuestionAnswer({ question, leadId, onDone }: { question: Questio
     setFailed(null);
     call("answerQuestion", { terminalId: leadId, questionId: question.id, option })
       .then((result) => {
-        if (!result.ok) return setFailed(result.error ?? t("shop.reason.not-sent"));
+        if (!result.ok) {
+          setFailed(result.error ?? t("shop.reason.not-sent"));
+          // Answered from another counter or the phone, or replaced: reading again shows what is open now.
+          onDone();
+          return;
+        }
         setSent(question.options[option]!.label);
         onDone();
       }, (error: unknown) => setFailed(errorText(error)))
@@ -26,8 +31,9 @@ export function QuestionAnswer({ question, leadId, onDone }: { question: Questio
     <div className="s-question">
       <p className="s-question-q">{question.text}</p>
       <ol className="s-options">
+        {/* Keyed by position: masked labels can read the same. */}
         {question.options.map((option, index) => (
-          <li key={option.label}>
+          <li key={index}>
             {/* The recommended option is the answer the card asks for: brass, like every other answer that waits on you. */}
             <button type="button" className={`s-option${index === question.recommended ? " go" : ""}`} disabled={busy || sent !== null} onClick={() => answer(index)}>
               <span className="s-option-l">{option.label}{index === question.recommended ? <span className="s-option-rec">{t("ticket.recommended")}</span> : null}</span>

@@ -1,5 +1,5 @@
 // How a member's pull request and its CI read: the status word and color, the link to GitHub, a check's duration, and
-// the one-line PR summary the panel's member cards show. The run report's CI page builds on these (run/pages.tsx).
+// the one-line PR summary the panel's member cards show. The ticket's CI tab builds on these (run/pages.tsx).
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import type { CheckBucket, PrCiView } from "../shared/ci";
 import { t } from "./i18n";

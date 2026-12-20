@@ -513,6 +513,11 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       const given = words[0];
       const list = await leads();
       const found = given ? pickLead(list, given) : pickLead(list, undefined);
+      // --open shows the commission's ticket, which a session still at its brief has too.
+      if (flags.open && typeof found !== "string" && !found.run) {
+        const opened = await api.openTicket({ leadId: found.terminalId });
+        return opened.ok ? ok(["Opened the commission's ticket in Orca."], opened) : fail(opened.error ?? "The ticket could not be opened.");
+      }
       const runId = typeof found === "string" ? given : found.run?.id;
       if (!runId) return fail(typeof found === "string" ? found : "That session has no run yet.");
       const run = await api.runDetail({ runId });
@@ -523,7 +528,7 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       }
       if (flags.browser) {
         const opened = await api.openInBrowser({ runId: run.id });
-        if (!opened.ok) return fail(opened.error ?? "The report could not be opened in the browser.");
+        if (!opened.ok) return fail(opened.error ?? "The ticket could not be opened in the browser.");
         return ok([...reportLines(run), "", `Opened in the browser: ${opened.url}`], { run, url: opened.url });
       }
       return ok(reportLines(run), { run });

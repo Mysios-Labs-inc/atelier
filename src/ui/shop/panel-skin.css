@@ -1,7 +1,7 @@
-/* The sidebar in the shop's language (src/ui/panel.tsx). The Session, Start and Teams tabs are still Ensemble's screens
-   until the ticket (0.9) and presets (1.0) replace them; inside .atelier-panel the kit's generic colours are mapped to
-   the shop's, so those screens read as one shop. Only this frame has the class: the team editor and the run report,
-   which share kit.tsx and styles.css, are left as they are. Brass stays "waits on you": a primary button is ink. */
+/* The sidebar in the shop's language (src/ui/panel.tsx). The Start and Teams tabs are still Ensemble's screens until
+   presets (1.0) replace them; inside .atelier-panel the kit's generic colours are mapped to the shop's, so those screens
+   read as one shop. The ticket wraps the run pages it keeps in the class too. The team editor, which shares kit.tsx and
+   styles.css, is left as it is. Brass stays "waits on you": a primary button is ink. */
 .atelier-panel {
   --primary: var(--s-fg);
   --primary-fg: var(--s-bg);

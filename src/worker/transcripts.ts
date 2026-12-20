@@ -173,7 +173,8 @@ const usageReads = new Map<string, { mtimeMs: number; entries: { at: number; tok
 /**
  * What an omp session spent since `sinceMs`: its fresh tokens (input, output and cache writes; cache reads, which are
  * most of a long session's total, are left out) and the API list price omp records, which already weighs cache reads,
- * over the agent's replies and its side calls (titles, predictions). Null when the session's file isn't found.
+ * over the agent's replies and its side calls (titles, predictions). Null when the session's file isn't found or can't be
+ * read: a failed read is not a session that spent nothing.
  */
 export async function ompUsage(cwd: string, sessionId: string | null | undefined, sinceMs: number): Promise<{ tokens: number; cost: number } | null> {
   if (!sessionId) return null;
@@ -184,7 +185,9 @@ export async function ompUsage(cwd: string, sessionId: string | null | undefined
   let read = usageReads.get(file);
   if (!read || read.mtimeMs !== mtimeMs) {
     const entries: { at: number; tokens: number; cost: number }[] = [];
-    for (const line of (await readFile(file, "utf8").catch(() => "")).split("\n")) {
+    const text = await readFile(file, "utf8").catch(() => null);
+    if (text === null) return null;
+    for (const line of text.split("\n")) {
       if (!line.includes('"usage"')) continue;
       try {
         const entry = JSON.parse(line) as { type?: string; timestamp?: string; usage?: Usage; message?: { role?: string; usage?: Usage } };

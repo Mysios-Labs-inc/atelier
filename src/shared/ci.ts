@@ -1,6 +1,6 @@
 // CI progress of a member's pull request: the plugin finds the PR of a worktree member's branch, follows its required
 // checks on GitHub (Actions, heavy jobs on instabox runners), and tells the lead when they finish, so the lead never
-// waits in `gh pr checks --watch`. These are the shapes the worker stores and the panel and run report show.
+// waits in `gh pr checks --watch`. These are the shapes the worker stores and the counter and the ticket show.
 
 /** `gh pr checks --json bucket`: GitHub's own grouping of a check's state. */
 export type CheckBucket = "pass" | "fail" | "pending" | "skipping" | "cancel";
@@ -78,7 +78,7 @@ export interface PrCi {
 /** The longest log tail a notice or view carries. */
 export const CI_LOG_TAIL_CHARS = 4000;
 
-/** A member's PR as the panel and the run report show it. */
+/** A member's PR as the counter and the ticket show it. */
 export interface PrCiView {
   number: number;
   url: string;

@@ -129,7 +129,9 @@ describe("api.ticket", () => {
     await store.setMember(hand({ terminalId: "m2", worktree: { id: "wt2", path: "/worktrees/old", name: "old", branch: "feat/old", base: "main", removedAt: T0 } }));
     await store.create(finishedRun());
     const ticket = (await api().ticket({ leadId: "lead1" }))!;
-    expect(ticket).toMatchObject({ stamp: "closed", ended: true, worktreesLeft: [{ name: "api-1", branch: "feat/api", path: "/worktrees/api" }] });
+    // No path: the ticket reaches browsers, and a path names the master's home folder.
+    expect(ticket).toMatchObject({ stamp: "closed", ended: true, worktreesLeft: [{ name: "api-1", branch: "feat/api" }] });
+    expect(ticket.worktreesLeft[0]).not.toHaveProperty("path");
     expect(ticket.punches.at(-1)).toMatchObject({ step: "close", state: "passed" });
   });
 
@@ -147,6 +149,14 @@ describe("api.ticket", () => {
     session(ompRoot, "s-lead", 1000, 1.5);
     session(ompRoot, "s-hand", 400, 0.25);
     expect((await api().ticket({ leadId: "lead1" }))!.measures).toMatchObject({ tokens: 1400, cost: 1.75 });
+  });
+
+  it("shows no total when one session of the crew can't be read: part of the spend is not all of it", async () => {
+    await store.setLead(lead({ agentSessionId: "s-lead" }));
+    await store.setMember(hand({ agentSessionId: "s-hand-missing", worktree: { id: "wt", path: "/worktrees/api", name: "api-1", branch: "feat/api", base: "main" } }));
+    await store.create(finishedRun());
+    session(ompRoot, "s-lead", 1000, 1.5);
+    expect((await api().ticket({ leadId: "lead1" }))!.measures).toMatchObject({ tokens: null, cost: null });
   });
 
   it("counts the CI rounds of its PRs from the ledger: one per PR head, the last verdict, and no other commission's", async () => {
@@ -170,10 +180,12 @@ describe("api.ticket", () => {
     expect((await api().ticket({ leadId: "lead1" }))!.measures.readyMinutes).toBe(42);
   });
 
-  it("measures a commission with no PR to the moment its run finished", async () => {
+  it("measures a commission with no PR to its hands' last report, not to the run's last change", async () => {
     await store.setLead(lead());
     await store.setMember(hand());
-    await store.create(finishedRun({ updatedAt: "2026-12-01T10:17:00.000Z" }));
+    const report = { seq: 1, at: "2026-12-01T10:17:00.000Z", component: "reports" as const, action: "report" as const, direction: "in" as const, from: "m1", to: ["lead"], subject: "", note: "", count: 1 };
+    // Closing the run or a late post moves updatedAt: the measure must not move with it.
+    await store.create(finishedRun({ updatedAt: "2026-12-01T11:50:00.000Z", events: [report] }));
     expect((await api().ticket({ leadId: "lead1" }))!.measures.readyMinutes).toBe(17);
   });
 });
@@ -199,9 +211,13 @@ describe("api.openTicket", () => {
     expect(calls).toEqual([]);
   });
 
-  it("asks for a workspace when Orca shows none", async () => {
+  it("opens in the commission's own checkout when Orca shows no workspace, and when Orca can't say which", async () => {
     await store.setLead(lead());
-    Object.assign(adapter, { focusedWorkspace: async () => null, listWorkspaces: async () => [] });
-    expect(await api({ url: () => "http://127.0.0.1:9/token/c/lead1" }).openTicket({ leadId: "lead1" })).toMatchObject({ ok: false, error: "Open a workspace in Orca first: the ticket opens as a tab of the workspace you are in." });
+    const calls: string[][] = [];
+    Object.assign(adapter, { focusedWorkspace: async () => null, listWorkspaces: async () => [], runCli: async (args: string[]) => (calls.push(args), {}) });
+    expect(await api({ url: () => "http://127.0.0.1:9/token/c/lead1" }).openTicket({ leadId: "lead1" })).toMatchObject({ ok: true });
+    Object.assign(adapter, { focusedWorkspace: async () => { throw new Error("orca is restarting"); } });
+    expect(await api({ url: () => "http://127.0.0.1:9/token/c/lead1" }).openTicket({ leadId: "lead1" })).toMatchObject({ ok: true });
+    expect(calls.map((args) => args[args.indexOf("--worktree") + 1])).toEqual(["path:/repos/proj", "path:/repos/proj"]);
   });
 });

@@ -60,7 +60,8 @@ var LEAD_TOOLS = {
   wait: `${TEAM_BIN} wait`,
   board: `${TEAM_BIN} board`,
   close: `${TEAM_BIN} close`,
-  release: `${TEAM_BIN} release`
+  release: `${TEAM_BIN} release`,
+  ask: `${TEAM_BIN} ask`
 };
 var MEMBER_TOOLS = {
   read: `${TEAM_BIN} read`,
@@ -91,19 +92,20 @@ function countsAsHand(state) {
 function redactPaths(text2) {
   return text2.replace(/(?:\/Users|\/home)\/[^/\s"'`)]+/g, "~").replace(/[A-Za-z]:\\Users\\[^\\\s"'`)]+/g, "~");
 }
-var WAIT_ORDER = { permission: 0, brief: 1, ci: 2, merge: 3 };
+var WAIT_ORDER = { permission: 0, question: 1, brief: 2, ci: 3, merge: 4 };
 var NEEDS_PERSON = { blocked: true, waiting: true };
 var commissionOf = (view) => redactPaths(view.run?.title ?? view.teamTitle);
 function waitingItems(leads, readySince = /* @__PURE__ */ new Map(), prompts = /* @__PURE__ */ new Map(), stoppedSince = /* @__PURE__ */ new Map()) {
   const items = [];
-  for (const { view, project } of leads) {
+  for (const { view, project, question } of leads) {
     if (view.ended) continue;
-    const base = { leadId: view.terminalId, project, commission: commissionOf(view), who: null, pr: null, brief: null, ci: null, detail: null, url: null, prompt: null };
+    const base = { leadId: view.terminalId, project, commission: commissionOf(view), who: null, pr: null, brief: null, ci: null, detail: null, url: null, prompt: null, question: null };
     const updated = view.run?.updatedAt ?? view.createdAt;
     if (NEEDS_PERSON[view.state]) items.push({ ...base, kind: "permission", terminalId: view.terminalId, prompt: prompts.get(view.terminalId) ?? null, since: stoppedSince.get(view.terminalId) ?? updated });
     for (const member of view.members) {
       if (NEEDS_PERSON[member.state]) items.push({ ...base, kind: "permission", terminalId: member.terminalId, who: member.title, prompt: prompts.get(member.terminalId) ?? null, since: stoppedSince.get(member.terminalId) ?? updated });
     }
+    if (question) items.push({ ...base, kind: "question", terminalId: view.terminalId, question, since: question.at });
     if (view.pendingBrief && !view.pendingBrief.confirmed) items.push({ ...base, kind: "brief", terminalId: view.terminalId, brief: view.pendingBrief.brief.title, since: view.pendingBrief.at });
     for (const member of view.run?.members ?? []) {
       const pr = member.pr;
@@ -123,6 +125,8 @@ function waitTitle(item, lang) {
   switch (item.kind) {
     case "permission":
       return item.who ? zh ? `${item.who} 在等你` : `${item.who} waits for you` : zh ? "协调器在等你" : "The foreman waits for you";
+    case "question":
+      return zh ? "协调器有问题要你决定" : "The foreman asks you to decide";
     case "brief":
       return zh ? `确认需求简报：${item.brief}` : `Confirm the brief: ${item.brief}`;
     case "ci":
@@ -896,7 +900,6 @@ var OrcaAdapter = class _OrcaAdapter {
 
 // src/worker/api.ts
 import { existsSync as existsSync3 } from "node:fs";
-import { mkdir as mkdir3, writeFile as writeFile5 } from "node:fs/promises";
 import { join as join11 } from "node:path";
 
 // src/shared/collab.ts
@@ -1139,8 +1142,8 @@ function finishMember(run2, agentId, outcome, lastMessage2, now2) {
     next = addPost(next, { author: member.role, agentId, kind: pending ? "update" : "done", text: text2, to: [], files: [] }, now2).run;
   }
   if (run2.mode === "delegation") {
-    const finished = outcome === "completed";
-    next = { ...next, tasks: next.tasks.map((task) => task.owner === agentId && task.state === "doing" ? { ...task, state: finished ? "done" : "dropped", result: finished ? excerpt(lastMessage2, 4e3) : `${outcome}: ${excerpt(lastMessage2, 600)}`, updatedAt: now2 } : task) };
+    const finished2 = outcome === "completed";
+    next = { ...next, tasks: next.tasks.map((task) => task.owner === agentId && task.state === "doing" ? { ...task, state: finished2 ? "done" : "dropped", result: finished2 ? excerpt(lastMessage2, 4e3) : `${outcome}: ${excerpt(lastMessage2, 600)}`, updatedAt: now2 } : task) };
     return releaseClaims(next, agentId);
   }
   const held = heldTasks(next, agentId);
@@ -1501,11 +1504,11 @@ function taskLine(run2, task, lang = run2.language ?? "en") {
   const who = task.ownerTitle ? ` — ${task.ownerTitle}` : "";
   const result = task.result && (task.state === "done" || task.state === "todo") ? `
     ${w.result}${w.colon}${excerpt(task.result, LINE_CUT)}` : "";
-  const plan = task.plan ? `
+  const plan2 = task.plan ? `
     ${w.plan}${w.paren(w.planStatus[task.plan.status]).trimStart()}${w.colon}${excerpt(task.plan.text, LINE_CUT)}${task.plan.feedback ? ` · ${w.lead}${w.colon}${excerpt(task.plan.feedback, FEEDBACK_CUT)}` : ""}` : "";
   const feedback = task.feedback && task.state !== "done" ? `
     ${w.sentBack}${w.colon}${excerpt(task.feedback, LINE_CUT)}` : "";
-  return `- ${task.id} [${state}] (${task.role ?? w.anyone}) ${task.title}${who}${task.files.length ? ` · ${w.files}${w.colon}${task.files.join(", ")}` : ""}${result}${plan}${feedback}`;
+  return `- ${task.id} [${state}] (${task.role ?? w.anyone}) ${task.title}${who}${task.files.length ? ` · ${w.files}${w.colon}${task.files.join(", ")}` : ""}${result}${plan2}${feedback}`;
 }
 function taskBoardText(run2, lang = run2.language ?? "en", readOne) {
   const w = WORDS[lang];
@@ -1527,8 +1530,8 @@ function taskDetail(run2, task, lang = run2.language ?? "en") {
     `${d.updated}${w.colon}${task.updatedAt}`
   ].filter(Boolean);
   const block = (label, text2) => (text2 ?? "").trim() ? [`${label}${w.colon.trimEnd()}`, ...(text2 ?? "").trim().split("\n").map((line) => `  ${line}`)] : [];
-  const plan = task.plan ? [...block(`${d.plan}${w.paren(w.planStatus[task.plan.status])}`, task.plan.text), ...block(`  ${d.leadSaid}`, task.plan.feedback)] : [];
-  return [`${task.id} [${w.taskState[task.state]}] ${task.title}`, facts.join(" · "), ...block(d.detail, task.detail), ...block(d.result, task.result), ...plan, ...block(d.sentBack, task.feedback)].join("\n");
+  const plan2 = task.plan ? [...block(`${d.plan}${w.paren(w.planStatus[task.plan.status])}`, task.plan.text), ...block(`  ${d.leadSaid}`, task.plan.feedback)] : [];
+  return [`${task.id} [${w.taskState[task.state]}] ${task.title}`, facts.join(" · "), ...block(d.detail, task.detail), ...block(d.result, task.result), ...plan2, ...block(d.sentBack, task.feedback)].join("\n");
 }
 function postLine(post, lang = "en") {
   const w = WORDS[lang];
@@ -8208,6 +8211,12 @@ function commandUsage() {
     `\`${TEAM_BIN} help\` lists the commands and \`${TEAM_BIN} help <command>\` shows the fields of one. Messages for you (and plans waiting for you) are added to the output of any ${TEAM_BIN} command you run, so read the whole output.`
   ];
 }
+function askRules() {
+  return [
+    "## Decisions that are the user's",
+    `For any decision that belongs to the user (scope, a tradeoff, anything hard to undo), run \`${T.ask}\` with the question, 2 to 5 options and your recommendation (\`recommended\`, the position of your pick) instead of asking in plain chat. The user answers on their counter and their choice comes back to you in your terminal as a message starting ${PLUGIN_MESSAGE_PREFIX}, with the option's label. Only one question can be open at a time. While one is open, do not guess its answer or act as if an option were chosen: keep working on what does not depend on it, or end your turn.`
+  ];
+}
 function modeRules() {
   return [
     "## Choosing the mode",
@@ -8273,6 +8282,8 @@ function orchestratorPrompt(team, source) {
     `The team comes from ${source}.`,
     "",
     ...commandUsage(),
+    "",
+    ...askRules(),
     "",
     "## Team",
     ...teamTable(team),
@@ -8611,6 +8622,12 @@ function commandUsage2() {
     `\`${TEAM_BIN} help\` 列出所有命令，\`${TEAM_BIN} help <command>\` 显示某个命令的字段。发给你的消息（以及等你审批的计划）会附在你运行的任何 ${TEAM_BIN} 命令的输出里，所以要读完整个输出。`
   ];
 }
+function askRules2() {
+  return [
+    "## 属于用户的决定",
+    `凡是该由用户决定的事（范围、取舍、难以撤销的操作），运行 \`${T2.ask}\`，附上问题、2 到 5 个选项和你的推荐（\`recommended\`，你所选选项的位置），不要在普通聊天里直接问。用户在柜台上作答，所选结果会以 ${PLUGIN_MESSAGE_PREFIX} 开头的消息发到你的终端，内容是该选项的标签。同一时间只能有一个未回答的问题。问题未答时，不要猜答案，也不要当作某个选项已被选中：继续做不依赖它的工作，或结束你的回合。`
+  ];
+}
 function modeRules2() {
   return [
     "## 选择模式",
@@ -8677,6 +8694,8 @@ function orchestratorPrompt2(team, source) {
     `团队来自 ${source}。`,
     "",
     ...commandUsage2(),
+    "",
+    ...askRules2(),
     "",
     "## 团队",
     ...teamTable2(team),
@@ -9016,6 +9035,230 @@ function plannerPrompt(goal, file, language) {
     "- Fixed roles own stable areas of the project (folders): 2 to 6, with separate work. Candidates are a pool of models the lead assigns work to by their notes: 2 to 4 that differ in strengths. Use either or both, never neither.",
     "- model may be empty (the CLI's default); otherwise use a model id that CLI accepts, such as opus / sonnet / haiku for claude."
   ].join("\n");
+}
+
+// src/shared/ticket.ts
+var STEPS = ["intake", "plan", "hands", "prove", "review", "ci", "ready", "close"];
+
+// src/shared/lifecycle.ts
+var EN = {
+  briefWaits: "the brief waits for you to confirm it",
+  briefStarting: "brief confirmed, the foreman is starting",
+  noBriefYet: "the foreman has not recorded a brief yet",
+  briefConfirmed: "brief confirmed",
+  noBriefDelegation: "no brief in delegation",
+  splitInto: (n) => `split into ${plural(n, "packet")}`,
+  waitingSplit: "waiting for the foreman's split",
+  noPieces: "no pieces on the board yet",
+  plansWait: (n) => `${plural(n, "plan")} wait${n === 1 ? "s" : ""} for a verdict`,
+  plansSentBack: (n) => `${plural(n, "plan")} sent back`,
+  noneHandedOut: (n) => `${plural(n, "piece")}, none handed out yet`,
+  onBoard: (n) => `${plural(n, "piece")} on the board`,
+  handsFailed: (n) => `${plural(n, "hand")} failed`,
+  handsReportedOf: (done, n) => `${done} of ${plural(n, "hand")} reported`,
+  handsReported: (n) => `${plural(n, "hand")} reported`,
+  piecesDoneOf: (done, n) => `${done} of ${plural(n, "piece")} done`,
+  lastHands: "the last hands are finishing",
+  piecesDone: (n) => `${plural(n, "piece")} done`,
+  reportsOf: (done, n) => `${done} of ${n} reports in`,
+  reports: (n) => `${plural(n, "report")} in`,
+  noReviewDelegation: "no review in delegation",
+  noReviewPreset: "no review in this preset",
+  changesOn: (n) => `changes requested on ${plural(n, "piece")}`,
+  reviewNotStarted: "the review round has not started",
+  reviewRound: (round, rounds) => `review round ${round} of ${rounds}`,
+  reviewDone: (round, rounds) => `review round ${round} of ${rounds} done`,
+  prFailed: (prs) => `PR ${prs} failed`,
+  prInfra: (prs) => `PR ${prs}: the machine failed, not the code`,
+  unfollowed: "a PR's checks can't be followed",
+  prPending: (prs) => `PR ${prs} waits for checks`,
+  owed: (n) => `${plural(n, "hand")} reported with no PR yet`,
+  noPr: "no PR",
+  onePr: (pr, merged) => `PR #${pr} ${merged ? "merged" : "green"}`,
+  prsGreen: (n) => `${n} PRs green`,
+  wrappingUp: "the foreman is wrapping up",
+  runFinished: (ci2) => `run finished, ${ci2}`,
+  toClose: "waiting to be closed",
+  sessionEnded: "session ended",
+  runClosed: "run closed",
+  rework: "rework under way",
+  endedBefore: (step) => `ended before ${step}`
+};
+var ZH = {
+  briefWaits: "简报等你确认",
+  briefStarting: "简报已确认，工头正在开工",
+  noBriefYet: "工头还没有记录简报",
+  briefConfirmed: "简报已确认",
+  noBriefDelegation: "委派模式没有简报",
+  splitInto: (n) => `拆成 ${n} 个任务包`,
+  waitingSplit: "等工头拆分任务",
+  noPieces: "任务板上还没有工件",
+  plansWait: (n) => `${n} 份计划等待审批`,
+  plansSentBack: (n) => `${n} 份计划被退回`,
+  noneHandedOut: (n) => `${n} 个工件，还没有分派`,
+  onBoard: (n) => `任务板上有 ${n} 个工件`,
+  handsFailed: (n) => `${n} 名工匠失败`,
+  handsReportedOf: (done, n) => `${n} 名工匠中 ${done} 名已汇报`,
+  handsReported: (n) => `${n} 名工匠已汇报`,
+  piecesDoneOf: (done, n) => `${n} 个工件完成了 ${done} 个`,
+  lastHands: "最后几名工匠正在收尾",
+  piecesDone: (n) => `${n} 个工件已完成`,
+  reportsOf: (done, n) => `${n} 份汇报已到 ${done} 份`,
+  reports: (n) => `${n} 份汇报已到`,
+  noReviewDelegation: "委派模式没有评审",
+  noReviewPreset: "这个预设没有评审",
+  changesOn: (n) => `${n} 个工件被要求修改`,
+  reviewNotStarted: "评审轮还没开始",
+  reviewRound: (round, rounds) => `评审第 ${round} / ${rounds} 轮`,
+  reviewDone: (round, rounds) => `评审第 ${round} / ${rounds} 轮已完成`,
+  prFailed: (prs) => `PR ${prs} 失败`,
+  prInfra: (prs) => `PR ${prs}：是机器出错，不是代码`,
+  unfollowed: "无法跟踪某个 PR 的检查",
+  prPending: (prs) => `PR ${prs} 等待检查`,
+  owed: (n) => `${n} 名工匠已汇报但还没有 PR`,
+  noPr: "没有 PR",
+  onePr: (pr, merged) => `PR #${pr} ${merged ? "已合并" : "已通过"}`,
+  prsGreen: (n) => `${n} 个 PR 已通过`,
+  wrappingUp: "工头正在收尾",
+  runFinished: (ci2) => `运行完成，${ci2}`,
+  toClose: "等待结单",
+  sessionEnded: "会话已结束",
+  runClosed: "运行已关闭",
+  rework: "正在返工",
+  endedBefore: (step) => `在「${STEP_ZH[step]}」之前结束`
+};
+var WORDS2 = { en: EN, zh: ZH };
+var STEP_ZH = { intake: "接单", plan: "规划", hands: "执行", prove: "验证", review: "评审", ci: "CI", ready: "就绪", close: "结单" };
+var busy2 = (state) => state === "working" || state === "attention";
+var plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+var liveTasks = (run2) => run2.tasks.filter((task) => task.state !== "dropped");
+var finished = (member) => member.retired || !busy2(member.state);
+function openPrs(hands2) {
+  return hands2.flatMap((hand) => hand.pr && hand.pr.state !== "closed" ? [hand.pr] : []);
+}
+var numbers = (prs) => prs.map((pr) => `#${pr.number}`).join(", ");
+function intake(input, w) {
+  const waits = input.pendingBrief && !input.pendingBrief.confirmed;
+  if (waits) return { done: false, here: w.briefWaits, passed: "" };
+  if (input.pendingBrief) return { done: false, here: w.briefStarting, passed: "" };
+  if (!input.run) return { done: false, here: w.noBriefYet, passed: "" };
+  return { done: true, here: "", passed: input.run.brief ? w.briefConfirmed : w.noBriefDelegation };
+}
+function plan(run2, w) {
+  if (!run2) return { done: false, here: "", passed: "" };
+  if (run2.mode === "delegation") {
+    const packets = run2.batches.reduce((sum, batch) => sum + batch.taskIds.length, 0);
+    return run2.batches.length ? { done: true, here: "", passed: w.splitInto(packets) } : { done: false, here: w.waitingSplit, passed: "" };
+  }
+  const live = liveTasks(run2);
+  if (!live.length) return { done: false, here: w.noPieces, passed: "" };
+  const pending = live.filter((task) => task.plan?.status === "pending").length;
+  if (pending) return { done: false, here: w.plansWait(pending), passed: "" };
+  const sentBack = live.filter((task) => task.plan?.status === "rejected").length;
+  if (sentBack) return { done: false, here: w.plansSentBack(sentBack), passed: "" };
+  if (!live.some((task) => task.owner !== null || task.state === "done")) return { done: false, here: w.noneHandedOut(live.length), passed: "" };
+  return { done: true, here: "", passed: w.onBoard(live.length) };
+}
+function hands(run2, w) {
+  if (!run2) return { done: false, here: "", passed: "" };
+  const members2 = run2.members;
+  const live = liveTasks(run2);
+  const doneTasks = live.filter((task) => task.state === "done").length;
+  const alive = (member) => !member.retired && member.state !== "failed";
+  const failed2 = members2.filter((member) => !member.retired && member.state === "failed" && !members2.some((other) => other.role === member.role && alive(other))).length;
+  if (failed2) return { done: false, failed: true, here: w.handsFailed(failed2), passed: "" };
+  const working = members2.some((member) => !finished(member)) && (run2.mode === "delegation" || run2.round === 1);
+  const done = members2.length > 0 && !working && doneTasks === live.length && (run2.mode === "delegation" || live.length > 0);
+  if (run2.mode === "delegation") {
+    const reported = members2.filter(finished).length;
+    return { done, here: w.handsReportedOf(reported, members2.length), passed: w.handsReported(members2.length) };
+  }
+  return {
+    done,
+    here: doneTasks < live.length ? w.piecesDoneOf(doneTasks, live.length) : w.lastHands,
+    passed: w.piecesDone(live.length)
+  };
+}
+function prove(run2, w) {
+  if (!run2) return { done: false, here: "", passed: "" };
+  const members2 = run2.members;
+  const team = run2.mode === "team";
+  const reported = members2.filter((member) => member.retired || team && run2.round > 1 || !busy2(member.state) && (team || member.collected));
+  return {
+    done: members2.length > 0 && reported.length === members2.length,
+    here: w.reportsOf(reported.length, members2.length),
+    passed: w.reports(reported.length)
+  };
+}
+function review(run2, w) {
+  if (!run2) return { done: false, here: "", passed: "" };
+  if (run2.mode === "delegation") return { done: true, here: "", passed: w.noReviewDelegation };
+  if (run2.rounds < 2) return { done: true, here: "", passed: w.noReviewPreset };
+  const sentBack = run2.round >= 2 ? liveTasks(run2).filter((task) => task.state !== "done" && task.feedback !== "").length : 0;
+  if (sentBack) return { done: false, failed: true, here: w.changesOn(sentBack), passed: "" };
+  const done = run2.round >= run2.rounds && roundComplete(run2);
+  return { done, here: run2.round < 2 ? w.reviewNotStarted : w.reviewRound(run2.round, run2.rounds), passed: w.reviewDone(run2.round, run2.rounds) };
+}
+function ci(input, w) {
+  const prs = openPrs(input.hands);
+  const verdictOf2 = (verdict) => prs.filter((pr) => pr.verdict === verdict && pr.state === "open");
+  const failed2 = verdictOf2("fail");
+  if (failed2.length) return { done: false, failed: true, here: w.prFailed(numbers(failed2)), passed: "" };
+  const infra = verdictOf2("infra");
+  if (infra.length) return { done: false, here: w.prInfra(numbers(infra)), passed: "" };
+  if (input.hands.some((hand) => hand.ciError)) return { done: false, here: w.unfollowed, passed: "" };
+  const pending = verdictOf2("pending");
+  if (pending.length) return { done: false, here: w.prPending(numbers(pending)), passed: "" };
+  const owed = input.hands.filter((hand) => hand.owesPr).length;
+  if (owed) return { done: false, here: w.owed(owed), passed: "" };
+  if (!prs.length) return { done: true, here: "", passed: w.noPr };
+  return { done: true, here: "", passed: prs.length === 1 ? w.onePr(prs[0].number, prs[0].state === "merged") : w.prsGreen(prs.length) };
+}
+function lifecycleOf(input) {
+  const { run: run2 } = input;
+  const w = WORDS2[input.language ?? "en"];
+  const closed = input.ended || run2?.status === "closed" && !input.pendingBrief;
+  const prs = ci(input, w);
+  const finished2 = run2 !== null && runFinished(run2);
+  const raws = {
+    intake: intake(input, w),
+    plan: plan(run2, w),
+    hands: hands(run2, w),
+    prove: prove(run2, w),
+    review: review(run2, w),
+    ci: prs,
+    ready: {
+      done: finished2 && prs.done,
+      here: w.wrappingUp,
+      passed: w.runFinished(prs.passed)
+    },
+    close: { done: closed, here: w.toClose, passed: input.ended ? w.sessionEnded : w.runClosed }
+  };
+  const failedAt = STEPS.findIndex((step) => raws[step].failed);
+  const first = STEPS.findIndex((step) => !raws[step].done);
+  const stop = first === 0 || failedAt < 0 ? first : failedAt;
+  return STEPS.map((step, at) => {
+    const raw = raws[step];
+    if (stop === -1 || at < stop) return { step, state: "passed", note: raw.done ? raw.passed : w.rework };
+    if (step === "close" && closed) return { step, state: "passed", note: w.endedBefore(STEPS[stop]) };
+    if (at === stop) {
+      if (raw.failed) return { step, state: "failed", note: raw.here };
+      return closed ? { step, state: "ahead", note: null } : { step, state: "now", note: raw.here };
+    }
+    return { step, state: "ahead", note: null };
+  });
+}
+function needsLook(hands2) {
+  return hands2.some((hand) => hand.ciError || hand.pr && hand.pr.state === "open" && (hand.pr.verdict === "pass" && (hand.pr.humanMerge?.length ?? 0) > 0 || hand.pr.verdict === "infra" && hand.pr.reran));
+}
+function stampOf(input, punches) {
+  const at = (step) => punches.find((punch) => punch.step === step);
+  if (at("close").state === "passed") return "closed";
+  if (input.pendingBrief && !input.pendingBrief.confirmed) return "intake";
+  if (input.question || input.personWaiting || needsLook(input.hands)) return "waits";
+  if (at("close").state === "now") return "ready";
+  if (at("ci").state === "now" || at("ci").state === "failed") return "in-ci";
+  return "working";
 }
 
 // src/worker/gh.ts
@@ -9503,7 +9746,9 @@ async function ompUsage(cwd, sessionId, sinceMs) {
   let read = usageReads.get(file);
   if (!read || read.mtimeMs !== mtimeMs) {
     const entries = [];
-    for (const line of (await readFile2(file, "utf8").catch(() => "")).split("\n")) {
+    const text2 = await readFile2(file, "utf8").catch(() => null);
+    if (text2 === null) return null;
+    for (const line of text2.split("\n")) {
       if (!line.includes('"usage"')) continue;
       try {
         const entry = JSON.parse(line);
@@ -9613,6 +9858,13 @@ var SECRETS = [
 ];
 function maskSecrets(text2) {
   return SECRETS.reduce((masked, [pattern, replacement]) => masked.replace(pattern, replacement), text2);
+}
+function maskQuestion(question) {
+  return {
+    ...question,
+    text: maskSecrets(question.text),
+    options: question.options.map((option) => ({ label: maskSecrets(option.label), detail: option.detail === null ? null : maskSecrets(option.detail) }))
+  };
 }
 var APPROVE_ONCE = /^Approve( Once)?$/;
 function recognizePrompt(agent, lines) {
@@ -9752,16 +10004,17 @@ function traceTask(was, task, actor, emit, delegation = false) {
   } else if (was.title !== task.title || was.detail !== task.detail || was.role !== task.role || was.deps.join() !== task.deps.join() || was.files.join() !== task.files.join()) {
     add("tasks", "update", "in", actor, [], id, clip(task.title, 100));
   }
-  const plan = task.plan;
+  const plan2 = task.plan;
   const old = was.plan;
-  if (plan) {
-    if (plan.status === "pending" && (!old || old.status !== "pending" || old.text !== plan.text)) add("plans", "submit", "in", task.owner ?? actor, [], id, clip(plan.text, 140));
-    if (old?.status === "pending" && plan.status === "approved") add("plans", "approve", "in", actor === "plugin" ? "lead" : actor, [], id, clip(plan.feedback, 120));
-    if (old?.status === "pending" && plan.status === "rejected") add("plans", "return", "in", actor === "plugin" ? "lead" : actor, [], id, clip(plan.feedback, 140));
+  if (plan2) {
+    if (plan2.status === "pending" && (!old || old.status !== "pending" || old.text !== plan2.text)) add("plans", "submit", "in", task.owner ?? actor, [], id, clip(plan2.text, 140));
+    if (old?.status === "pending" && plan2.status === "approved") add("plans", "approve", "in", actor === "plugin" ? "lead" : actor, [], id, clip(plan2.feedback, 120));
+    if (old?.status === "pending" && plan2.status === "rejected") add("plans", "return", "in", actor === "plugin" ? "lead" : actor, [], id, clip(plan2.feedback, 140));
   }
 }
 
 // src/worker/collab.ts
+import { randomBytes } from "node:crypto";
 import { readFile as readFile4 } from "node:fs/promises";
 import { isAbsolute, join as join7 } from "node:path";
 
@@ -10234,6 +10487,31 @@ var Store = class {
   setPendingBrief(leadTerminalId, brief) {
     return this.patchLead(leadTerminalId, { brief });
   }
+  /**
+   * Opens a question for the master unless one is already open. Returns the open one when it refused. The check and the
+   * write are one change in the index queue, so two asks at once can't both open.
+   */
+  async openQuestion(leadTerminalId, question) {
+    let open2 = null;
+    await this.updateIndex((index) => {
+      const lead = index.leads[leadTerminalId];
+      if (!lead) return false;
+      if (lead.question) {
+        open2 = lead.question;
+        return false;
+      }
+      index.leads[leadTerminalId] = { ...lead, question };
+    });
+    return open2;
+  }
+  /** Closes the lead's question, only when it is still the one with this id. */
+  async closeQuestion(leadTerminalId, questionId) {
+    await this.updateIndex((index) => {
+      const lead = index.leads[leadTerminalId];
+      if (!lead?.question || lead.question.id !== questionId) return false;
+      index.leads[leadTerminalId] = { ...lead, question: null };
+    });
+  }
 };
 var newLaunchId = () => `L${Math.floor(Math.random() * 4294967296).toString(16).padStart(8, "0").toUpperCase()}`;
 
@@ -10348,13 +10626,13 @@ function noteAgentWorking(terminalId) {
 async function reusableMember(leadId, spec) {
   const lead = store.lead(leadId);
   const mine = store.members().filter((member) => member.leadTerminalId === leadId && !member.worktree && key(member.role) === key(spec.name) && sameRuntime(member, spec)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  let busy2 = false;
+  let busy3 = false;
   for (const member of mine) {
     if (!await agentAlive(member.terminalId, lead?.workspaceId ?? null)) continue;
     if (await isIdleAgent(member.terminalId, lead?.workspaceId ?? null)) return member.terminalId;
-    busy2 = true;
+    busy3 = true;
   }
-  return busy2 ? "busy" : null;
+  return busy3 ? "busy" : null;
 }
 var HandsCapReached = class extends Error {
 };
@@ -10773,8 +11051,8 @@ async function finishIfCurrent(runId, seen, endedAt, outcome, message) {
     return finishMember(current, seen.agentId, outcome, message, now());
   });
   const session = store.member(seen.agentId);
-  const finished = memberOf(after, seen.agentId)?.state !== "working" && memberOf(after, seen.agentId)?.state !== "attention";
-  if (finished && orchestra?.holds(session)) {
+  const finished2 = memberOf(after, seen.agentId)?.state !== "working" && memberOf(after, seen.agentId)?.state !== "attention";
+  if (finished2 && orchestra?.holds(session)) {
     await orchestra.abandon(session.dispatchId).catch(() => void 0);
     await store.patchMember(session.terminalId, { dispatchId: void 0 });
   }
@@ -11537,10 +11815,10 @@ function buildTools(lang) {
       if (ctx.team.candidates.some((entry) => key(entry.name) === key(roleName))) return fail(tr(`"${roleName}" is a candidate's name, not a job; name the role after its job, such as api or tester.`, `「${roleName}」是候选成员的名字，不是岗位；请按岗位给角色起名，例如 api 或 tester。`));
       const existing = ctx.sessionRoles.find((role2) => key(role2.name) === key(roleName));
       const active = store.leadRun(agent.id, true);
-      const busy2 = active?.members.some((member) => !member.retired && key(member.role) === key(roleName) && (member.state === "working" || member.state === "attention"));
+      const busy3 = active?.members.some((member) => !member.retired && key(member.role) === key(roleName) && (member.state === "working" || member.state === "attention"));
       if (remove) {
         if (!existing) return fail(tr(`There is no role "${roleName}" you formed.`, `你没有建过角色「${roleName}」。`));
-        if (busy2) return fail(tr(`A member of ${roleName} is still working: end your turn, and change the role once the plugin tells you it reported.`, `${roleName} 的成员还在工作：先结束你的回合，插件告诉你它已汇报后再修改这个角色。`));
+        if (busy3) return fail(tr(`A member of ${roleName} is still working: end your turn, and change the role once the plugin tells you it reported.`, `${roleName} 的成员还在工作：先结束你的回合，插件告诉你它已汇报后再修改这个角色。`));
         await store.setSessionRoles(agent.id, ctx.sessionRoles.filter((role2) => role2 !== existing));
         if (active) await store.mutate(active.id, (current) => retireRole(current, roleName, now()));
         return leadMail(agent.id, ok(tr(`Removed ${roleName}.`, `已删除 ${roleName}。`)));
@@ -11549,7 +11827,7 @@ function buildTools(lang) {
       const list = ctx.team.candidates.map((entry) => `${entry.name} (${runtimeLabel(entry)})`).join(", ");
       if (!pick2) return fail(candidate ? tr(`There is no candidate "${candidate}". Candidates: ${list}.`, `没有候选成员「${candidate}」。候选成员：${list}。`) : tr(`Pick a candidate for the new role. Candidates: ${list}.`, `请为新角色选择一个候选成员。候选成员：${list}。`));
       const moved = existing !== void 0 && (existing.agent !== pick2.agent || existing.model !== pick2.model || existing.effort !== pick2.effort);
-      if (moved && busy2) return fail(tr(`A member of ${roleName} is still working on ${existing.candidate}: end your turn, and change it once the plugin tells you it reported.`, `${roleName} 的成员还在 ${existing.candidate} 上工作：先结束你的回合，插件告诉你它已汇报后再修改。`));
+      if (moved && busy3) return fail(tr(`A member of ${roleName} is still working on ${existing.candidate}: end your turn, and change it once the plugin tells you it reported.`, `${roleName} 的成员还在 ${existing.candidate} 上工作：先结束你的回合，插件告诉你它已汇报后再修改。`));
       const role = {
         name: existing?.name ?? roleName,
         candidate: pick2.name,
@@ -11644,8 +11922,8 @@ function buildTools(lang) {
         run2 = void 0;
       }
       if (run2) {
-        const busy2 = [...byRole.values()].filter((group) => run2.members.some((member) => key(member.role) === key(group.spec.name) && !store.member(member.agentId)?.worktree && (member.state === "working" || member.state === "attention")));
-        if (busy2.length) return fail(tr(`${busy2.map((group) => group.spec.name).join(", ")} still work on run ${run2.id}: end your turn until they report (the plugin tells you), or use ${L.send} to change their task.`, `${busy2.map((group) => group.spec.name).join(", ")} 还在运行 ${run2.id} 中工作：先结束你的回合等它们汇报（插件会通知你），或用 ${L.send} 修改它们的任务。`));
+        const busy3 = [...byRole.values()].filter((group) => run2.members.some((member) => key(member.role) === key(group.spec.name) && !store.member(member.agentId)?.worktree && (member.state === "working" || member.state === "attention")));
+        if (busy3.length) return fail(tr(`${busy3.map((group) => group.spec.name).join(", ")} still work on run ${run2.id}: end your turn until they report (the plugin tells you), or use ${L.send} to change their task.`, `${busy3.map((group) => group.spec.name).join(", ")} 还在运行 ${run2.id} 中工作：先结束你的回合等它们汇报（插件会通知你），或用 ${L.send} 修改它们的任务。`));
       }
       const liveClaims = (run2?.members ?? []).flatMap((member) => {
         const tree = member.state === "working" || member.state === "attention" ? store.member(member.agentId)?.worktree : void 0;
@@ -11739,18 +12017,18 @@ ${task}` : task), lang, made);
     async execute({ brief, tasks, roles, rounds, planApproval, reason }, { agent }) {
       const ctx = await leadContext(agent);
       if (!allowsMode(ctx.effective, "team")) return fail(refusal(ctx));
-      const plan = (tasks ?? []).map((task) => ({ title: task.title, detail: task.detail, role: task.role?.trim() || null, after: (task.after ?? []).map(String), files: task.files }));
+      const plan2 = (tasks ?? []).map((task) => ({ title: task.title, detail: task.detail, role: task.role?.trim() || null, after: (task.after ?? []).map(String), files: task.files }));
       const asks = [...(tasks ?? []).filter((task) => task.role?.trim()).map((task) => ({ role: task.role, candidate: task.candidate })), ...(roles ?? []).map((role) => ({ role }))];
       const resolved = jobRoles(ctx, asks);
       if (typeof resolved === "string") return fail(resolved);
-      const specs = teamSpecs(resolved.ctx, roles, plan);
+      const specs = teamSpecs(resolved.ctx, roles, plan2);
       if (typeof specs === "string") return fail(specs);
-      const check = addTasks(createRun({ id: "R0", leadAgentId: agent.id, workspaceId: ctx.workspaceId, mode: "team", title: "check", language: lang, now: now() }), plan, "lead", now());
+      const check = addTasks(createRun({ id: "R0", leadAgentId: agent.id, workspaceId: ctx.workspaceId, mode: "team", title: "check", language: lang, now: now() }), plan2, "lead", now());
       if (check.errors.length) return fail(`${tr("The task plan has problems:", "任务计划有问题：")}
 ${check.errors.map((error2) => `- ${error2}`).join("\n")}`);
       const tail = await orca().readTerminal(agent.id, 400);
       const recorded = { title: brief.title.trim(), goal: brief.goal.trim(), requirements: brief.requirements, acceptance: brief.acceptance, constraints: brief.constraints, outOfScope: brief.outOfScope };
-      const pending = { brief: recorded, roles: specs.map((spec) => spec.name), rounds: rounds ?? DEFAULT_TEAM_ROUNDS, reason: reason?.trim() ?? "", tasks: plan, planApproval: planApproval === true, seq: 0, at: now(), transcript: tail };
+      const pending = { brief: recorded, roles: specs.map((spec) => spec.name), rounds: rounds ?? DEFAULT_TEAM_ROUNDS, reason: reason?.trim() ?? "", tasks: plan2, planApproval: planApproval === true, seq: 0, at: now(), transcript: tail };
       if (resolved.formed.length) await store.setSessionRoles(agent.id, resolved.ctx.sessionRoles);
       await store.setPendingBrief(agent.id, pending);
       return ok([
@@ -11759,7 +12037,7 @@ ${check.errors.map((error2) => `- ${error2}`).join("\n")}`);
         briefText({ ...recorded, userConfirmation: "" }, lang),
         "",
         tr("Task plan:", "任务计划："),
-        ...plan.length ? planText(plan) : pending.roles.map((role, index) => tr(`${index + 1}. ${role}: its part of the brief (${role})`, `${index + 1}. ${role}：简报中属于它的部分（${role}）`)),
+        ...plan2.length ? planText(plan2) : pending.roles.map((role, index) => tr(`${index + 1}. ${role}: its part of the brief (${role})`, `${index + 1}. ${role}：简报中属于它的部分（${role}）`)),
         "",
         tr(`Roles: ${pending.roles.join(", ")} · rounds: ${pending.rounds}${pending.planApproval ? " · plans need your approval" : ""}`, `角色：${pending.roles.join(", ")} · 轮数：${pending.rounds}${pending.planApproval ? " · 计划需要你审批" : ""}`),
         "",
@@ -11797,7 +12075,7 @@ ${check.errors.map((error2) => `- ${error2}`).join("\n")}`);
       const full = { ...pending.brief, userConfirmation: userConfirmation.trim() };
       let run2 = await store.create(createRun({ id: store.newId(), leadAgentId: agent.id, workspaceId: ctx.workspaceId, mode: "team", title: full.title, reason: pending.reason, rounds: pending.rounds, brief: full, planApproval: pending.planApproval, language: lang, now: now() }));
       await store.setPendingBrief(agent.id, null);
-      const plan = tasks.length ? tasks : specs.map((spec) => ({
+      const plan2 = tasks.length ? tasks : specs.map((spec) => ({
         title: tr(`${spec.name}: its part of the brief`, `${spec.name}：简报中属于它的部分`),
         detail: tr(`Do the part of the brief that falls to the ${spec.name} role. Split it into further tasks (${MEMBER_TOOLS.task}, action "add") when it is large.`, `完成简报中属于 ${spec.name} 角色的部分。工作量大时拆成更多任务（${MEMBER_TOOLS.task}，action "add"）。`),
         role: spec.name
@@ -11806,7 +12084,7 @@ ${check.errors.map((error2) => `- ${error2}`).join("\n")}`);
       for (const lock of locks) staffing.add(lock);
       const lines = [];
       try {
-        run2 = await store.mutate(run2.id, (current) => addTasks(addPost(current, { author: "lead", agentId: agent.id, kind: "brief", text: briefText(full, lang), to: [], files: [] }, now()).run, plan, "lead", now()).run);
+        run2 = await store.mutate(run2.id, (current) => addTasks(addPost(current, { author: "lead", agentId: agent.id, kind: "brief", text: briefText(full, lang), to: [], files: [] }, now()).run, plan2, "lead", now()).run);
         const roster = rosterOf(ctx, run2, specs);
         for (const spec of specs) {
           try {
@@ -11865,7 +12143,7 @@ ${check.errors.map((error2) => `- ${error2}`).join("\n")}`);
         feedback: string2().optional().describe(tr("Required when sending a plan back", "打回计划时必填"))
       })).optional()
     }),
-    async execute({ add, update, review }, { agent }) {
+    async execute({ add, update, review: review2 }, { agent }) {
       const ctx = await leadContext(agent);
       const run2 = leadTeamRun(agent.id);
       if (!run2 || run2.status !== "active") return fail(tr(`There is no team run in progress. Start one with ${L.kickoff} after intake.`, `没有进行中的团队运行。完成需求对接后用 ${L.kickoff} 启动。`));
@@ -11903,7 +12181,7 @@ ${check.errors.map((error2) => `- ${error2}`).join("\n")}`);
             state = addPost(state, { author: "lead", agentId: agent.id, kind: "note", text: text2, to: [before.ownerTitle], files: [] }, now()).run;
           }
         }
-        for (const verdict of review ?? []) {
+        for (const verdict of review2 ?? []) {
           const result = reviewPlan(state, verdict.id, verdict.approve, verdict.feedback ?? "", now());
           if (result.error) errors.push(result.error);
           else state = result.run;
@@ -12025,9 +12303,9 @@ ${message}` : message)).catch(() => false);
       const first = store.leadRun(agent.id, false);
       if (!first) return fail(tr(`There is no run yet. Use ${L.delegate} or ${L.kickoff}.`, `还没有运行。请用 ${L.delegate} 或 ${L.kickoff}。`));
       if (first.members.some((member) => member.state === "working" || member.state === "attention")) await reconcile(first.id).catch((error2) => console.error(`[atelier] reconcile ${first.id} failed`, error2));
-      const finished = (run3) => runFinished(run3) && !isStaffing(run3.id) && (run3.mode !== "team" || !staffableRoles(ctx, run3).length);
+      const finished2 = (run3) => runFinished(run3) && !isStaffing(run3.id) && (run3.mode !== "team" || !staffableRoles(ctx, run3).length);
       const run2 = store.get(first.id);
-      const final = finished(run2);
+      const final = finished2(run2);
       const { text: text2, readSeq } = resultsText(run2);
       await store.mutate(run2.id, (current) => ({ ...markCollected(current, now(), readSeq), notifiedRound: final ? Math.max(current.notifiedRound, current.round) : current.notifiedRound }));
       const endTurn = tr("End your turn now; the plugin messages you when the run needs you.", "现在结束你的回合；运行需要你时插件会给你发消息。");
@@ -12410,12 +12688,63 @@ ${tr("Claimed paths", "已认领的路径")}: ${run2.claims.map((claim2) => `${c
       return ok(tr("The lead has your report. End your turn now.", "协调器已收到你的汇报。请现在结束本轮。"));
     }
   });
+  const askTool = defineTool({
+    name: L.ask,
+    title: tr("Ask the master", "向用户提问"),
+    description: tr(
+      "Put one decision to the master (the person you work for) as a question with 2 to 5 options and, if you have one, your recommendation. Use it for anything that is theirs to decide: scope, a tradeoff, anything hard to undo. It shows on their counter; their click comes back to you in your terminal as a message starting [atelier] with the option's label word for word. Works in every mode. One question at a time, and an open one cannot be withdrawn or replaced: keep working on what does not depend on it, and do not guess the answer.",
+      "把一个决定交给用户（你为之工作的人）：一个问题，2 到 5 个选项，有的话附上你的推荐。凡是该由用户决定的事都用它：范围、取舍、难以撤销的操作。问题会出现在用户的柜台上；用户点选后，你会在终端里收到以 [atelier] 开头的消息，内容是所选选项的标签原文。所有模式都可用。一次只能有一个问题，已打开的问题不能撤回或替换：继续做不依赖它的工作，不要猜答案。"
+    ),
+    input: object({
+      question: string2().describe(tr("The decision, in one to a few sentences (1 to 500 characters)", "要决定的事，一到几句话（1 到 500 个字符）")),
+      options: array(object({
+        label: string2().describe(tr("The answer, one line (1 to 80 characters), unique among the options; it comes back to you word for word", "答案，一行（1 到 80 个字符），选项之间不能重复；会原文返回给你")),
+        detail: string2().optional().describe(tr("What choosing it means (up to 200 characters)", "选它意味着什么（最多 200 个字符）"))
+      })).describe(tr("2 to 5 options", "2 到 5 个选项")),
+      recommended: number2().int().optional().describe(tr("The position of your recommended option, counted from 0", "你推荐的选项的位置，从 0 开始"))
+    }),
+    async execute({ question, options, recommended }, { agent }) {
+      await store.load();
+      const lead = store.lead(agent.id);
+      if (!lead) return fail(tr("This terminal is not an agent team's lead.", "这个终端不是智能体团队的协调器。"));
+      if (lead.endedAt) return fail(tr("The master ended this commission, so no counter shows a question for it. Tell the master in your reply instead.", "用户已结束这个委托，柜台不会再显示它的问题。请直接在回复中告诉用户。"));
+      const text2 = question.trim();
+      if (!text2 || text2.length > 500) return fail(tr(`question must be 1 to 500 characters (it has ${text2.length}).`, `question 必须是 1 到 500 个字符（现在是 ${text2.length} 个）。`));
+      if (options.length < 2 || options.length > 5) return fail(tr(`options must have 2 to 5 entries (it has ${options.length}). Give the master real choices, not a yes/no that hides the tradeoff.`, `options 必须有 2 到 5 项（现在是 ${options.length} 项）。请给用户真正的选择。`));
+      const seen = /* @__PURE__ */ new Set();
+      const clean = [];
+      for (const [index, option] of options.entries()) {
+        const label = option.label.trim();
+        const detail = option.detail?.trim() || null;
+        const at = `options[${index}]`;
+        if (!label || label.length > 80) return fail(tr(`${at}.label must be 1 to 80 characters (it has ${label.length}).`, `${at}.label 必须是 1 到 80 个字符（现在是 ${label.length} 个）。`));
+        if (/[\u0000-\u001f\u007f]/.test(label)) return fail(tr(`${at}.label must be one line, without line breaks or control characters: it is typed back to you as it is.`, `${at}.label 必须是一行，不能有换行或控制字符：它会原样发回给你。`));
+        if (seen.has(key(label))) return fail(tr(`${at}.label "${label}" repeats another option (labels are compared without case). Give each option its own label.`, `${at}.label「${label}」与另一个选项重复（比较时不分大小写）。每个选项要有自己的标签。`));
+        seen.add(key(label));
+        if (detail && detail.length > 200) return fail(tr(`${at}.detail must be at most 200 characters (it has ${detail.length}).`, `${at}.detail 最多 200 个字符（现在是 ${detail.length} 个）。`));
+        clean.push({ label, detail });
+      }
+      if (recommended !== void 0 && (recommended < 0 || recommended >= clean.length)) return fail(tr(`recommended must be a position from 0 to ${clean.length - 1}, counted in options (it is ${recommended}).`, `recommended 必须是 0 到 ${clean.length - 1} 之间的位置，按 options 计（现在是 ${recommended}）。`));
+      const asked = { id: randomBytes(4).toString("hex"), text: text2, options: clean, recommended: recommended ?? null, at: now() };
+      const open2 = await store.openQuestion(agent.id, asked);
+      if (open2) {
+        return fail(tr(
+          `A question is already open and the master may be reading it: "${open2.text}" Options: ${open2.options.map((option) => option.label).join(" / ")}. It cannot be withdrawn or replaced in this version; its answer will arrive in your terminal as a message starting ${PLUGIN_MESSAGE_PREFIX}. Keep working on what does not depend on it, and ask the next question after the answer.`,
+          `已有一个未回答的问题，用户可能正在看：「${open2.text}」选项：${open2.options.map((option) => option.label).join(" / ")}。这个版本里问题不能撤回或替换；回答会以 ${PLUGIN_MESSAGE_PREFIX} 开头的消息发到你的终端。先做不依赖它的工作，等回答后再提下一个问题。`
+        ));
+      }
+      return ok(tr(
+        `Question put to the master. It waits on their counter. The answer arrives in your terminal as a message starting ${PLUGIN_MESSAGE_PREFIX}, with the chosen option's label. Keep working on what does not depend on it; do not guess the answer or act as if one option were chosen.`,
+        `问题已交给用户，显示在用户的柜台上。回答会以 ${PLUGIN_MESSAGE_PREFIX} 开头的消息发到你的终端，内容是所选选项的标签。继续做不依赖它的工作；不要猜答案，也不要当作某个选项已被选中。`
+      ), { questionId: asked.id });
+    }
+  });
   const as = (tool, actorOf) => ({
     ...tool,
     execute: (input, context) => asActor(actorOf(context.agent.id), () => Promise.resolve(tool.execute(input, context)))
   });
   return {
-    lead: [statusTool, roleTool, delegateTool, briefTool, kickoffTool, tasksTool, broadcastTool, sendTool, waitTool, boardTool, closeTool, releaseTool].map((tool) => as(tool, () => "lead")),
+    lead: [statusTool, roleTool, delegateTool, briefTool, kickoffTool, tasksTool, broadcastTool, sendTool, waitTool, boardTool, closeTool, releaseTool, askTool].map((tool) => as(tool, () => "lead")),
     member: [readTool, taskTool, postTool, claimTool, reportTool].map((tool) => as(tool, (agentId) => agentId))
   };
 }
@@ -12519,7 +12848,7 @@ async function teamFiles(root) {
 }
 async function ensureIgnored(root) {
   const ignore = join8(root, ".agents", ".gitignore");
-  if (!existsSync2(ignore)) await writeFile3(ignore, "# Atelier plugin: run report links and preset edits are local; team files are shared.\nruns/\n").catch(() => void 0);
+  if (!existsSync2(ignore)) await writeFile3(ignore, "# Atelier plugin: preset edits are local; team files are shared.\nruns/\n").catch(() => void 0);
 }
 async function saveTeamFile(root, team, file) {
   const checked = checkTeam(team);
@@ -12996,13 +13325,6 @@ var BOARD_REUSE_MS = 2e3;
 var METRICS_REUSE_MS = 6e4;
 var REVERTS_REUSE_MS = 10 * 6e4;
 var MONTH_MS = 28 * 864e5;
-async function runReportFile(lead, runId) {
-  const relative = `.agents/runs/${runId}.team-run.json`;
-  await mkdir3(join11(lead.path, ".agents", "runs"), { recursive: true });
-  await ensureIgnored(lead.path);
-  await writeFile5(join11(lead.path, relative), JSON.stringify({ agentTeamRun: runId, note: "Opens the Atelier run report. The run itself is kept by the plugin." }, null, 2) + "\n");
-  return relative;
-}
 var toLanguage = (value, fallback) => isPromptLanguage(value) ? value : fallback;
 function createApi(deps) {
   const { adapter, store: store2 } = deps;
@@ -13205,8 +13527,11 @@ ${prompt}` };
     return { team: checked.team, source: { kind: "inline" } };
   }
   async function setMode(input) {
+    if (!isTeamMode(input.mode)) return { ok: false, error: `No mode ${String(input.mode)}.` };
+    await store2.load();
     const lead = store2.lead(input.terminalId);
     if (!lead) return { ok: false, error: "That session is gone." };
+    if (lead.endedAt) return { ok: false, error: "That session has ended." };
     if (lead.locked) return { ok: false, error: lead.language === "zh" ? `本会话已锁定为${lead.locked === "team" ? "团队" : "委派"}模式。` : `This session is locked to ${lead.locked} mode.` };
     const { team } = await teamOfLead(orca2, lead);
     const next = input.mode === team.mode ? null : input.mode;
@@ -13232,28 +13557,13 @@ ${prompt}` };
       confirming.delete(lead.terminalId);
     }
   }
-  async function openReport(input) {
-    const run2 = store2.get(input.runId);
-    const lead = run2 ? store2.lead(run2.leadAgentId) : void 0;
-    if (!run2 || !lead) return { ok: false, error: "The run was not found." };
-    const file = await runReportFile(lead, run2.id);
-    const workspaces = await adapter.listWorkspaces().catch(() => []);
-    const ids = [...new Set([workspaces.find((row) => row.path === lead.path)?.id, lead.workspaceId].filter((id) => !!id))];
-    for (const workspaceId of ids) {
-      try {
-        await adapter.openFile(workspaceId, file);
-        return { ok: true };
-      } catch {
-      }
-    }
-    return { ok: false, error: "Orca could not open the run report." };
-  }
   function browserMissing() {
     return deps.browser?.failed?.() ? "The browser view did not start; see the plugin log." : "The browser view is not available yet; try again in a moment.";
   }
   async function openInBrowser2(input) {
-    if (input.runId !== void 0 && !store2.get(input.runId)) return { ok: false, error: "The run was not found." };
-    const url = deps.browser?.url(input.runId);
+    const run2 = input.runId === void 0 ? void 0 : store2.get(input.runId);
+    if (input.runId !== void 0 && !run2) return { ok: false, error: "The run was not found." };
+    const url = deps.browser?.url(run2 ? `c/${encodeURIComponent(run2.leadAgentId)}` : void 0);
     if (!url) return { ok: false, error: browserMissing() };
     if (input.open === false) return { ok: true, url };
     try {
@@ -13263,18 +13573,32 @@ ${prompt}` };
       return { ok: false, url, error: `The browser could not be opened: ${String(error2)}` };
     }
   }
-  async function openFullScreen() {
-    const url = deps.browser?.url();
+  async function openTab(route, page, fallbackPath = null) {
+    const url = deps.browser?.url(route);
     if (!url) return { ok: false, error: browserMissing() };
-    const focusedId = (await adapter.focusedWorkspace().catch(() => null))?.workspaceId ?? null;
-    const { path } = focusedOf(focusedId, focusedId ? await adapter.listWorkspaces().catch(() => []) : []);
-    if (!path) return { ok: false, url, error: "Open a workspace in Orca first: the counter opens as a tab of the workspace you are in." };
+    let focusedId;
+    try {
+      focusedId = (await adapter.focusedWorkspace())?.workspaceId ?? null;
+    } catch (error2) {
+      if (!fallbackPath) return { ok: false, url, error: `Orca did not say which workspace is open: ${String(error2)}` };
+      deps.log?.(`open ${page}: Orca did not say which workspace is open (${String(error2)}); opening it in the commission's checkout`);
+      focusedId = null;
+    }
+    const path = focusedOf(focusedId, focusedId ? await adapter.listWorkspaces().catch(() => []) : []).path ?? fallbackPath;
+    if (!path) return { ok: false, url, error: `Open a workspace in Orca first: the ${page} opens as a tab of the workspace you are in.` };
     try {
       await adapter.runCli(["tab", "create", "--url", url, "--worktree", `path:${path}`, "--focus"], 3e4);
       return { ok: true, url };
     } catch (error2) {
       return { ok: false, url, error: `The browser tab could not be opened: ${String(error2)}` };
     }
+  }
+  const openFullScreen = () => openTab(void 0, "counter");
+  async function openTicket(input) {
+    await store2.load();
+    const lead = store2.lead(input.leadId);
+    if (!lead) return { ok: false, error: "That session is gone." };
+    return openTab(`c/${encodeURIComponent(input.leadId)}`, "ticket", lead.path);
   }
   const revertReads = /* @__PURE__ */ new Map();
   function revertsOf(repo) {
@@ -13286,7 +13610,9 @@ ${prompt}` };
   }
   async function usageOfMonth(nowMs) {
     const since = nowMs - MONTH_MS;
-    const leadIds = new Set(store2.allRuns().filter((run2) => Date.parse(run2.updatedAt) >= since).map((run2) => run2.leadAgentId));
+    return usageOfLeads(new Set(store2.allRuns().filter((run2) => Date.parse(run2.updatedAt) >= since).map((run2) => run2.leadAgentId)), since);
+  }
+  async function usageOfLeads(leadIds, sinceMs) {
     const sessions = /* @__PURE__ */ new Map();
     for (const leadId of leadIds) {
       const lead = store2.lead(leadId);
@@ -13298,13 +13624,103 @@ ${prompt}` };
     let cost = 0;
     let tokens = 0;
     for (const [sessionId, cwd] of sessions) {
-      const used = await ompUsage(cwd, sessionId, since);
+      const used = await ompUsage(cwd, sessionId, sinceMs);
       if (!used) continue;
       found2 = true;
       cost += used.cost;
       tokens += used.tokens;
     }
     return found2 ? { cost, tokens } : null;
+  }
+  function ciOfRun(ledger, runId, prKeys, since) {
+    const heads = /* @__PURE__ */ new Map();
+    for (const entry of ledger) {
+      if (entry.kind !== "ci" || entry.at < since || !(entry.runId === runId || prKeys.has(`${entry.repo}#${entry.pr}`))) continue;
+      heads.set(`${entry.repo}#${entry.pr}@${entry.sha}`, entry);
+    }
+    const verdicts = [...heads.values()];
+    const passes = verdicts.filter((entry) => entry.verdict === "pass").map((entry) => entry.at).sort();
+    return { finished: verdicts.length, failed: verdicts.filter((entry) => entry.verdict === "fail").length, firstPass: passes[0] ?? null };
+  }
+  const ticketUsage = /* @__PURE__ */ new Map();
+  function usageOfTicket(lead, hands2) {
+    const known = ticketUsage.get(lead.terminalId);
+    if (known && Date.now() - known.at < METRICS_REUSE_MS) return known.usage;
+    const crew = [{ agent: lead.team.lead.agent, sessionId: lead.agentSessionId, cwd: lead.path }, ...hands2.map((hand) => ({ agent: hand.agent, sessionId: hand.agentSessionId, cwd: hand.worktree?.path ?? lead.path }))];
+    const usage = (async () => {
+      if (crew.some((agent) => agent.agent !== "omp" || !agent.sessionId)) return null;
+      const read = await Promise.all(crew.map((agent) => ompUsage(agent.cwd, agent.sessionId, 0)));
+      if (read.some((used) => used === null)) return null;
+      return read.reduce((sum, used) => ({ cost: sum.cost + used.cost, tokens: sum.tokens + used.tokens }), { cost: 0, tokens: 0 });
+    })();
+    ticketUsage.set(lead.terminalId, { at: Date.now(), usage });
+    usage.catch(() => ticketUsage.delete(lead.terminalId));
+    return usage;
+  }
+  async function ticket(input) {
+    await store2.load();
+    const lead = store2.lead(input.leadId);
+    if (!lead) return null;
+    const view = await leadView({ ...deps, live: liveState }, lead);
+    const run2 = store2.leadRun(lead.terminalId, false) ?? null;
+    const ended = lead.endedAt !== null;
+    const inRun = run2 ? new Set(run2.members.map((member) => member.agentId)) : null;
+    const members2 = store2.members().filter((member) => member.leadTerminalId === lead.terminalId && (!inRun || inRun.has(member.terminalId)));
+    const retired = new Set((run2?.members ?? []).filter((member) => member.retired).map((member) => member.agentId));
+    const hands2 = members2.map((member) => ({
+      terminalId: member.terminalId,
+      title: member.title,
+      role: member.role,
+      agent: member.agent,
+      model: member.model ?? null,
+      state: liveState(member.terminalId) ?? "unknown",
+      retired: retired.has(member.terminalId),
+      worktree: member.worktree ? { name: member.worktree.name, branch: member.worktree.branch } : null,
+      pr: member.pr ? { number: member.pr.number, url: member.pr.url, state: member.pr.state, verdict: member.pr.verdict } : null
+    }));
+    const question = lead.question ? maskQuestion(lead.question) : null;
+    const owesPr = (member) => !!member.noPr && (!member.pr || member.pr.state === "closed") && !retired.has(member.terminalId) && !member.worktree?.removedAt;
+    const lifecycle = {
+      pendingBrief: view.pendingBrief,
+      run: run2,
+      hands: members2.map((member) => ({ agentId: member.terminalId, pr: member.pr ? prCiView(member.pr) : null, ciError: member.ciError?.message ?? null, owesPr: owesPr(member) })),
+      ended,
+      question: question !== null,
+      personWaiting: !ended && [view.state, ...hands2.filter((hand) => !hand.retired).map((hand) => hand.state)].some((state2) => state2 === "blocked" || state2 === "waiting"),
+      // The notes in the session's language, as its prompts and the ticket around them.
+      language: lead.language
+    };
+    const punches = lifecycleOf(lifecycle);
+    const prKeys = new Set(members2.flatMap((member) => member.pr ? [`${member.pr.repo}#${member.pr.number}`] : []));
+    const ci2 = run2 ? ciOfRun(await readLedger(store2.dir), run2.id, prKeys, run2.createdAt) : { finished: 0, failed: 0, firstPass: null };
+    const lastDone = run2?.events.filter((event) => event.action === "report" || event.action === "collect" || event.action === "done").map((event) => event.at).sort().at(-1) ?? null;
+    const readyAt = ci2.firstPass ?? (run2 && prKeys.size === 0 && !members2.some(owesPr) && runFinished(run2) ? lastDone : null);
+    const readyMinutes = run2 && readyAt ? Math.max(0, Math.round((Date.parse(readyAt) - Date.parse(run2.createdAt)) / 6e4)) : null;
+    const usage = await usageOfTicket(lead, members2);
+    return {
+      leadId: lead.terminalId,
+      runId: run2?.id ?? null,
+      project: lead.projectName || view.workspaceName,
+      // The foreman's own words, which may name a checkout: redacted as the board redacts them.
+      title: redactPaths(run2?.title || view.pendingBrief?.brief.title || view.teamTitle),
+      team: view.teamTitle,
+      mode: view.effective,
+      modeFromFile: view.override === null,
+      locked: lead.locked,
+      round: run2?.round ?? null,
+      rounds: run2?.rounds ?? null,
+      stamp: stampOf(lifecycle, punches),
+      ended,
+      worktreesLeft: ended ? view.worktrees.map(({ name: name2, branch }) => ({ name: name2, branch })) : [],
+      createdAt: lead.createdAt,
+      punches,
+      foreman: { terminalId: lead.terminalId, agent: lead.team.lead.agent, model: lead.team.lead.model ?? null, state: view.state },
+      hands: hands2,
+      pendingBrief: view.pendingBrief,
+      question,
+      run: run2 ? detailView(run2, deps) : null,
+      measures: { tokens: usage?.tokens ?? null, cost: usage?.cost ?? null, ciRounds: { finished: ci2.finished, failed: ci2.failed }, readyMinutes }
+    };
   }
   let metricsRead = null;
   function metrics(ledger) {
@@ -13328,14 +13744,14 @@ ${prompt}` };
   const readFailureLogged = /* @__PURE__ */ new Set();
   async function promptOf(terminalId) {
     const agent = agentOf(terminalId);
-    if (!agent || answerKeys(agent, "deny") === null) return null;
+    if (!agent || answerKeys(agent, "deny") === null || isChatHandle(terminalId)) return null;
     const screen = await adapter.readScreen(terminalId);
     if ("error" in screen) {
       if (!readFailureLogged.has(terminalId)) {
         readFailureLogged.add(terminalId);
         deps.log?.(`counter: could not read the screen of ${terminalId}: ${screen.error}`);
       }
-      return null;
+      return "unreadable";
     }
     return recognizePrompt(agent, screen.rows);
   }
@@ -13385,6 +13801,16 @@ ${prompt}` };
   const sameRows = (a, b) => a.length === b.length && a.every((row, at) => row === b[at]);
   const SAY_MAX = 4e3;
   const SAY_CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f]/;
+  async function typeToForeman(lead, text2) {
+    const permissionWait = "The foreman waits on a permission; answer it first.";
+    if (answering.has(lead.terminalId) || adapter.stateOf(lead.terminalId) === "blocked") return { ok: false, error: permissionWait };
+    const prompt = await promptOf(lead.terminalId);
+    if (prompt === "unreadable") {
+      const state2 = liveState(lead.terminalId);
+      if (state2 !== "working" && state2 !== "done") return { ok: false, error: "The foreman's screen could not be read; open its terminal and try again." };
+    } else if (prompt) return { ok: false, error: permissionWait };
+    return await adapter.send(lead.terminalId, text2) ? { ok: true } : { ok: false, error: "Orca did not take the message: the foreman's terminal may be gone." };
+  }
   async function say2(input) {
     await store2.load();
     const lead = store2.lead(input.terminalId);
@@ -13393,9 +13819,39 @@ ${prompt}` };
     const text2 = typeof input.text === "string" ? input.text.replace(/[\n\t]/g, " ").replace(/ {2,}/g, " ").trim() : "";
     if (!text2) return { ok: false, error: "The message is empty." };
     if (text2.length > SAY_MAX) return { ok: false, error: `The message is longer than ${SAY_MAX} characters.` };
-    const permissionWait = "The foreman waits on a permission; answer it first.";
-    if (answering.has(lead.terminalId) || adapter.stateOf(lead.terminalId) === "blocked" || await promptOf(lead.terminalId)) return { ok: false, error: permissionWait };
-    return await adapter.send(lead.terminalId, text2) ? { ok: true } : { ok: false, error: "Orca did not take the message: the foreman's terminal may be gone." };
+    return typeToForeman(lead, text2);
+  }
+  const questionTails = /* @__PURE__ */ new Map();
+  const QUESTION_ECHO_MAX = 120;
+  function answerQuestion(input) {
+    const run2 = async () => {
+      await store2.load();
+      const lead = store2.lead(input.terminalId);
+      if (!lead || lead.endedAt) return { ok: false, error: "That session is gone." };
+      const open2 = lead.question;
+      if (!open2) return { ok: false, error: "That question was already answered or replaced." };
+      if (open2.id !== input.questionId) return { ok: false, error: "That question was already answered or replaced." };
+      const chosen = Number.isInteger(input.option) ? open2.options[input.option] : void 0;
+      if (!chosen) return { ok: false, error: `The question has no option ${String(input.option)}.` };
+      const flat = open2.text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/ {2,}/g, " ").trim();
+      const echo = flat.length > QUESTION_ECHO_MAX ? `${flat.slice(0, QUESTION_ECHO_MAX - 1).trimEnd()}…` : flat;
+      const sent = await typeToForeman(lead, `${PLUGIN_MESSAGE_PREFIX} The master answered your question "${echo}": ${chosen.label}`);
+      if (!sent.ok) return sent;
+      boardRead = null;
+      try {
+        await store2.closeQuestion(lead.terminalId, open2.id);
+      } catch (error2) {
+        deps.log?.(`ask: the answer to ${open2.id} reached ${lead.terminalId} but closing the question was not saved: ${String(error2)}`);
+      }
+      return { ok: true };
+    };
+    const tail = (questionTails.get(input.terminalId) ?? Promise.resolve()).then(run2, run2);
+    questionTails.set(input.terminalId, tail);
+    const forget = () => {
+      if (questionTails.get(input.terminalId) === tail) questionTails.delete(input.terminalId);
+    };
+    tail.then(forget, forget);
+    return tail;
   }
   let boardRead = null;
   function board() {
@@ -13407,7 +13863,7 @@ ${prompt}` };
       await probeStates().catch(() => void 0);
       const live = store2.leads().filter((lead) => !lead.endedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 40);
       const views = await Promise.all(live.map((lead) => leadView({ ...deps, live: liveState }, lead)));
-      const leads = live.map((lead, index) => ({ view: views[index], project: lead.projectName }));
+      const leads = live.map((lead, index) => ({ view: views[index], project: lead.projectName, question: lead.question ? maskQuestion(lead.question) : null }));
       const ledger = await readLedger(store2.dir);
       const readySince = readySinceOf(ledger);
       const prompts = /* @__PURE__ */ new Map();
@@ -13415,7 +13871,8 @@ ${prompt}` };
       await Promise.all(waitingItems(leads, readySince).filter((item) => item.kind === "permission").map(async (item) => {
         const agent = adapter.agents.get(item.terminalId);
         if (agent) stoppedSince.set(item.terminalId, new Date(agent.stateStartedAt).toISOString());
-        const found2 = await promptOf(item.terminalId);
+        const read = await promptOf(item.terminalId);
+        const found2 = read === "unreadable" ? null : read;
         if (found2) prompts.set(item.terminalId, found2);
       }));
       const waiting = waitingItems(leads, readySince, prompts, stoppedSince);
@@ -13476,7 +13933,8 @@ ${prompt}`, focus: false });
     leadRuns: async ({ terminalId }) => store2.allRuns().filter((run2) => run2.leadAgentId === terminalId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((run2) => runView(run2, (agentId) => store2.member(agentId))),
     setMode,
     confirmBrief,
-    openReport,
+    ticket,
+    openTicket,
     openInBrowser: openInBrowser2,
     openFullScreen,
     /** The counter's address for a phone on the tailnet. The panel's only: it is not in BROWSER_CALLS. */
@@ -13484,6 +13942,7 @@ ${prompt}`, focus: false });
     board,
     answer,
     say: say2,
+    answerQuestion,
     start,
     adopt,
     focus: async ({ terminalId }) => await adapter.focusTerminal(terminalId) ? { ok: true } : { ok: false, error: "Orca could not show that terminal: it may be closed." },
@@ -13661,13 +14120,13 @@ function placeOf(projects, workspaces, given) {
 }
 var minutesText = (minutes) => minutes < 90 ? `${Math.round(minutes)} min` : minutes < 48 * 60 ? `${(minutes / 60).toFixed(1)} h` : `${(minutes / 1440).toFixed(1)} days`;
 function boardLines(view) {
-  const { waiting, hands, lanes, metrics } = view;
+  const { waiting, hands: hands2, lanes, metrics } = view;
   const lines = [waiting.length ? `Waiting on you (${waiting.length}):` : "Nothing waits on you."];
   for (const item of waiting.slice(0, DECIDE_NOW)) {
     lines.push(`- ${waitTitle(item, "en")} · ${item.project} · ${item.commission}${item.url ? ` · ${item.url}` : ""}`);
   }
   if (waiting.length > DECIDE_NOW) lines.push(`  and ${waiting.length - DECIDE_NOW} more`);
-  lines.push("", `Hands working: ${hands.working} of ${hands.cap}${hands.byModel.length ? ` (${hands.byModel.map(({ model, count }) => `${count} ${model}`).join(", ")})` : ""}`);
+  lines.push("", `Hands working: ${hands2.working} of ${hands2.cap}${hands2.byModel.length ? ` (${hands2.byModel.map(({ model, count }) => `${count} ${model}`).join(", ")})` : ""}`);
   lines.push("", lanes.length ? "Commissions:" : "No open commissions.");
   for (const lane of lanes) {
     lines.push(`${lane.project}:`);
@@ -13677,14 +14136,14 @@ function boardLines(view) {
       lines.push(`- ${commission.title} · ${commission.state} · ${commission.tasks.done}/${total} tasks${prs ? ` · PRs ${prs}` : ""}${commission.waiting ? ` · ${commission.waiting} waiting on you` : ""} · lead ${commission.leadId}`);
     }
   }
-  const { accepted, readyToMerge, ci, reverts } = metrics;
+  const { accepted, readyToMerge, ci: ci2, reverts } = metrics;
   lines.push(
     "",
     `Measures (last 28 days${metrics.since ? `, counted since ${metrics.since.slice(0, 10)} when the ledger started` : ""}):`,
     `- Accepted changes: ${accepted.week} this week, ${accepted.month} in 28 days`,
     `- Per accepted change: ${metrics.costPerAccepted === null ? "no data" : `$${metrics.costPerAccepted.toFixed(2)} at API prices, ${(metrics.tokensPerAccepted ?? 0).toLocaleString("en-US")} fresh tokens (cache reads left out)`}`,
     `- From ready to merged: ${readyToMerge.medianMinutes === null ? "no data" : `median ${minutesText(readyToMerge.medianMinutes)} over ${readyToMerge.samples} PRs`}`,
-    `- CI: ${ci.failed} of ${ci.finished} finished heads failed${ci.infra ? `, ${ci.infra} on infrastructure` : ""}${ci.topSteps.length ? `; most failed: ${ci.topSteps.map(({ step, count }) => `${step} (${count})`).join(", ")}` : ""}`,
+    `- CI: ${ci2.failed} of ${ci2.finished} finished heads failed${ci2.infra ? `, ${ci2.infra} on infrastructure` : ""}${ci2.topSteps.length ? `; most failed: ${ci2.topSteps.map(({ step, count }) => `${step} (${count})`).join(", ")}` : ""}`,
     `- Reverts: ${reverts === null ? "GitHub could not be asked" : reverts.count ? `${reverts.count} (${reverts.prs.join(", ")})` : "none"}`
   );
   return lines;
@@ -13970,14 +14429,21 @@ async function handleClient(request, deps) {
       const given = words[0];
       const list = await leads();
       const found2 = given ? pickLead(list, given) : pickLead(list, void 0);
+      if (flags.open && typeof found2 !== "string" && !found2.run) {
+        const opened = await api.openTicket({ leadId: found2.terminalId });
+        return opened.ok ? ok2(["Opened the commission's ticket in Orca."], opened) : fail2(opened.error ?? "The ticket could not be opened.");
+      }
       const runId = typeof found2 === "string" ? given : found2.run?.id;
       if (!runId) return fail2(typeof found2 === "string" ? found2 : "That session has no run yet.");
       const run2 = await api.runDetail({ runId });
       if (!run2) return fail2(typeof found2 === "string" ? found2 : `No run ${runId}.`);
-      if (flags.open) await api.openReport({ runId: run2.id });
+      if (flags.open) {
+        const opened = await api.openTicket({ leadId: run2.leadAgentId });
+        if (!opened.ok) return fail2(opened.error ?? "The ticket could not be opened.");
+      }
       if (flags.browser) {
         const opened = await api.openInBrowser({ runId: run2.id });
-        if (!opened.ok) return fail2(opened.error ?? "The report could not be opened in the browser.");
+        if (!opened.ok) return fail2(opened.error ?? "The ticket could not be opened in the browser.");
         return ok2([...reportLines(run2), "", `Opened in the browser: ${opened.url}`], { run: run2, url: opened.url });
       }
       return ok2(reportLines(run2), { run: run2 });
@@ -14270,7 +14736,7 @@ function versionSockets(pluginRoot2, os = process.platform, home2 = homedir6(), 
 }
 
 // src/worker/tailnet.ts
-import { randomBytes } from "node:crypto";
+import { randomBytes as randomBytes2 } from "node:crypto";
 import { chmodSync as chmodSync3, mkdirSync as mkdirSync4, readFileSync as readFileSync3, renameSync as renameSync2, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { join as join14 } from "node:path";
 var DEFAULT_TAILNET_PORT = 47700;
@@ -14320,7 +14786,7 @@ function loadTailnetToken(dir, log = () => void 0) {
     return text2;
   }
   if (text2 !== null) log(`the tailnet token file ${path} does not hold a token; replacing it with a new one, so the old link stops working`);
-  const token = randomBytes(24).toString("base64url");
+  const token = randomBytes2(24).toString("base64url");
   mkdirSync4(dir, { recursive: true });
   const temp = join14(dir, `.tailnet-token.${process.pid}.tmp`);
   try {
@@ -14436,10 +14902,10 @@ function createTailnetCounter(deps) {
 
 // src/worker/web.ts
 import { execFile as execFile3 } from "node:child_process";
-import { randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
+import { randomBytes as randomBytes3, timingSafeEqual } from "node:crypto";
 import { readFile as readFile8 } from "node:fs/promises";
 import { createServer } from "node:http";
-var BROWSER_CALLS = { board: true, runDetail: true, focus: true, confirmBrief: true, say: true, answer: true, endSession: true };
+var BROWSER_CALLS = { board: true, ticket: true, runDetail: true, focus: true, confirmBrief: true, setMode: true, say: true, answer: true, answerQuestion: true, endSession: true };
 function browserHandler(api, name2) {
   if (!Object.hasOwn(BROWSER_CALLS, name2)) return void 0;
   const handler = api[name2];
@@ -14450,8 +14916,7 @@ function openInBrowser(url, platform2 = process.platform) {
   return new Promise((resolve2, reject) => execFile3(command, args, (error2) => error2 ? reject(error2) : resolve2()));
 }
 var MAX_BODY = 1024 * 1024;
-function frameShim(base, runId) {
-  const link = runId === null ? "" : JSON.stringify({ agentTeamRun: runId });
+function frameShim(base) {
   return `<script>(() => {
   const base = ${JSON.stringify(base)};
   const listeners = new Map();
@@ -14468,7 +14933,6 @@ function frameShim(base, runId) {
     return { dispose: () => set.delete(handler) };
   };
   const none = { dispose() {} };
-  const document = { version: 1, readOnly: true, content: { kind: "text", text: ${JSON.stringify(link)} } };
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const scheme = () => { window.document.documentElement.classList.toggle("light", !dark.matches); window.document.documentElement.classList.toggle("dark", dark.matches); };
   scheme();
@@ -14488,14 +14952,21 @@ function frameShim(base, runId) {
     },
     on: () => none,
     shell: { openExternal: async (url) => ({ opened: !!window.open(url, "_blank", "noopener") }) },
-    document: { get: async () => document, onDidChange: () => none, applyEdit: () => Promise.reject(new Error("The report is read-only here.")) },
   });
 })();</script>`;
 }
-function framePage(html, base, runId) {
+function framePage(html, base) {
   const at = html.indexOf("<script>");
   if (at < 0) throw new Error("The page has no script.");
-  return html.slice(0, at) + frameShim(base, runId) + html.slice(at);
+  return html.slice(0, at) + frameShim(base) + html.slice(at);
+}
+var LEAD_ID = /^[\w.:-]{1,200}$/;
+function decoded(piece) {
+  try {
+    return decodeURIComponent(piece);
+  } catch {
+    return null;
+  }
 }
 function sameToken(given, token) {
   const a = Buffer.from(given);
@@ -14520,7 +14991,7 @@ function send(response, status, type, body, extra = {}) {
 }
 function startWebServer(deps, options = {}) {
   const host = options.host ?? "127.0.0.1";
-  const token = options.token ?? randomBytes2(24).toString("base64url");
+  const token = options.token ?? randomBytes3(24).toString("base64url");
   const acceptHost = options.acceptHost ?? ((given, listening) => given === `127.0.0.1:${listening}`);
   const clients = /* @__PURE__ */ new Set();
   let port = null;
@@ -14543,17 +15014,22 @@ function startWebServer(deps, options = {}) {
       response.writeHead(308, { location: `${base}/counter`, ...BASE_HEADERS });
       return void response.end();
     }
-    if (request.method === "GET" && kind === "counter" && rest.length === 0) {
+    const leadId = kind === "c" && rest.length === 1 ? decoded(rest[0]) : null;
+    if (request.method === "GET" && (kind === "counter" && rest.length === 0 || leadId !== null && LEAD_ID.test(leadId))) {
       const html = await readFile8(deps.appHtml, "utf8").catch((error2) => {
         if (error2.code === "ENOENT") return null;
         throw error2;
       });
-      if (html === null) return send(response, 503, "text/plain; charset=utf-8", `The counter page is not built yet: ${deps.appHtml} is missing.`);
-      return send(response, 200, "text/html; charset=utf-8", framePage(html, base, null), PAGE_HEADERS);
+      if (html === null) return send(response, 503, "text/plain; charset=utf-8", `The app page is not built yet: ${deps.appHtml} is missing.`);
+      return send(response, 200, "text/html; charset=utf-8", framePage(html, base), PAGE_HEADERS);
     }
     if (request.method === "GET" && kind === "report" && rest.length === 1) {
-      const runId = decodeURIComponent(rest[0]);
-      return send(response, 200, "text/html; charset=utf-8", framePage(await readFile8(deps.reportHtml, "utf8"), base, runId), PAGE_HEADERS);
+      const runId = decoded(rest[0]);
+      const owner = runId === null ? null : await deps.leadOfRun(runId);
+      if (owner !== null) {
+        response.writeHead(302, { location: `${base}/c/${encodeURIComponent(owner)}`, ...BASE_HEADERS });
+        return void response.end();
+      }
     }
     if (request.method === "GET" && kind === "events" && rest.length === 0) {
       response.writeHead(200, { "content-type": "text/event-stream", ...BASE_HEADERS, connection: "keep-alive" });
@@ -14604,7 +15080,7 @@ function startWebServer(deps, options = {}) {
     ready,
     failed: () => listenFailed,
     error: () => listenError,
-    url: (runId) => port === null ? null : `http://${host}:${port}/${token}/${runId === void 0 ? "counter" : `report/${encodeURIComponent(runId)}`}`,
+    url: (route2) => port === null ? null : `http://${host}:${port}/${token}/${route2 ?? "counter"}`,
     post(event, data) {
       const line = `data: ${JSON.stringify({ event, data })}
 
@@ -14655,9 +15131,13 @@ async function activate(orca2) {
     const language = read.language === "zh" || read.language === "en" ? read.language : "auto";
     return { language, directive: read.nativeDirective !== false, defaultTeam: typeof read.defaultTeam === "string" ? read.defaultTeam : "", maxHands: maxHandsOf(read.maxHands) };
   };
+  const leadOfRun = async (runId) => {
+    await store2.load();
+    return store2.get(runId)?.leadAgentId ?? null;
+  };
   const web = startWebServer({
-    reportHtml: join15(pluginRoot, "dist", "run-report.html"),
     appHtml: join15(pluginRoot, "dist", "app.html"),
+    leadOfRun,
     handler: (name2) => browserHandler(api, name2),
     log: (message) => orca2.log(message)
   });
@@ -14671,7 +15151,7 @@ async function activate(orca2) {
     },
     interfaces: () => networkInterfaces(),
     loadToken: () => loadTailnetToken(dataDir(pluginRoot), (message) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`)),
-    start: (options) => startWebServer({ reportHtml: join15(pluginRoot, "dist", "run-report.html"), appHtml: join15(pluginRoot, "dist", "app.html"), handler: (name2) => browserHandler(api, name2), log: (message) => orca2.log(message) }, options),
+    start: (options) => startWebServer({ appHtml: join15(pluginRoot, "dist", "app.html"), leadOfRun, handler: (name2) => browserHandler(api, name2), log: (message) => orca2.log(message) }, options),
     // `settings.onDidChange` is in Orca's worker API but not in OrcaWorker's typing (adapter.ts), so it is looked up, not assumed.
     watch: (handler) => {
       const subscribe = Reflect.get(orca2.settings, "onDidChange");
@@ -14767,9 +15247,11 @@ async function activate(orca2) {
     return next(changedPrompt ?? event);
   });
   orca2.commands.register("atelier.openLatestReport", async () => {
-    const run2 = store2.allRuns().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-    if (!run2) return locale.startsWith("zh") ? "还没有团队运行。" : "No team run yet.";
-    const result = await api.openReport({ runId: run2.id });
+    await store2.load();
+    const newest = [...store2.leads()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const lead = newest.find((entry) => !entry.endedAt) ?? newest[0];
+    if (!lead) return locale.startsWith("zh") ? "还没有委托。" : "No commission yet.";
+    const result = await api.openTicket({ leadId: lead.terminalId });
     return result.ok ? void 0 : result.error;
   });
   orca2.commands.register("atelier.openFullScreen", async () => {

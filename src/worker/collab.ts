@@ -2644,6 +2644,8 @@ function buildTools(lang: PromptLanguage): { lead: ToolDef[]; member: ToolDef[] 
       await store.load();
       const lead = store.lead(agent.id);
       if (!lead) return fail(tr("This terminal is not an agent team's lead.", "这个终端不是智能体团队的协调器。"));
+      // An ended commission is off the counter and its ticket shows no question: one asked now would never be seen.
+      if (lead.endedAt) return fail(tr("The master ended this commission, so no counter shows a question for it. Tell the master in your reply instead.", "用户已结束这个委托，柜台不会再显示它的问题。请直接在回复中告诉用户。"));
       const text = question.trim();
       if (!text || text.length > 500) return fail(tr(`question must be 1 to 500 characters (it has ${text.length}).`, `question 必须是 1 到 500 个字符（现在是 ${text.length} 个）。`));
       if (options.length < 2 || options.length > 5) return fail(tr(`options must have 2 to 5 entries (it has ${options.length}). Give the master real choices, not a yes/no that hides the tradeoff.`, `options 必须有 2 到 5 项（现在是 ${options.length} 项）。请给用户真正的选择。`));

@@ -15,19 +15,23 @@
 // - Intake: now while a brief waits for the master or the foreman has not recorded one; passed once a run exists.
 // - Plan: team: the board has pieces, none waits on a plan verdict (pending or sent back), and some piece has been
 //   handed out. Delegation: the split exists (a batch).
-// - Hands: no hand working (round 1 only in a team run: later rounds are the review) and every live piece done.
+// - Hands: no hand working (round 1 only in a team run: later rounds are the review) and every live piece done. A hand
+//   that failed sends Hands back until a live hand of the same role takes over (the engine never retires a failed hand,
+//   it starts another): the engine drops its pieces, so they would otherwise look done.
 // - Prove: the engine records no proof step; this shows only that the hands' reports are in. Delegation: every hand
 //   reported and the foreman collected it. Team: every hand reported (the foreman collects once, at the very end, so
 //   that is not asked of it). The note says "N reports in" and nothing more.
 // - Review: team runs with rounds of 2 or more: the review round (round 2 onward) finished, no piece sent back; a piece
 //   sent back during it is "failed". Otherwise passed with a note saying there is no review.
 // - CI: from the hands' PRs, closed-unmerged PRs left out: any fail = failed; infra, or a PR that cannot be followed, or a
-//   pending check = now; every PR passed = passed; no PR = passed with "no PR".
+//   pending check, or a hand that reported and still owes its branch's PR (the engine's `noPr`) = now; every PR passed
+//   = passed; no PR and none owed = passed with "no PR".
 // - Ready: the run finished (collab.runFinished) and CI is passed: now until then.
 // - Close: passed once the session ended or the run closed; now once Ready has passed.
 import type { Run } from "./collab";
 import { roundComplete, runFinished } from "./collab";
 import type { CiVerdict, PrCiView } from "./ci";
+import type { PromptLanguage } from "./modes";
 import { STEPS, type Punch, type Stamp, type Step } from "./ticket";
 
 /** What a hand's PR contributes to the strip. */
@@ -38,6 +42,9 @@ export interface LifecycleHand {
   agentId: string;
   pr: LifecyclePr | null;
   ciError: string | null;
+  /** It reported and its worktree branch has no open PR (none found, or the one it had was closed unmerged), and it
+   *  still works on that worktree: CI waits for that PR. The worker decides it from the engine's `noPr`. */
+  owesPr: boolean;
 }
 
 export interface LifecycleInput {
@@ -52,7 +59,100 @@ export interface LifecycleInput {
   question: boolean;
   /** An agent of the commission stopped on a permission or a question for a person. */
   personWaiting: boolean;
+  /** The language of the notes: the session's. English when not given. */
+  language?: PromptLanguage;
 }
+
+/** Every note the strip can show, in English, then in Chinese. */
+const EN = {
+  briefWaits: "the brief waits for you to confirm it",
+  briefStarting: "brief confirmed, the foreman is starting",
+  noBriefYet: "the foreman has not recorded a brief yet",
+  briefConfirmed: "brief confirmed",
+  noBriefDelegation: "no brief in delegation",
+  splitInto: (n: number) => `split into ${plural(n, "packet")}`,
+  waitingSplit: "waiting for the foreman's split",
+  noPieces: "no pieces on the board yet",
+  plansWait: (n: number) => `${plural(n, "plan")} wait${n === 1 ? "s" : ""} for a verdict`,
+  plansSentBack: (n: number) => `${plural(n, "plan")} sent back`,
+  noneHandedOut: (n: number) => `${plural(n, "piece")}, none handed out yet`,
+  onBoard: (n: number) => `${plural(n, "piece")} on the board`,
+  handsFailed: (n: number) => `${plural(n, "hand")} failed`,
+  handsReportedOf: (done: number, n: number) => `${done} of ${plural(n, "hand")} reported`,
+  handsReported: (n: number) => `${plural(n, "hand")} reported`,
+  piecesDoneOf: (done: number, n: number) => `${done} of ${plural(n, "piece")} done`,
+  lastHands: "the last hands are finishing",
+  piecesDone: (n: number) => `${plural(n, "piece")} done`,
+  reportsOf: (done: number, n: number) => `${done} of ${n} reports in`,
+  reports: (n: number) => `${plural(n, "report")} in`,
+  noReviewDelegation: "no review in delegation",
+  noReviewPreset: "no review in this preset",
+  changesOn: (n: number) => `changes requested on ${plural(n, "piece")}`,
+  reviewNotStarted: "the review round has not started",
+  reviewRound: (round: number, rounds: number) => `review round ${round} of ${rounds}`,
+  reviewDone: (round: number, rounds: number) => `review round ${round} of ${rounds} done`,
+  prFailed: (prs: string) => `PR ${prs} failed`,
+  prInfra: (prs: string) => `PR ${prs}: the machine failed, not the code`,
+  unfollowed: "a PR's checks can't be followed",
+  prPending: (prs: string) => `PR ${prs} waits for checks`,
+  owed: (n: number) => `${plural(n, "hand")} reported with no PR yet`,
+  noPr: "no PR",
+  onePr: (pr: number, merged: boolean) => `PR #${pr} ${merged ? "merged" : "green"}`,
+  prsGreen: (n: number) => `${n} PRs green`,
+  wrappingUp: "the foreman is wrapping up",
+  runFinished: (ci: string) => `run finished, ${ci}`,
+  toClose: "waiting to be closed",
+  sessionEnded: "session ended",
+  runClosed: "run closed",
+  rework: "rework under way",
+  endedBefore: (step: Step) => `ended before ${step}`,
+};
+type Words = typeof EN;
+const ZH: Words = {
+  briefWaits: "简报等你确认",
+  briefStarting: "简报已确认，工头正在开工",
+  noBriefYet: "工头还没有记录简报",
+  briefConfirmed: "简报已确认",
+  noBriefDelegation: "委派模式没有简报",
+  splitInto: (n: number) => `拆成 ${n} 个任务包`,
+  waitingSplit: "等工头拆分任务",
+  noPieces: "任务板上还没有工件",
+  plansWait: (n: number) => `${n} 份计划等待审批`,
+  plansSentBack: (n: number) => `${n} 份计划被退回`,
+  noneHandedOut: (n: number) => `${n} 个工件，还没有分派`,
+  onBoard: (n: number) => `任务板上有 ${n} 个工件`,
+  handsFailed: (n: number) => `${n} 名工匠失败`,
+  handsReportedOf: (done: number, n: number) => `${n} 名工匠中 ${done} 名已汇报`,
+  handsReported: (n: number) => `${n} 名工匠已汇报`,
+  piecesDoneOf: (done: number, n: number) => `${n} 个工件完成了 ${done} 个`,
+  lastHands: "最后几名工匠正在收尾",
+  piecesDone: (n: number) => `${n} 个工件已完成`,
+  reportsOf: (done: number, n: number) => `${n} 份汇报已到 ${done} 份`,
+  reports: (n: number) => `${n} 份汇报已到`,
+  noReviewDelegation: "委派模式没有评审",
+  noReviewPreset: "这个预设没有评审",
+  changesOn: (n: number) => `${n} 个工件被要求修改`,
+  reviewNotStarted: "评审轮还没开始",
+  reviewRound: (round: number, rounds: number) => `评审第 ${round} / ${rounds} 轮`,
+  reviewDone: (round: number, rounds: number) => `评审第 ${round} / ${rounds} 轮已完成`,
+  prFailed: (prs: string) => `PR ${prs} 失败`,
+  prInfra: (prs: string) => `PR ${prs}：是机器出错，不是代码`,
+  unfollowed: "无法跟踪某个 PR 的检查",
+  prPending: (prs: string) => `PR ${prs} 等待检查`,
+  owed: (n: number) => `${n} 名工匠已汇报但还没有 PR`,
+  noPr: "没有 PR",
+  onePr: (pr: number, merged: boolean) => `PR #${pr} ${merged ? "已合并" : "已通过"}`,
+  prsGreen: (n: number) => `${n} 个 PR 已通过`,
+  wrappingUp: "工头正在收尾",
+  runFinished: (ci: string) => `运行完成，${ci}`,
+  toClose: "等待结单",
+  sessionEnded: "会话已结束",
+  runClosed: "运行已关闭",
+  rework: "正在返工",
+  endedBefore: (step: Step) => `在「${STEP_ZH[step]}」之前结束`,
+};
+const WORDS: Record<PromptLanguage, Words> = { en: EN, zh: ZH };
+const STEP_ZH: Record<Step, string> = { intake: "接单", plan: "规划", hands: "执行", prove: "验证", review: "评审", ci: "CI", ready: "就绪", close: "结单" };
 
 interface Raw {
   /** The step's own test is met. */
@@ -79,50 +179,53 @@ function openPrs(hands: readonly LifecycleHand[]): LifecyclePr[] {
 
 const numbers = (prs: readonly LifecyclePr[]) => prs.map((pr) => `#${pr.number}`).join(", ");
 
-function intake(input: LifecycleInput): Raw {
+function intake(input: LifecycleInput, w: Words): Raw {
   const waits = input.pendingBrief && !input.pendingBrief.confirmed;
-  if (waits) return { done: false, here: "the brief waits for you to confirm it", passed: "" };
-  if (input.pendingBrief) return { done: false, here: "brief confirmed, the foreman is starting", passed: "" };
-  if (!input.run) return { done: false, here: "the foreman has not recorded a brief yet", passed: "" };
-  return { done: true, here: "", passed: input.run.brief ? "brief confirmed" : "no brief in delegation" };
+  if (waits) return { done: false, here: w.briefWaits, passed: "" };
+  if (input.pendingBrief) return { done: false, here: w.briefStarting, passed: "" };
+  if (!input.run) return { done: false, here: w.noBriefYet, passed: "" };
+  return { done: true, here: "", passed: input.run.brief ? w.briefConfirmed : w.noBriefDelegation };
 }
 
-function plan(run: Run | null): Raw {
+function plan(run: Run | null, w: Words): Raw {
   if (!run) return { done: false, here: "", passed: "" };
   if (run.mode === "delegation") {
     const packets = run.batches.reduce((sum, batch) => sum + batch.taskIds.length, 0);
-    return run.batches.length ? { done: true, here: "", passed: `split into ${plural(packets, "packet")}` } : { done: false, here: "waiting for the foreman's split", passed: "" };
+    return run.batches.length ? { done: true, here: "", passed: w.splitInto(packets) } : { done: false, here: w.waitingSplit, passed: "" };
   }
   const live = liveTasks(run);
-  if (!live.length) return { done: false, here: "no pieces on the board yet", passed: "" };
+  if (!live.length) return { done: false, here: w.noPieces, passed: "" };
   const pending = live.filter((task) => task.plan?.status === "pending").length;
-  if (pending) return { done: false, here: `${plural(pending, "plan")} wait${pending === 1 ? "s" : ""} for a verdict`, passed: "" };
+  if (pending) return { done: false, here: w.plansWait(pending), passed: "" };
   const sentBack = live.filter((task) => task.plan?.status === "rejected").length;
-  if (sentBack) return { done: false, here: `${plural(sentBack, "plan")} sent back`, passed: "" };
-  if (!live.some((task) => task.owner !== null || task.state === "done")) return { done: false, here: `${plural(live.length, "piece")}, none handed out yet`, passed: "" };
-  return { done: true, here: "", passed: `${plural(live.length, "piece")} on the board` };
+  if (sentBack) return { done: false, here: w.plansSentBack(sentBack), passed: "" };
+  if (!live.some((task) => task.owner !== null || task.state === "done")) return { done: false, here: w.noneHandedOut(live.length), passed: "" };
+  return { done: true, here: "", passed: w.onBoard(live.length) };
 }
 
-function hands(run: Run | null): Raw {
+function hands(run: Run | null, w: Words): Raw {
   if (!run) return { done: false, here: "", passed: "" };
   const members = run.members;
   const live = liveTasks(run);
   const doneTasks = live.filter((task) => task.state === "done").length;
+  const alive = (member: Run["members"][number]) => !member.retired && member.state !== "failed";
+  const failed = members.filter((member) => !member.retired && member.state === "failed" && !members.some((other) => other.role === member.role && alive(other))).length;
+  if (failed) return { done: false, failed: true, here: w.handsFailed(failed), passed: "" };
   // After round 1 of a team run the working hands are reviewing, which is the Review step's business.
   const working = members.some((member) => !finished(member)) && (run.mode === "delegation" || run.round === 1);
   const done = members.length > 0 && !working && doneTasks === live.length && (run.mode === "delegation" || live.length > 0);
   if (run.mode === "delegation") {
     const reported = members.filter(finished).length;
-    return { done, here: `${reported} of ${plural(members.length, "hand")} reported`, passed: `${plural(members.length, "hand")} reported` };
+    return { done, here: w.handsReportedOf(reported, members.length), passed: w.handsReported(members.length) };
   }
   return {
     done,
-    here: doneTasks < live.length ? `${doneTasks} of ${plural(live.length, "piece")} done` : "the last hands are finishing",
-    passed: `${plural(live.length, "piece")} done`,
+    here: doneTasks < live.length ? w.piecesDoneOf(doneTasks, live.length) : w.lastHands,
+    passed: w.piecesDone(live.length),
   };
 }
 
-function prove(run: Run | null): Raw {
+function prove(run: Run | null, w: Words): Raw {
   if (!run) return { done: false, here: "", passed: "" };
   const members = run.members;
   const team = run.mode === "team";
@@ -130,55 +233,59 @@ function prove(run: Run | null): Raw {
   const reported = members.filter((member) => member.retired || (team && run.round > 1) || (!busy(member.state) && (team || member.collected)));
   return {
     done: members.length > 0 && reported.length === members.length,
-    here: `${reported.length} of ${members.length} reports in`,
-    passed: `${plural(reported.length, "report")} in`,
+    here: w.reportsOf(reported.length, members.length),
+    passed: w.reports(reported.length),
   };
 }
 
-function review(run: Run | null): Raw {
+function review(run: Run | null, w: Words): Raw {
   if (!run) return { done: false, here: "", passed: "" };
-  if (run.mode === "delegation") return { done: true, here: "", passed: "no review in delegation" };
-  if (run.rounds < 2) return { done: true, here: "", passed: "no review in this preset" };
+  if (run.mode === "delegation") return { done: true, here: "", passed: w.noReviewDelegation };
+  if (run.rounds < 2) return { done: true, here: "", passed: w.noReviewPreset };
   // A piece sent back after round 1 and not done again: a reviewer (or the foreman) asked for changes.
   const sentBack = run.round >= 2 ? liveTasks(run).filter((task) => task.state !== "done" && task.feedback !== "").length : 0;
-  if (sentBack) return { done: false, failed: true, here: `changes requested on ${plural(sentBack, "piece")}`, passed: "" };
+  if (sentBack) return { done: false, failed: true, here: w.changesOn(sentBack), passed: "" };
   const done = run.round >= run.rounds && roundComplete(run);
-  return { done, here: run.round < 2 ? "the review round has not started" : `review round ${run.round} of ${run.rounds}`, passed: `review round ${run.round} of ${run.rounds} done` };
+  return { done, here: run.round < 2 ? w.reviewNotStarted : w.reviewRound(run.round, run.rounds), passed: w.reviewDone(run.round, run.rounds) };
 }
 
-function ci(input: LifecycleInput): Raw {
+function ci(input: LifecycleInput, w: Words): Raw {
   const prs = openPrs(input.hands);
   const verdictOf = (verdict: CiVerdict) => prs.filter((pr) => pr.verdict === verdict && pr.state === "open");
   const failed = verdictOf("fail");
-  if (failed.length) return { done: false, failed: true, here: `PR ${numbers(failed)} failed`, passed: "" };
+  if (failed.length) return { done: false, failed: true, here: w.prFailed(numbers(failed)), passed: "" };
   const infra = verdictOf("infra");
-  if (infra.length) return { done: false, here: `PR ${numbers(infra)}: the machine failed, not the code`, passed: "" };
-  if (input.hands.some((hand) => hand.ciError)) return { done: false, here: "a PR's checks can't be followed", passed: "" };
+  if (infra.length) return { done: false, here: w.prInfra(numbers(infra)), passed: "" };
+  if (input.hands.some((hand) => hand.ciError)) return { done: false, here: w.unfollowed, passed: "" };
   const pending = verdictOf("pending");
-  if (pending.length) return { done: false, here: `PR ${numbers(pending)} waits for checks`, passed: "" };
-  if (!prs.length) return { done: true, here: "", passed: "no PR" };
-  return { done: true, here: "", passed: prs.length === 1 ? `PR #${prs[0]!.number} ${prs[0]!.state === "merged" ? "merged" : "green"}` : `${prs.length} PRs green` };
+  if (pending.length) return { done: false, here: w.prPending(numbers(pending)), passed: "" };
+  const owed = input.hands.filter((hand) => hand.owesPr).length;
+  if (owed) return { done: false, here: w.owed(owed), passed: "" };
+  if (!prs.length) return { done: true, here: "", passed: w.noPr };
+  return { done: true, here: "", passed: prs.length === 1 ? w.onePr(prs[0]!.number, prs[0]!.state === "merged") : w.prsGreen(prs.length) };
 }
 
 /** Eight punches, in STEPS order. */
 export function lifecycleOf(input: LifecycleInput): Punch[] {
   const { run } = input;
-  const closed = input.ended || run?.status === "closed";
-  const prs = ci(input);
+  const w: Words = WORDS[input.language ?? "en"];
+  // A run the foreman closed is over, but the session goes on: a new brief waiting after it reopens the strip.
+  const closed = input.ended || (run?.status === "closed" && !input.pendingBrief);
+  const prs = ci(input, w);
   const finished = run !== null && runFinished(run);
   const raws: Record<Step, Raw> = {
-    intake: intake(input),
-    plan: plan(run),
-    hands: hands(run),
-    prove: prove(run),
-    review: review(run),
+    intake: intake(input, w),
+    plan: plan(run, w),
+    hands: hands(run, w),
+    prove: prove(run, w),
+    review: review(run, w),
     ci: prs,
     ready: {
       done: finished && prs.done,
-      here: "the foreman is wrapping up",
-      passed: `run finished, ${prs.passed}`,
+      here: w.wrappingUp,
+      passed: w.runFinished(prs.passed),
     },
-    close: { done: closed, here: "waiting to be closed", passed: input.ended ? "session ended" : "run closed" },
+    close: { done: closed, here: w.toClose, passed: input.ended ? w.sessionEnded : w.runClosed },
   };
   // A brief waiting again after an earlier run restarts the strip at Intake: its test is not met, so it is the frontier.
   const failedAt = STEPS.findIndex((step) => raws[step].failed);
@@ -186,8 +293,8 @@ export function lifecycleOf(input: LifecycleInput): Punch[] {
   const stop = first === 0 || failedAt < 0 ? first : failedAt;
   return STEPS.map((step, at): Punch => {
     const raw = raws[step];
-    if (stop === -1 || at < stop) return { step, state: "passed", note: raw.done ? raw.passed : "rework under way" };
-    if (step === "close" && closed) return { step, state: "passed", note: `ended before ${STEPS[stop]}` };
+    if (stop === -1 || at < stop) return { step, state: "passed", note: raw.done ? raw.passed : w.rework };
+    if (step === "close" && closed) return { step, state: "passed", note: w.endedBefore(STEPS[stop]!) };
     if (at === stop) {
       if (raw.failed) return { step, state: "failed", note: raw.here };
       return closed ? { step, state: "ahead", note: null } : { step, state: "now", note: raw.here };

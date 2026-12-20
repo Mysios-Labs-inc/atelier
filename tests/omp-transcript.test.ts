@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ompTurn } from "../src/worker/transcripts";
+import { ompTurn, ompUsage } from "../src/worker/transcripts";
 
 const line = (entry: object) => JSON.stringify(entry);
 const user = (text: string, at: string) => line({ type: "message", timestamp: at, message: { role: "user", content: [{ type: "text", text }] } });
@@ -60,6 +60,18 @@ describe("an omp session's last turn", () => {
   it("is found by its session id in a folder omp named another way", async () => {
     session(root, "-hashed-abc123", "s-elsewhere", [assistant("Found it", "stop", "2026-12-19T23:39:25.000Z")]);
     expect((await ompTurn("/work/app", "s-elsewhere")).text).toBe("Found it");
+  });
+
+  it("sums the tokens and list price of replies and side calls since a time", async () => {
+    const usage = (tokens: number, cost: number) => ({ totalTokens: tokens, cost: { total: cost } });
+    session(root, "--work-app--", "s-usage", [
+      line({ type: "message", timestamp: "2026-12-19T10:00:00.000Z", message: { role: "assistant", stopReason: "stop", content: [], usage: usage(1000, 1) } }),
+      line({ type: "message", timestamp: "2026-12-19T12:00:00.000Z", message: { role: "assistant", stopReason: "stop", content: [], usage: usage(200, 0.25) } }),
+      line({ type: "model_usage", timestamp: "2026-12-19T12:01:00.000Z", purpose: "title-fork", usage: usage(50, 0.05) }),
+      line({ type: "message", timestamp: "2026-12-19T12:02:00.000Z", message: { role: "user", content: "hi" } }),
+    ]);
+    expect(await ompUsage("/work/app", "s-usage", Date.parse("2026-12-19T11:00:00.000Z"))).toEqual({ tokens: 250, cost: 0.3 });
+    expect(await ompUsage("/work/app", "s-none", 0)).toBeNull();
   });
 
   it("is not found without a session id or a file for it", async () => {

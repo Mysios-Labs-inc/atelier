@@ -311,7 +311,7 @@ describe("ending a session", () => {
     await withWorktree();
     await endLeadSession("lead1");
     expect(fake.removals()).toEqual([]);
-    const api = createApi({ adapter: fake, store, settings: async () => ({ language: "auto", directive: true, defaultTeam: "" }), locale: () => "en", problems: () => [] });
+    const api = createApi({ adapter: fake, store, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [] });
     const view = await api.session({ terminalId: "lead1" });
     expect(view!.ended).toBe(true);
     expect(view!.worktrees).toEqual([{ name: "auth-token", branch: "member/auth-token", path: "/worktrees/auth-token" }]);
@@ -322,7 +322,7 @@ describe("ending a session", () => {
     await finish(fake.launched[0]!.terminalId);
     expect((await release("auth-token")).isError).toBe(false);
     await endLeadSession("lead1");
-    const api = createApi({ adapter: fake, store, settings: async () => ({ language: "auto", directive: true, defaultTeam: "" }), locale: () => "en", problems: () => [] });
+    const api = createApi({ adapter: fake, store, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [] });
     expect((await api.session({ terminalId: "lead1" }))!.worktrees).toEqual([]);
   });
 });

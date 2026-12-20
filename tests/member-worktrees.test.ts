@@ -456,7 +456,7 @@ describe("path claims on worktree tasks", () => {
 });
 
 describe("the lead view's members show their worktree", () => {
-  const api = () => createApi({ adapter: fake, store, settings: async () => ({ language: "auto", directive: true, defaultTeam: "" }), locale: () => "en", problems: () => [] });
+  const api = () => createApi({ adapter: fake, store, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [] });
   const member = (terminalId: string, worktree?: MemberSession["worktree"]) =>
     store.setMember({ terminalId, leadTerminalId: "lead1", role: "api", agent: "claude", surface: "terminal", title: `api ${terminalId}`, createdAt: new Date().toISOString(), ...(worktree ? { worktree } : {}) });
   const viewOf = async (terminalId: string) => (await api().session({ terminalId: "lead1" }))!.members.find((entry) => entry.terminalId === terminalId)!;

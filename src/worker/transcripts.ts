@@ -1,6 +1,6 @@
 // What an agent last said, and what the user typed: from Claude's session transcript when there is one, else from the
 // agent's terminal screen.
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ChatMessage } from "../shared/collab";
@@ -165,6 +165,50 @@ export async function ompTurn(cwd: string, sessionId: string | null | undefined)
     }
   }
   return { found: true, ended: last !== null && last.stop !== "toolUse", endedAt: last?.at ?? 0, text };
+}
+
+/** Each session file's usage entries as last read, kept until the file changes. */
+const usageReads = new Map<string, { mtimeMs: number; entries: { at: number; tokens: number; cost: number }[] }>();
+
+/**
+ * What an omp session spent since `sinceMs`: its tokens and the API list price omp records for them, over the agent's
+ * replies and its side calls (titles, predictions). Null when the session's file isn't found.
+ */
+export async function ompUsage(cwd: string, sessionId: string | null | undefined, sinceMs: number): Promise<{ tokens: number; cost: number } | null> {
+  if (!sessionId) return null;
+  const file = await ompSessionFile(cwd, sessionId);
+  if (!file) return null;
+  const mtimeMs = (await stat(file).catch(() => null))?.mtimeMs;
+  if (mtimeMs === undefined) return null;
+  let read = usageReads.get(file);
+  if (!read || read.mtimeMs !== mtimeMs) {
+    const entries: { at: number; tokens: number; cost: number }[] = [];
+    for (const line of (await readFile(file, "utf8").catch(() => "")).split("\n")) {
+      if (!line.includes('"usage"')) continue;
+      try {
+        const entry = JSON.parse(line) as { type?: string; timestamp?: string; usage?: Usage; message?: { role?: string; usage?: Usage } };
+        const usage = entry.type === "model_usage" ? entry.usage : entry.type === "message" && entry.message?.role === "assistant" ? entry.message.usage : undefined;
+        if (usage) entries.push({ at: entry.timestamp ? Date.parse(entry.timestamp) : 0, tokens: usage.totalTokens ?? 0, cost: usage.cost?.total ?? 0 });
+      } catch {
+        // A partial last line while omp writes.
+      }
+    }
+    read = { mtimeMs, entries };
+    usageReads.set(file, read);
+  }
+  let tokens = 0;
+  let cost = 0;
+  for (const entry of read.entries) {
+    if (entry.at < sinceMs) continue;
+    tokens += entry.tokens;
+    cost += entry.cost;
+  }
+  return { tokens, cost };
+}
+
+interface Usage {
+  totalTokens?: number;
+  cost?: { total?: number };
 }
 
 const CHROME = /^[\s─━│┃╭╮╰╯┌┐└┘├┤┬┴┼═║]*$/;

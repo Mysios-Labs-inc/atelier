@@ -38,21 +38,49 @@
       request: async (name, input) => {
         await new Promise((resolve) => setTimeout(resolve, 60));
         if (name === "api.runDetail") return fixtures[input.runId] ? JSON.parse(JSON.stringify(fixtures[input.runId])) : null;
-        if (name === "api.overview") {
-          // One session card per fixture run (the CI demo first), with the counts the worker would send.
-          const sessions = [fixtures.RCIDEMO001, ...Object.values(fixtures).slice(-3)].filter(Boolean).map((run) => {
-            const prs = run.members.flatMap((member) => (member.pr ? [member.pr] : []));
-            const open = (verdict) => prs.filter((pr) => pr.state === "open" && pr.verdict === verdict).length;
+        if (name === "api.board") {
+          // One commission per fixture run (the CI demo first), in two projects, with what the worker would send.
+          const runs = [fixtures.RCIDEMO001, ...Object.values(fixtures).slice(-3)].filter(Boolean);
+          const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+          const item = (over) => ({ who: null, pr: null, brief: null, ci: null, detail: null, url: null, ...over });
+          const commissions = runs.map((run, index) => {
             const count = (state) => run.tasks.filter((task) => task.state === state).length;
             return {
-              terminalId: `term_${run.id}`, teamTitle: "Demo team", workspaceName: "acme-web", state: "working", mode: run.mode, createdAt: run.createdAt, briefWaiting: null,
-              members: run.members.map((member) => ({ role: member.role, agent: member.agent || "claude", model: member.model || undefined, state: member.state })),
-              run: { id: run.id, title: run.title, status: run.status, round: run.round, rounds: run.rounds, updatedAt: run.updatedAt, tasks: { todo: count("todo"), doing: count("doing"), done: count("done"), dropped: count("dropped") }, ci: prs.length ? { pending: open("pending"), pass: open("pass"), red: open("fail") + open("infra"), merged: prs.filter((pr) => pr.state === "merged").length, total: prs.length } : null },
-              runCount: 1,
+              project: index % 2 ? "acme-api" : "acme-web",
+              commission: {
+                leadId: `term_${run.id}`, runId: run.id, title: run.title, team: index % 2 ? "feature" : "fix", state: index ? "done" : "working",
+                tasks: { todo: count("todo"), doing: count("doing"), done: count("done") },
+                hands: run.members.filter((member) => !member.retired).map((member) => ({ title: member.title, agent: member.agent || "omp", model: member.model || null, state: member.state === "working" ? "working" : "done" })),
+                prs: run.members.flatMap((member) => (member.pr ? [{ number: member.pr.number, url: member.pr.url, state: member.pr.state, verdict: member.pr.verdict }] : [])),
+                waiting: index < 2 ? 1 : 0, updatedAt: ago(index * 25 + 2),
+              },
             };
           });
-          return { sessions };
+          const lanes = ["acme-api", "acme-web"].map((project) => ({ project, commissions: commissions.filter((entry) => entry.project === project).map((entry) => entry.commission) }));
+          const first = commissions[0].commission;
+          const second = (commissions[1] ?? commissions[0]).commission;
+          return {
+            waiting: [
+              item({ kind: "permission", leadId: second.leadId, terminalId: "term_hand", project: "acme-api", commission: second.title, who: "builder#2", since: ago(4) }),
+              item({ kind: "brief", leadId: second.leadId, terminalId: second.leadId, project: "acme-api", commission: second.title, brief: "Rate-limit the export endpoint", since: ago(18) }),
+              item({ kind: "ci", ci: "rerun-failed", leadId: first.leadId, terminalId: first.leadId, project: "acme-web", commission: first.title, who: "builder#1", pr: 41, detail: "test · Install dependencies", url: "https://github.com/acme/web/pull/41", since: ago(9) }),
+              item({ kind: "merge", leadId: first.leadId, terminalId: first.leadId, project: "acme-web", commission: first.title, who: "builder#1", pr: 38, url: "https://github.com/acme/web/pull/38", since: ago(95) }),
+              item({ kind: "merge", leadId: first.leadId, terminalId: first.leadId, project: "acme-web", commission: first.title, who: "builder#3", pr: 39, detail: "touches .github/workflows/ci.yml", url: "https://github.com/acme/web/pull/39", since: ago(40) }),
+              item({ kind: "merge", leadId: second.leadId, terminalId: second.leadId, project: "acme-api", commission: second.title, who: "builder#2", pr: 12, url: "https://github.com/acme/api/pull/12", since: ago(12) }),
+            ],
+            hands: { working: 3, cap: 4, byModel: [{ model: "@task", count: 3 }] },
+            lanes,
+            metrics: {
+              accepted: { week: 6, month: 21 },
+              costPerAccepted: 1.84, tokensPerAccepted: 412000,
+              readyToMerge: { medianMinutes: 47, samples: 19 },
+              ci: { finished: 33, failed: 5, infra: 1, topSteps: [{ step: "test · Integration (pg17)", count: 3 }, { step: "lint · ESLint", count: 2 }] },
+              reverts: { count: 0, prs: [] },
+            },
+            at: new Date().toISOString(),
+          };
         }
+        if (name === "api.openReport" || name === "api.openInBrowser") return { ok: true };
         if (name === "api.focus") { window.__focused.push(input.terminalId); return { ok: true }; }
         throw new Error(`fake orca: no handler for ${name}`);
       },

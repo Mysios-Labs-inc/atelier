@@ -80,6 +80,25 @@ any Orca board can show it.
 Each commission has its own foreman. The board shows one queue across all of them, capped at five
 decisions, with lanes by project.
 
+### The board
+
+The engine builds it from what it already follows, in the panel's **Board** tab, in the browser
+(`atelier board --browser`) and as text (`atelier board`):
+
+- **Waiting on you**, most urgent first, five shown: an agent stopped on a permission or a question, a
+  brief to confirm, CI the plugin can't follow or that failed again after its rerun, a green PR to merge
+  (with the reasons to look first when the merge gate names some). Each item opens the agent or the PR.
+- **Hands working** against `maxHands`, by model.
+- **Commissions** in lanes by project: state, tasks, hands, PRs and their CI, a link to the run report.
+- **Measures** of the last 28 days (see [What we measure](ATELIER.md#what-we-measure)): merged PRs per
+  week and month; the omp sessions' tokens and API list price per merged PR; the median time from a PR's
+  first green verdict to its merge; failed CI heads and the steps that fail most; merged PRs a later
+  revert PR names.
+
+The measures come from a ledger the engine appends to on every CI verdict and merge
+(`ledger.jsonl` in its data folder), from omp's session files, and from GitHub. The browser board
+carries no paths, prompts or task text.
+
 ### One commission across several repos
 
 The plan writes the contract first, each repo gets its own hand and PR, the PRs link to each other,
@@ -106,8 +125,8 @@ files and name roles, not models.
 |---|---|---|
 | 0 | Rules, design, presets and role maps (this repository) — done | Docs and config |
 | 1 | Method: the `atelier` omp plugin with the commission, prove, review and correct skills and the reviewer agent — done | Markdown |
-| 2 | Engine: the Atelier Orca plugin (a fork of Ensemble) with shipped presets, a global cap on hands, no permission skipping, and prove and review steps — done; run live end to end on a GitHub repository through PR, CI and merge. Still open: decision items for the board | Code |
-| 3 | Board: a metrics view | Code |
+| 2 | Engine: the Atelier Orca plugin (a fork of Ensemble) with shipped presets, a global cap on hands, no permission skipping, and prove and review steps — done; run live end to end on a GitHub repository through PR, CI and merge | Code |
+| 3 | Board: what waits on the master (five first), hands against the cap, commissions in lanes by project, and the measures, in the engine's panel, the browser and `atelier board` | Code |
 | 4 | Reach: an always-on host and phone access | Setup |
 
 Phases 0 and 1 deliver most of the value without any plugin code.

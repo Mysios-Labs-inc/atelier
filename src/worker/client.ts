@@ -5,6 +5,7 @@
 import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { DECIDE_NOW, waitTitle, type BoardView } from "../shared/board";
 import type { ShimRequest, ShimResponse } from "../shared/ipc";
 import { isPromptLanguage, isTeamMode, TEAM_MODES, type TeamMode } from "../shared/modes";
 import { parseTeam, teamTitle } from "../shared/team";
@@ -80,8 +81,10 @@ export const CLIENT_HELP = `${CLIENT_BIN}: run tasks with an Atelier agent team 
       --language zh|en            the agents' language (default: the team's, else Orca's)
       --worktree <name>           run in a new worktree of the project instead of <path> itself
       --wait [seconds]            then wait as \`wait\` does
-  ${CLIENT_BIN} sessions [--browser]             Team sessions and their state; --browser opens the live overview of all
-                                                 of them in a tab of your default browser
+  ${CLIENT_BIN} board [--browser]                What waits on you across every commission (five first), the hands at
+                                                 work, the commissions by project and the measures; --browser opens
+                                                 the live board in a tab of your default browser
+  ${CLIENT_BIN} sessions [--browser]             Team sessions and their state; --browser opens the board
   ${CLIENT_BIN} status <lead>                    A session: mode, run, members, pending brief, the lead's last reply
   ${CLIENT_BIN} wait <lead> [--timeout seconds]  Wait until the lead stops working (default 540 s): it replied,
                                                  a brief waits for confirmation, or it needs a permission
@@ -157,6 +160,39 @@ function placeOf(projects: ProjectView[], workspaces: { path: string; projectId?
     projects.find((entry) => entry.name === given);
   if (!project) return null;
   return { project, path: workspace ? normalized(workspace.path) : project.path };
+}
+
+const minutesText = (minutes: number) => (minutes < 90 ? `${Math.round(minutes)} min` : minutes < 48 * 60 ? `${(minutes / 60).toFixed(1)} h` : `${(minutes / 1440).toFixed(1)} days`);
+
+/** The board as text: what waits on you first, then who works, the lanes, and the measures of the last 28 days. */
+export function boardLines(view: BoardView): string[] {
+  const { waiting, hands, lanes, metrics } = view;
+  const lines = [waiting.length ? `Waiting on you (${waiting.length}):` : "Nothing waits on you."];
+  for (const item of waiting.slice(0, DECIDE_NOW)) {
+    lines.push(`- ${waitTitle(item, "en")} · ${item.project} · ${item.commission}${item.url ? ` · ${item.url}` : ""}`);
+  }
+  if (waiting.length > DECIDE_NOW) lines.push(`  and ${waiting.length - DECIDE_NOW} more`);
+  lines.push("", `Hands working: ${hands.working} of ${hands.cap}${hands.byModel.length ? ` (${hands.byModel.map(({ model, count }) => `${count} ${model}`).join(", ")})` : ""}`);
+  lines.push("", lanes.length ? "Commissions:" : "No open commissions.");
+  for (const lane of lanes) {
+    lines.push(`${lane.project}:`);
+    for (const commission of lane.commissions) {
+      const total = commission.tasks.todo + commission.tasks.doing + commission.tasks.done;
+      const prs = commission.prs.map((pr) => `#${pr.number} ${pr.state === "open" ? pr.verdict : pr.state}`).join(", ");
+      lines.push(`- ${commission.title} · ${commission.state} · ${commission.tasks.done}/${total} tasks${prs ? ` · PRs ${prs}` : ""}${commission.waiting ? ` · ${commission.waiting} waiting on you` : ""} · lead ${commission.leadId}`);
+    }
+  }
+  const { accepted, readyToMerge, ci, reverts } = metrics;
+  lines.push(
+    "",
+    "Measures (last 28 days):",
+    `- Accepted changes: ${accepted.week} this week, ${accepted.month} in 28 days`,
+    `- Per accepted change: ${metrics.costPerAccepted === null ? "no data" : `$${metrics.costPerAccepted.toFixed(2)} at API prices, ${metrics.tokensPerAccepted} tokens`}`,
+    `- From ready to merged: ${readyToMerge.medianMinutes === null ? "no data" : `median ${minutesText(readyToMerge.medianMinutes)} over ${readyToMerge.samples} PRs`}`,
+    `- CI: ${ci.failed} of ${ci.finished} finished heads failed${ci.infra ? `, ${ci.infra} on infrastructure` : ""}${ci.topSteps.length ? `; most failed: ${ci.topSteps.map(({ step, count }) => `${step} (${count})`).join(", ")}` : ""}`,
+    `- Reverts: ${reverts === null ? "GitHub could not be asked" : reverts.count ? `${reverts.count} (${reverts.prs.join(", ")})` : "none"}`,
+  );
+  return lines;
 }
 
 function sessionLines(lead: LeadView): string[] {
@@ -353,10 +389,21 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       const lines = shown.length ? shown.flatMap(sessionLines) : ["No team sessions. Start one with `atelier start <path> <request>`."];
       if (flags.browser) {
         const opened = await api.openInBrowser({});
-        if (!opened.ok) return fail(opened.error ?? "The overview could not be opened in the browser.");
+        if (!opened.ok) return fail(opened.error ?? "The board could not be opened in the browser.");
         return ok([...lines, "", `Opened in the browser: ${opened.url}`], { sessions: shown, url: opened.url });
       }
       return ok(lines, { sessions: shown });
+    }
+
+    case "board": {
+      const view = await api.board();
+      const lines = boardLines(view);
+      if (flags.browser) {
+        const opened = await api.openInBrowser({});
+        if (!opened.ok) return fail(opened.error ?? "The board could not be opened in the browser.");
+        return ok([...lines, "", `Opened in the browser: ${opened.url}`], { board: view, url: opened.url });
+      }
+      return ok(lines, { board: view });
     }
 
     case "start": {

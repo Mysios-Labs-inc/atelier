@@ -1,6 +1,6 @@
 // The browser view: the worker serves the plugin's frames on 127.0.0.1, under a random token, with a small stand-in for
 // Orca's `window.orca` that sends the frame's requests to the worker over HTTP and its change events over server-sent
-// events. `/<token>/` is the overview of every session, `/<token>/report/<run>` a run's report. Anyone who can open the
+// events. `/<token>/` is the board, `/<token>/report/<run>` a run's report. Anyone who can open the
 // URL can do what these pages can (read sessions and runs, focus agents), so the token is the key: it is made when the
 // worker starts, kept only in memory, and given out only to this user's own panel and `atelier`.
 import { execFile } from "node:child_process";
@@ -13,10 +13,10 @@ import { toJson } from "../shared/json";
 /** A request handler of the frames' API (`api.<name>`), as the panel calls it. */
 export type WebHandler = (input: unknown) => Promise<unknown>;
 
-/** The calls the overview and the run report make (`call(...)` in src/ui/overview.tsx and src/ui/run*), the only ones
- *  served to a browser: reading sessions and runs, and focusing an agent in Orca. Starting sessions, confirming briefs,
+/** The calls the board and the run report make (`call(...)` in src/ui/board.tsx and src/ui/run*), the only ones
+ *  served to a browser: reading the board and runs, and focusing an agent in Orca. Starting sessions, confirming briefs,
  *  sending text and editing teams stay in Orca. */
-export const BROWSER_CALLS: Readonly<Record<string, true>> = { overview: true, runDetail: true, focus: true };
+export const BROWSER_CALLS: Readonly<Record<string, true>> = { board: true, runDetail: true, focus: true };
 
 /** The handler a browser may call for `name`, from the frames' API; undefined for any call outside BROWSER_CALLS. */
 export function browserHandler(api: Readonly<Record<string, unknown>>, name: string): WebHandler | undefined {
@@ -26,9 +26,9 @@ export function browserHandler(api: Readonly<Record<string, unknown>>, name: str
 }
 
 export interface WebDeps {
-  /** The built pages: the run report (dist/run-report.html) and the overview (dist/overview.html). */
+  /** The built pages: the run report (dist/run-report.html) and the board (dist/board.html). */
   reportHtml: string;
-  overviewHtml: string;
+  boardHtml: string;
   /** The handler for `api.<name>`, or undefined when there is none. */
   handler(name: string): WebHandler | undefined;
   log(message: string): void;
@@ -37,7 +37,7 @@ export interface WebDeps {
 export interface WebServer {
   /** Settles once the server listens (or failed to). */
   ready: Promise<void>;
-  /** The URL of a run's report, or of the overview without a run, once the server listens; null before. */
+  /** The URL of a run's report, or of the board without a run, once the server listens; null before. */
   url(runId?: string): string | null;
   /** Tells the open browser reports what changed, as Orca's `panels.post("changed")` tells the frames. */
   post(event: string, data: unknown): void;
@@ -52,7 +52,7 @@ export function openInBrowser(url: string, platform: NodeJS.Platform = process.p
 
 const MAX_BODY = 1024 * 1024;
 
-/** The stand-in for Orca's frame API; `base` is the token's path, `runId` the run a report shows (null on the overview). */
+/** The stand-in for Orca's frame API; `base` is the token's path, `runId` the run a report shows (null on the board). */
 export function frameShim(base: string, runId: string | null): string {
   const link = runId === null ? "" : JSON.stringify({ agentTeamRun: runId });
   // Kept to what the pages use: plugin.request/on, document.get/onDidChange (the report), on("theme"), shell.openExternal.
@@ -150,12 +150,12 @@ export function startWebServer(deps: WebDeps, token: string = randomBytes(24).to
     if (!given || !sameToken(given, token)) return send(response, 404, "text/plain; charset=utf-8", "Not found.");
     const base = `/${token}`;
     if (request.method === "GET" && kind === undefined) {
-      // The overview links to its reports relatively, so it lives at the token's folder.
+      // The board links to its reports relatively, so it lives at the token's folder.
       if (!url.pathname.endsWith("/")) {
         response.writeHead(308, { location: `${base}/`, ...BASE_HEADERS });
         return void response.end();
       }
-      return send(response, 200, "text/html; charset=utf-8", framePage(await readFile(deps.overviewHtml, "utf8"), base, null), PAGE_HEADERS);
+      return send(response, 200, "text/html; charset=utf-8", framePage(await readFile(deps.boardHtml, "utf8"), base, null), PAGE_HEADERS);
     }
     if (request.method === "GET" && kind === "report" && rest.length === 1) {
       const runId = decodeURIComponent(rest[0]!);

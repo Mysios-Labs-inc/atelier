@@ -25,6 +25,8 @@ import { asCaller, type Caller as ShellCaller } from "./caller";
 import { branchHints, failureOf, findPr, ghStatus, GhError, instaboxJobs, prChecks, prFiles, prView, queueStatus, repoOfRemote, requiredChecks, rerunFailed, runIdOf, type BranchHints, type InstaboxJob, type PrRef } from "./gh";
 import { detectOrchestration, Orchestra, resetOrchestrationSupport } from "./orchestra";
 import { prLine } from "./pr-lines";
+import { maxHandsOf } from "../shared/board";
+import { appendLedger } from "./ledger";
 import { asActor, newLaunchId, type LeadSession, type MemberSession, type SessionRole, type Store } from "./store";
 import { claudeTranscript, claudeTurn, lastReplyFromScreen, ompTurn, typedAfter } from "./transcripts";
 
@@ -228,9 +230,6 @@ async function reusableMember(leadId: string, spec: MemberSpec): Promise<string 
   return busy ? "busy" : null;
 }
 
-/** Hands working at once across every open commission when the setting is unset (Settings → Plugins → Atelier). */
-const DEFAULT_MAX_HANDS = 4;
-
 /** The cap on hands is reached: nothing went wrong, the work waits until a hand is free. */
 class HandsCapReached extends Error {}
 
@@ -240,8 +239,7 @@ class HandsCapReached extends Error {}
  */
 async function ensureRoomForHand(lang: PromptLanguage): Promise<void> {
   const read = await orca().orca.host.call<{ settings: Record<string, unknown> }>("settings.get", {}).catch(() => ({ settings: {} as Record<string, unknown> }));
-  const setting = read?.settings?.maxHands;
-  const cap = typeof setting === "number" && Number.isInteger(setting) && setting > 0 ? setting : DEFAULT_MAX_HANDS;
+  const cap = maxHandsOf(read?.settings?.maxHands);
   let working = 0;
   for (const member of store.members()) {
     const lead = store.lead(member.leadTerminalId);
@@ -1030,6 +1028,17 @@ async function logCi(member: MemberSession, subject: string, event: Pick<NewEven
   if (run) await store.log(run.id, [{ component: "ci", from: "plugin", to: [], ...event, subject }]);
 }
 
+/** Records a finished verdict or a merge of a member's PR for the board's measures; a failed write costs only a measure. */
+async function ledgerCi(member: MemberSession, pr: PrCi): Promise<void> {
+  const base = { at: now(), repo: pr.repo, pr: pr.number, sha: pr.headSha, project: store.lead(member.leadTerminalId)?.projectName ?? "", runId: runOfMember(member)?.id ?? null };
+  const entry = pr.state === "merged"
+    ? { ...base, kind: "merged" as const }
+    : pr.verdict === "pass" || pr.verdict === "fail" || pr.verdict === "infra"
+      ? { ...base, kind: "ci" as const, verdict: pr.verdict, job: pr.failure?.job ?? null, step: pr.failure?.step ?? null }
+      : null;
+  if (entry) await appendLedger(store.dir, entry).catch((error) => logOnce("ledger", `The board's ledger could not be written: ${String(error)}`));
+}
+
 const freshPr = (repo: string, ref: PrRef, at: string): PrCi => ({
   number: ref.number, url: ref.url, repo, headSha: ref.headSha, state: ref.state, draft: ref.draft, checks: [], verdict: "pending", queue: null, failure: null, gate: null, rerunSha: null, rerunRuns: [], pendingSince: {}, notified: null, headSince: at, checkedAt: at,
 });
@@ -1184,6 +1193,7 @@ async function followMember(seen: MemberSession, box: () => Promise<InstaboxJob[
   if (ref.state !== "open") {
     await commitPr(seen, { ...pr, checkedAt: at });
     await logCi(seen, `#${pr.number}`, { action: "close", direction: "in", note: ref.state });
+    if (ref.state === "merged") await ledgerCi(seen, pr);
     return;
   }
   // Which checks decide: the base branch's required ones when they can be read, else all of them. All are read either way.
@@ -1218,7 +1228,10 @@ async function followMember(seen: MemberSession, box: () => Promise<InstaboxJob[
   // A finished head that runs again on the same commit (the lead, someone, or the plugin reran it): its next finish is news again.
   const again = next.verdict === "pending" && pr.verdict !== "pending";
   await commitPr(seen, next, again);
-  if (next.verdict !== stored.verdict && next.verdict !== "pending") await logCi(seen, `#${next.number}`, { action: "verdict", direction: "in", note: `${next.verdict} ${next.headSha.slice(0, 7)}` });
+  if (next.verdict !== stored.verdict && next.verdict !== "pending") {
+    await logCi(seen, `#${next.number}`, { action: "verdict", direction: "in", note: `${next.verdict} ${next.headSha.slice(0, 7)}` });
+    await ledgerCi(seen, next);
+  }
 }
 
 /** Notes that a member's PR could not be read: logged once, and kept on the member (and told to the lead) when it lasts. */

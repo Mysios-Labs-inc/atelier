@@ -130,7 +130,7 @@ describe("editing a preset in the team editor", () => {
       await new Promise((resolve) => setImmediate(resolve));
       return value;
     };
-    const api = createApi({ adapter: { orca } as unknown as OrcaAdapter, store: null as unknown as Store, settings: async () => ({ language: "auto", directive: true, defaultTeam: "" }), locale: () => "en", problems: () => [], presetEdits: editor });
+    const api = createApi({ adapter: { orca } as unknown as OrcaAdapter, store: null as unknown as Store, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [], presetEdits: editor });
     write({ ...team("web", "delegation"), preset: undefined });
     await Promise.all([editor.sync(root, name), api.renamePreset({ id: "p-2", name: "docs renamed" }), api.savePreset({ preset: { team: team("cli", "auto") } })]);
     const presets = await readPresets(orca);

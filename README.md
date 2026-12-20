@@ -44,6 +44,10 @@ Orca shows what the plugin is granted and the command to approve it. The engine 
   A plugin update never changes a preset you already have.
 - **Caps hands across commissions:** at most `maxHands` members work at once over every open session
   (Settings → Plugins → Atelier, default 4). A lead that would go over is told to wait.
+- **The board:** what waits on you across every commission (five first), the hands working against
+  the cap, the commissions in lanes by project and the measures, in the panel's Board tab, in the
+  browser (`atelier board --browser`) and as text (`atelier board`). See
+  [`docs/DESIGN.md`](docs/DESIGN.md#the-board).
 - **Reads omp's session files:** an omp agent's last reply and turn end come from its session file
   (omp draws in the alternate screen, so its terminal shows only the status bar).
 - **Prove and review:** hands prove their work with the checks that cover it, integration tests
@@ -98,8 +102,9 @@ following the required check, the master's merge, then the worktree released and
 second commission ([atelier-sandbox#4](https://github.com/Mysios-Labs-inc/atelier-sandbox/pull/4))
 went red on a CI-only rule: the plugin told the lead, the fix went back to the hand, the next push went
 green, and the plugin told the lead when the PR was merged on GitHub. The automatic rerun of an
-infrastructure failure has not run live. Next: decision items and a metrics view on the board, and an
-always-on host; see [`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
+infrastructure failure has not run live. The board (phase 3) is built; its measures start counting
+from the engine's first CI verdict after install. Next: an always-on host and phone access; see
+[`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
 
 ## Credits
 

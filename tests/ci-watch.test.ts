@@ -12,6 +12,7 @@ import type { Api } from "../src/worker/api";
 import { handleClient } from "../src/worker/client";
 import { followPrs, handleShim, initCollaboration, tellLeadCi } from "../src/worker/collab";
 import { lookup, resetCliCache } from "../src/worker/gh";
+import { readLedger } from "../src/worker/ledger";
 import { runView } from "../src/worker/api";
 import { Store, type LeadSession, type MemberSession } from "../src/worker/store";
 
@@ -282,6 +283,22 @@ describe("following a member's PR", () => {
     expect(prOf()).toMatchObject({ verdict: "infra", rerunSha: null });
     expect(fake.toLead()).toHaveLength(1);
     expect(fake.toLead()[0]).toContain("gh run rerun 77 --failed");
+  });
+
+  it("records each finished verdict and the merge in the board's ledger, once each", async () => {
+    checks([check("Validate & Test", "fail")], 1);
+    testFailure();
+    await followPrs();
+    await followPrs();
+    checks([check("Validate & Test", "pass")]);
+    files([{ filename: "src/cart.ts", additions: 1, deletions: 1 }]);
+    await followPrs();
+    prList(HEAD_A, "MERGED");
+    await followPrs();
+    await followPrs();
+    const ledger = await readLedger(store.dir);
+    expect(ledger.map((entry) => (entry.kind === "ci" ? `ci:${entry.verdict}:${entry.step ?? ""}` : entry.kind))).toEqual(["ci:fail:Run the tests", "ci:pass:", "merged"]);
+    expect(ledger.every((entry) => entry.repo === prOf().repo && entry.pr === 12)).toBe(true);
   });
 
   it("stops following a merged PR: no more gh calls for it", async () => {

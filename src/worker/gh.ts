@@ -226,6 +226,14 @@ export async function findPr(repo: string, branch: string, since: string, hints:
   return row ? toRef(row) : null;
 }
 
+/** The merged PRs of a repository whose title starts with "Revert", newest first (at most 50): the board counts what they revert. */
+export async function mergedReverts(repo: string): Promise<{ title: string; body: string }[]> {
+  const r = await gh(["pr", "list", "-R", repo, "--state", "merged", "--search", "Revert in:title", "--json", "title,body", "--limit", "50"]);
+  const rows = r.code === 0 ? parseJson(r.stdout) : undefined;
+  if (!Array.isArray(rows)) throw failed("gh pr list", r);
+  return rows.map((row) => ({ title: String(row?.title ?? ""), body: String(row?.body ?? "") }));
+}
+
 /** A PR by its number: its head commit, base branch, state and draft flag now. */
 export async function prView(repo: string, number: number): Promise<PrRef> {
   const r = await gh(["pr", "view", String(number), "-R", repo, "--json", PR_FIELDS]);

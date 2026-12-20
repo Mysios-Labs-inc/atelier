@@ -12,4 +12,5 @@ dev/teams.js
 build/frames/
 dist/*.js
 dev/panel.js
-dev/overview.js
+dev/board.js
+dev/board-tab.js

@@ -45,7 +45,7 @@ function api(options: Options = {}) {
     },
   } as unknown as OrcaAdapter;
   const store = new Store(join(root, ".data"));
-  return { api: createApi({ adapter, store, settings: async () => ({ language: "en", directive: true, defaultTeam: options.defaultTeam ?? "" }), locale: () => "en", problems: () => [] }), store };
+  return { api: createApi({ adapter, store, settings: async () => ({ language: "en", directive: true, defaultTeam: options.defaultTeam ?? "", maxHands: 4 }), locale: () => "en", problems: () => [] }), store };
 }
 
 const startIn = (team: Record<string, unknown>) => ({ projectPath: checkout, newWorkspace: { name: "story-lint" }, team, request: "Do it" }) as never;

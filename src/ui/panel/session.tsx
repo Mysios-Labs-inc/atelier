@@ -280,7 +280,7 @@ export function SessionTab({ state, selected, onSelect, onStart, refresh }: { st
   );
 }
 
-/** Opens a run's report, or with no run the overview of every session, in the default browser. */
+/** Opens a run's report, or with no run the board, in the default browser. */
 function openInBrowser(runId?: string): void {
   const report = (error: unknown) => console.warn("[atelier] browser view:", error);
   call("openInBrowser", runId === undefined ? {} : { runId }).then((result) => { if (!result.ok) report(result.error); }, report);

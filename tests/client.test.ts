@@ -50,7 +50,7 @@ function harness(options: { leads?: LeadView[]; projects?: ProjectView[]; states
       { id: "p-9", team: { ...team, name: "Fast pair", candidates: [{ name: "", agent: "codex", model: "gpt-5.5", notes: "" }] }, updatedAt: "" },
       { id: "p-7", team: { ...team, name: "Fast review", mode: "delegation" }, updatedAt: "" },
       { id: "p-5", team: { ...team, name: "web" }, updatedAt: "" },
-    ], settings: { language: "auto", directive: true, defaultTeam: "" } }),
+    ], settings: { language: "auto", directive: true, defaultTeam: "", maxHands: 4 } }),
     start: async (input: StartInput) => {
       started.push(input);
       return { terminalId: "term_new", workspaceId: "w1", path: input.workspacePath ?? "/wt/new", team: "the team named in the worktree" };
@@ -239,7 +239,7 @@ describe("saving presets from a team file", () => {
   const setup = () => {
     const storage = new Map<string, unknown>();
     const orca = { storage: { get: async (key: string) => storage.get(key) ?? null, set: async (key: string, value: unknown) => void storage.set(key, value) } } as unknown as OrcaWorker;
-    const api = createApi({ adapter: { orca } as unknown as OrcaAdapter, store: null as unknown as Store, settings: async () => ({ language: "auto", directive: true, defaultTeam: "" }), locale: () => "en", problems: () => [] });
+    const api = createApi({ adapter: { orca } as unknown as OrcaAdapter, store: null as unknown as Store, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [] });
     const dir = mkdtempSync(join(tmpdir(), "ens-presets-"));
     const deps = { api, lastReply: async () => null, send: async () => false, state: () => null, workspaces: async () => [] } as unknown as ClientDeps;
     const run = (command: string, ...args: string[]) => handleClient({ command, input: { args }, terminalId: null, workspaceId: null, userDataPath: null, cwd: dir, client: true }, deps);

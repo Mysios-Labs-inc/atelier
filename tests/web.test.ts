@@ -3,7 +3,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { sessionOverview } from "../src/worker/api";
+import { lanesOf, waitingItems } from "../src/shared/board";
 import { browserHandler, startWebServer, type WebServer } from "../src/worker/web";
 import type { LeadView, RunView } from "../src/shared/views";
 
@@ -36,10 +36,10 @@ describe("the browser report server", () => {
   const start = () => {
     const dir = mkdtempSync(join(tmpdir(), "oat-web-"));
     const html = join(dir, "run-report.html");
-    const overview = join(dir, "overview.html");
+    const board = join(dir, "board.html");
     writeFileSync(html, `<!doctype html><html><head><style>:root{}</style></head><body><div id="root"></div><script>window.__page = typeof window.orca;</script></body></html>`);
-    writeFileSync(overview, `<!doctype html><html><head></head><body><div id="root"></div><script>window.__overview = 1;</script></body></html>`);
-    web = startWebServer({ reportHtml: html, overviewHtml: overview, handler: (name) => (name === "runDetail" ? async (input) => ({ echoed: input }) : undefined), log: () => undefined }, TOKEN);
+    writeFileSync(board, `<!doctype html><html><head></head><body><div id="root"></div><script>window.__board = 1;</script></body></html>`);
+    web = startWebServer({ reportHtml: html, boardHtml: board, handler: (name) => (name === "runDetail" ? async (input) => ({ echoed: input }) : undefined), log: () => undefined }, TOKEN);
     return web;
   };
 
@@ -53,16 +53,16 @@ describe("the browser report server", () => {
     expect(page.body).toContain(JSON.stringify(JSON.stringify({ agentTeamRun: "R1" })));
   });
 
-  it("serves the overview at the token's folder, sending the bare token there", async () => {
+  it("serves the board at the token's folder, sending the bare token there", async () => {
     const server = start();
     await server.ready;
-    const overview = server.url()!;
-    expect(overview.endsWith(`/${TOKEN}/`)).toBe(true);
-    const page = await hit(overview);
+    const board = server.url()!;
+    expect(board.endsWith(`/${TOKEN}/`)).toBe(true);
+    const page = await hit(board);
     expect(page.status).toBe(200);
-    expect(page.body.indexOf("window.orca = Object.freeze(")).toBeLessThan(page.body.indexOf("window.__overview"));
+    expect(page.body.indexOf("window.orca = Object.freeze(")).toBeLessThan(page.body.indexOf("window.__board"));
     expect(page.body).not.toContain("agentTeamRun");
-    expect((await hit(overview.slice(0, -1))).status).toBe(308);
+    expect((await hit(board.slice(0, -1))).status).toBe(308);
   });
 
   it("answers only its token, its own Host, the report's calls, and JSON", async () => {
@@ -80,15 +80,15 @@ describe("the browser report server", () => {
 
   it("serves a browser only the pages' read calls, never the ones that start, send or edit", async () => {
     const called: string[] = [];
-    const names = ["overview", "runDetail", "focus", "state", "start", "confirmBrief", "endSession", "say", "saveTeam", "setMode", "openInBrowser", "constructor", "toString"];
+    const names = ["board", "runDetail", "focus", "state", "start", "confirmBrief", "endSession", "say", "saveTeam", "setMode", "openInBrowser", "constructor", "toString"];
     const api = Object.fromEntries(names.map((name) => [name, (input: unknown) => (called.push(name), input)]));
     const served = names.filter((name) => browserHandler(api, name));
-    expect(served).toEqual(["overview", "runDetail", "focus"]);
+    expect(served).toEqual(["board", "runDetail", "focus"]);
     await browserHandler(api, "focus")!({ terminalId: "t1" });
     expect(called).toEqual(["focus"]);
   });
 
-  it("sums a session's tasks by state, shows only an unconfirmed brief, and leaves out paths and texts", () => {
+  it("puts a session on the board with its tasks by state and its unconfirmed brief, and leaves out paths and texts", () => {
     const task = (state: "todo" | "doing" | "done" | "dropped") => ({ state, title: "SECRET task text" }) as RunView["tasks"][number];
     const lead = {
       terminalId: "t1", teamTitle: "web", workspaceName: "app", path: "/Users/someone/app", workspaceId: "p1::/Users/someone/app", state: "working", effective: "team", createdAt: "2026-12-04T14:00:00.000Z", runCount: 2,
@@ -97,14 +97,16 @@ describe("the browser report server", () => {
       pendingBrief: { brief: { title: "Dark mode", goal: "SECRET brief goal" }, confirmed: false },
       run: { id: "R1", title: "Dark mode", status: "active", round: 1, rounds: 2, updatedAt: "2026-12-04T14:05:00.000Z", posts: [{ text: "SECRET post" }], tasks: [task("done"), task("done"), task("doing"), task("todo"), task("dropped")] },
     } as unknown as LeadView;
-    const view = sessionOverview(lead);
-    expect(view.run?.tasks).toEqual({ todo: 1, doing: 1, done: 2, dropped: 1 });
-    expect(view.briefWaiting).toBe("Dark mode");
-    expect(view.members).toEqual([{ role: "api", agent: "omp", model: "anthropic/claude-sonnet-5-5", state: "working" }]);
-    const sent = JSON.stringify(view);
+    const leads = [{ view: lead, project: "app" }];
+    const waiting = waitingItems(leads);
+    const lanes = lanesOf(leads, waiting);
+    expect(lanes[0]!.commissions[0]!.tasks).toEqual({ todo: 1, doing: 1, done: 2 });
+    expect(lanes[0]!.commissions[0]!.hands).toEqual([{ title: "api#1", agent: "omp", model: "anthropic/claude-sonnet-5-5", state: "working" }]);
+    expect(waiting).toMatchObject([{ kind: "brief", brief: "Dark mode", detail: null }]);
+    const sent = JSON.stringify({ waiting, lanes });
     expect(sent).not.toContain("/Users/");
     expect(sent).not.toContain("SECRET");
-    expect(sessionOverview({ ...lead, pendingBrief: { ...lead.pendingBrief!, confirmed: true } }).briefWaiting).toBeNull();
+    expect(waitingItems([{ view: { ...lead, pendingBrief: { ...lead.pendingBrief!, confirmed: true } }, project: "app" }])).toEqual([]);
   });
 
   it("sends the page with a policy that keeps it unframed and talking only to this server", async () => {

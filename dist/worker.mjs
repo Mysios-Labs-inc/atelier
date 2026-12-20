@@ -9,7 +9,7 @@ var __export = (target, all) => {
 import { chmodSync as chmodSync3, realpathSync as realpathSync2, unlinkSync as unlinkSync2 } from "node:fs";
 import { createServer as createServer2 } from "node:net";
 import { homedir as homedir7 } from "node:os";
-import { dirname as dirname5, join as join13 } from "node:path";
+import { dirname as dirname5, join as join14 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/shared/json.ts
@@ -77,6 +77,157 @@ function languageFromLocale(locale2) {
 }
 function isPromptLanguage(value) {
   return typeof value === "string" && PROMPT_LANGUAGES.includes(value);
+}
+
+// src/shared/board.ts
+var DECIDE_NOW = 5;
+var DEFAULT_MAX_HANDS = 4;
+function maxHandsOf(value) {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : DEFAULT_MAX_HANDS;
+}
+var WAIT_ORDER = { permission: 0, brief: 1, ci: 2, merge: 3 };
+var NEEDS_PERSON = { blocked: true, waiting: true };
+var commissionOf = (view) => view.run?.title ?? view.teamTitle;
+function waitingItems(leads, readySince = /* @__PURE__ */ new Map()) {
+  const items = [];
+  for (const { view, project } of leads) {
+    if (view.ended) continue;
+    const base = { leadId: view.terminalId, project, commission: commissionOf(view), who: null, pr: null, brief: null, ci: null, detail: null, url: null };
+    const updated = view.run?.updatedAt ?? view.createdAt;
+    if (NEEDS_PERSON[view.state]) items.push({ ...base, kind: "permission", terminalId: view.terminalId, since: updated });
+    for (const member of view.members) {
+      if (NEEDS_PERSON[member.state]) items.push({ ...base, kind: "permission", terminalId: member.terminalId, who: member.title, since: updated });
+    }
+    if (view.pendingBrief && !view.pendingBrief.confirmed) items.push({ ...base, kind: "brief", terminalId: view.terminalId, brief: view.pendingBrief.brief.title, since: view.pendingBrief.at });
+    for (const member of view.run?.members ?? []) {
+      const pr = member.pr;
+      if (member.ciError) items.push({ ...base, kind: "ci", ci: "unfollowed", terminalId: view.terminalId, who: member.title, pr: pr?.number ?? null, detail: member.ciError, url: pr?.url ?? null, since: updated });
+      if (!pr || pr.state !== "open" || pr.draft) continue;
+      if (pr.verdict === "infra" && pr.reran) items.push({ ...base, kind: "ci", ci: "rerun-failed", terminalId: view.terminalId, who: member.title, pr: pr.number, detail: pr.failure ? [pr.failure.job, pr.failure.step].filter(Boolean).join(" · ") : null, url: pr.url, since: pr.checkedAt });
+      if (pr.verdict === "pass") {
+        const since = readySince.get(`${pr.repo}#${pr.number}`) ?? pr.checkedAt;
+        items.push({ ...base, kind: "merge", terminalId: view.terminalId, who: member.title, pr: pr.number, detail: pr.humanMerge?.length ? pr.humanMerge.join("; ") : null, url: pr.url, since });
+      }
+    }
+  }
+  return items.sort((a, b) => WAIT_ORDER[a.kind] - WAIT_ORDER[b.kind] || a.since.localeCompare(b.since));
+}
+function waitTitle(item, lang) {
+  const zh = lang === "zh";
+  switch (item.kind) {
+    case "permission":
+      return item.who ? zh ? `${item.who} 在等你` : `${item.who} waits for you` : zh ? "协调器在等你" : "The foreman waits for you";
+    case "brief":
+      return zh ? `确认需求简报：${item.brief}` : `Confirm the brief: ${item.brief}`;
+    case "ci":
+      return item.ci === "rerun-failed" ? zh ? `PR #${item.pr}：插件重跑后 CI 仍然失败` : `PR #${item.pr}: CI failed again after the plugin's rerun` : zh ? `无法跟踪 ${item.who} 的 CI` : `${item.who}'s CI can't be followed`;
+    case "merge":
+      return item.detail ? zh ? `合并 PR #${item.pr} 前先看：${item.detail}` : `Merge PR #${item.pr}, after a look at: ${item.detail}` : zh ? `合并 PR #${item.pr}` : `Merge PR #${item.pr}`;
+  }
+}
+function lanesOf(leads, waiting) {
+  const byProject = /* @__PURE__ */ new Map();
+  for (const { view, project } of leads) {
+    if (view.ended) continue;
+    const tasks = { todo: 0, doing: 0, done: 0 };
+    for (const task of view.run?.tasks ?? []) if (task.state !== "dropped") tasks[task.state] += 1;
+    const retired = new Set((view.run?.members ?? []).filter((member) => member.retired).map((member) => member.agentId));
+    const commission = {
+      leadId: view.terminalId,
+      runId: view.run?.id ?? null,
+      title: commissionOf(view),
+      team: view.teamTitle,
+      state: view.state,
+      tasks,
+      hands: view.members.filter((member) => !retired.has(member.terminalId)).map((member) => ({ title: member.title, agent: member.agent, model: member.model ?? null, state: member.state })),
+      prs: (view.run?.members ?? []).flatMap((member) => member.pr ? [{ number: member.pr.number, url: member.pr.url, state: member.pr.state, verdict: member.pr.verdict }] : []),
+      waiting: waiting.filter((item) => item.leadId === view.terminalId).length,
+      updatedAt: view.run?.updatedAt ?? view.createdAt
+    };
+    byProject.set(project, [...byProject.get(project) ?? [], commission]);
+  }
+  return [...byProject.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([project, commissions]) => ({ project, commissions: commissions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) }));
+}
+function handsAtWork(leads, cap) {
+  const counts = /* @__PURE__ */ new Map();
+  let working = 0;
+  for (const { view } of leads) {
+    if (view.ended) continue;
+    for (const member of view.members) {
+      if (member.state !== "working") continue;
+      working += 1;
+      const model = member.model || member.agent;
+      counts.set(model, (counts.get(model) ?? 0) + 1);
+    }
+  }
+  return { working, cap, byModel: [...counts.entries()].map(([model, count]) => ({ model, count })).sort((a, b) => b.count - a.count || a.model.localeCompare(b.model)) };
+}
+var DAY_MS = 864e5;
+function median(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+function readySinceOf(ledger) {
+  const ready = /* @__PURE__ */ new Map();
+  for (const entry of ledger) {
+    if (entry.kind !== "ci" || entry.verdict !== "pass") continue;
+    const key2 = `${entry.repo}#${entry.pr}`;
+    const known = ready.get(key2);
+    if (!known || entry.at < known) ready.set(key2, entry.at);
+  }
+  return ready;
+}
+function metricsOf(ledger, nowMs, usage, reverted) {
+  const since = (days) => nowMs - days * DAY_MS;
+  const inWindow = (entry, days) => Date.parse(entry.at) >= since(days);
+  const merged = /* @__PURE__ */ new Map();
+  for (const entry of ledger) if (entry.kind === "merged" && !merged.has(`${entry.repo}#${entry.pr}`)) merged.set(`${entry.repo}#${entry.pr}`, entry);
+  const mergedMonth = [...merged.values()].filter((entry) => inWindow(entry, 28));
+  const week = mergedMonth.filter((entry) => inWindow(entry, 7)).length;
+  const ready = readySinceOf(ledger);
+  const waits = mergedMonth.flatMap((entry) => {
+    const from = ready.get(`${entry.repo}#${entry.pr}`);
+    return from && from <= entry.at ? [(Date.parse(entry.at) - Date.parse(from)) / 6e4] : [];
+  });
+  const heads = /* @__PURE__ */ new Map();
+  for (const entry of ledger) if (entry.kind === "ci" && inWindow(entry, 28)) heads.set(`${entry.repo}#${entry.pr}@${entry.sha}`, entry);
+  const verdicts = [...heads.values()];
+  const steps = /* @__PURE__ */ new Map();
+  for (const entry of verdicts) {
+    if (entry.verdict !== "fail") continue;
+    const step = [entry.job, entry.step].filter(Boolean).join(" · ") || "unknown step";
+    steps.set(step, (steps.get(step) ?? 0) + 1);
+  }
+  const accepted = mergedMonth.length;
+  const mergedKeys = new Set(mergedMonth.map((entry) => `${entry.repo}#${entry.pr}`));
+  const reverts = reverted === null ? null : reverted.filter((key2) => mergedKeys.has(key2));
+  return {
+    accepted: { week, month: accepted },
+    costPerAccepted: usage && accepted ? usage.cost / accepted : null,
+    tokensPerAccepted: usage && accepted ? Math.round(usage.tokens / accepted) : null,
+    readyToMerge: { medianMinutes: median(waits), samples: waits.length },
+    ci: {
+      finished: verdicts.length,
+      failed: verdicts.filter((entry) => entry.verdict === "fail").length,
+      infra: verdicts.filter((entry) => entry.verdict === "infra").length,
+      topSteps: [...steps.entries()].map(([step, count]) => ({ step, count })).sort((a, b) => b.count - a.count || a.step.localeCompare(b.step)).slice(0, 3)
+    },
+    reverts: reverts === null ? null : { count: reverts.length, prs: reverts }
+  };
+}
+function revertedBy(repo, prs) {
+  const found2 = /* @__PURE__ */ new Set();
+  for (const { title, body } of prs) {
+    if (!/^revert\b/i.test(title.trim())) continue;
+    for (const match of `${title}
+${body}`.matchAll(/(?:([\w.-]+\/[\w.-]+))?#(\d+)\b/g)) {
+      if (match[1] && match[1].toLowerCase() !== repo.toLowerCase()) continue;
+      found2.add(`${repo}#${match[2]}`);
+    }
+  }
+  return [...found2];
 }
 
 // src/shared/paths.ts
@@ -706,7 +857,7 @@ var OrcaAdapter = class _OrcaAdapter {
 // src/worker/api.ts
 import { existsSync as existsSync3 } from "node:fs";
 import { mkdir as mkdir3, writeFile as writeFile4 } from "node:fs/promises";
-import { join as join10 } from "node:path";
+import { join as join11 } from "node:path";
 
 // src/shared/collab.ts
 var MEMBER_POST_KINDS = ["update", "finding", "question", "answer", "done"];
@@ -8827,137 +8978,6 @@ function plannerPrompt(goal, file, language) {
   ].join("\n");
 }
 
-// src/shared/flow.ts
-var MAX_EVENTS = 400;
-var FOLD_MS = 9e4;
-var FOLDED = /* @__PURE__ */ new Set(["read", "deliver"]);
-var clip = (text2, max) => {
-  const value = (text2 ?? "").replace(/\s+/g, " ").trim();
-  return value.length <= max ? value : `${value.slice(0, max - 1).trimEnd()}…`;
-};
-var range = (from, to) => to > from + 1 ? `#${from + 1}–#${to}` : `#${to}`;
-function logEvents(run2, events, now2) {
-  if (!events.length) return run2;
-  const log = [...run2.events ?? []];
-  let seq = run2.eventSeq ?? log.at(-1)?.seq ?? 0;
-  for (const event of events) {
-    if (FOLDED.has(event.action)) {
-      const index = log.findLastIndex((entry) => entry.component === event.component && entry.action === event.action && entry.to.join() === event.to.join());
-      const last = index >= 0 ? log[index] : void 0;
-      if (last && index >= log.length - 6 && Date.parse(now2) - Date.parse(last.at) < FOLD_MS) {
-        const start = last.subject.match(/^#(\d+)/)?.[1];
-        const end = event.subject.match(/(\d+)$/)?.[1];
-        log[index] = { ...last, at: now2, count: last.count + 1, subject: start && end && Number(end) > Number(start) ? `#${start}–#${end}` : event.subject };
-        continue;
-      }
-    }
-    seq += 1;
-    log.push({ ...event, seq, at: now2, count: 1 });
-  }
-  return { ...run2, events: log.slice(-MAX_EVENTS), eventSeq: seq };
-}
-function traceRun(before, after, actor = "plugin") {
-  const events = [];
-  const add = (component, action, direction, from, to = [], subject = "", note = "") => events.push({ component, action, direction, from, to, subject, note });
-  const prior = before ?? { ...after, brief: null, members: [], posts: [], claims: [], tasks: [], batches: [], leadReadSeq: 0, leadInboxSeq: 0, notifiedRound: 0, round: after.round };
-  const delegation = after.mode === "delegation";
-  for (const batch of after.batches ?? []) {
-    const was = (prior.batches ?? []).find((entry) => entry.round === batch.round && entry.at === batch.at);
-    if (!was) {
-      if (batch.followUp) add("split", "followup", "in", "lead", [], String(batch.round), clip(batch.title, 120));
-      else add("split", "split", "in", "lead", [], String(batch.round), clip(batch.title, 120));
-      if (batch.warnings.length) add("split", "warn", "in", "plugin", [], String(batch.round), clip(batch.warnings.join("; "), 200));
-    }
-    if (batch.summaryAt && !was?.summaryAt) {
-      add("summary", "summarize", "in", "lead", [], String(batch.round), clip(batch.summary, 160));
-      add("summary", "deliver", "out", "lead", ["user"], String(batch.round), "");
-    }
-  }
-  if (!prior.brief && after.brief) {
-    if (after.brief.userConfirmation) add("brief", "confirm", "in", "user", [], "", clip(after.brief.userConfirmation, 160));
-    add("brief", "publish", "in", "lead", [], "", clip(after.brief.title, 120));
-  }
-  for (const member of after.members) {
-    const was = prior.members.find((entry) => entry.agentId === member.agentId);
-    if (!was && after.mode === "team" && after.brief) add("brief", "deliver", "out", actor, [member.agentId], "", member.role);
-    if (delegation && was?.state === "working" && member.state === "attention") add("contexts", "attention", "in", member.agentId, [], member.role);
-    if (delegation && was?.state === "attention" && member.state === "working") add("contexts", "resume", "in", member.agentId, [], member.role);
-    if (after.mode === "delegation" && was && (was.state === "working" || was.state === "attention") && (member.state === "done" || member.state === "failed")) {
-      add("reports", "report", "in", member.agentId, ["lead"], "", clip(member.result, 160));
-    }
-    if (after.mode === "delegation" && was && !was.collected && member.collected && member.state !== "working") add("reports", "collect", "out", "lead", ["lead"], "", member.title);
-    const read = was !== void 0 && member.readSeq > was.readSeq;
-    if (read) add("board", "read", "out", member.agentId, [member.agentId], range(was.readSeq, member.readSeq));
-    else if (was && member.inboxSeq > was.inboxSeq) add("board", "deliver", "out", "plugin", [member.agentId], range(was.inboxSeq, member.inboxSeq));
-  }
-  const leadRead = before !== null && after.leadReadSeq > prior.leadReadSeq;
-  if (leadRead) add("board", "read", "out", "lead", ["lead"], range(prior.leadReadSeq, after.leadReadSeq));
-  else if (before && after.leadInboxSeq > prior.leadInboxSeq) add("board", "deliver", "out", "plugin", ["lead"], range(prior.leadInboxSeq, after.leadInboxSeq));
-  const lastSeq = prior.posts.at(-1)?.seq ?? 0;
-  for (const post of after.posts.filter((entry) => entry.seq > lastSeq)) {
-    add("board", "post", "in", post.author === "lead" ? "lead" : post.agentId, post.to, `#${post.seq}`, `${post.kind}: ${clip(post.text, 140)}`);
-  }
-  for (const task of after.tasks) traceTask(prior.tasks.find((entry) => entry.id === task.id), task, actor, add, delegation);
-  const key2 = (claim2) => `${claim2.agentId}\0${claim2.path}`;
-  const had = new Set(prior.claims.map(key2));
-  const has = new Set(after.claims.map(key2));
-  const byAgent = (claims) => {
-    const grouped = /* @__PURE__ */ new Map();
-    for (const claim2 of claims) grouped.set(claim2.agentId, [...grouped.get(claim2.agentId) ?? [], claim2.path || "."]);
-    return grouped;
-  };
-  for (const [agentId, paths] of byAgent(after.claims.filter((claim2) => !had.has(key2(claim2))))) add("claims", "claim", "in", agentId, [], paths.join(", "));
-  for (const [agentId, paths] of byAgent(prior.claims.filter((claim2) => !has.has(key2(claim2))))) add("claims", "release", "in", agentId, [], paths.join(", "));
-  if (before && after.round > prior.round && !delegation) {
-    add("board", "round", "out", actor, after.members.filter((member) => member.state === "working").map((member) => member.agentId), String(after.round));
-  }
-  if (before && prior.status === "active" && after.status === "closed") add(delegation ? "summary" : "tasks", "close", "in", actor);
-  return events;
-}
-function traceTask(was, task, actor, emit, delegation = false) {
-  const id = task.id;
-  const add = (component, action, ...rest) => {
-    if (!delegation || component !== "tasks") return emit(component, action, ...rest);
-    if (action !== "done") emit("split", action, ...rest);
-  };
-  if (!was) {
-    add("tasks", "add", "in", actor === "plugin" && task.createdBy === "lead" ? "lead" : actor, [], id, clip(task.title, 100));
-    if (task.state === "doing" && task.owner) add("tasks", "assign", "out", actor, [task.owner], id, clip(task.title, 100));
-    return;
-  }
-  if (was.state !== task.state) {
-    if (was.state === "todo" && task.state === "doing" && task.owner) {
-      if (task.owner === actor && actor !== "plugin" && actor !== "lead") add("tasks", "claim", "out", task.owner, [task.owner], id, clip(task.title, 100));
-      else if (task.owner === "lead" || actor === "lead") add("tasks", "selfClaim", "out", task.owner === "lead" ? "lead" : actor, [task.owner], id, clip(task.title, 100));
-      else add("tasks", "assign", "out", actor, [task.owner], id, clip(task.title, 100));
-    } else if (task.state === "done") {
-      add("tasks", "done", "in", was.owner ?? actor, [], id, clip(task.result, 140));
-    } else if (was.state === "doing" && task.state === "todo") {
-      if (was.owner && (actor === was.owner || task.returnedBy === was.owner)) add("tasks", "release", "in", was.owner, [], id, clip(task.feedback, 120));
-      else add("tasks", "reassign", "in", actor, was.owner ? [was.owner] : [], id, clip(task.feedback, 120));
-    } else if (was.state === "done" && task.state === "todo") {
-      add("tasks", "reject", "in", actor, [], id, clip(task.feedback, 140));
-    } else if (task.state === "dropped") {
-      add("tasks", "drop", "in", actor, [], id, clip(task.result || task.title, 100));
-    } else if (was.state === "dropped") {
-      add("tasks", "reopen", "in", actor, [], id, clip(task.title, 100));
-    }
-  } else if (was.title !== task.title || was.detail !== task.detail || was.role !== task.role || was.deps.join() !== task.deps.join() || was.files.join() !== task.files.join()) {
-    add("tasks", "update", "in", actor, [], id, clip(task.title, 100));
-  }
-  const plan = task.plan;
-  const old = was.plan;
-  if (plan) {
-    if (plan.status === "pending" && (!old || old.status !== "pending" || old.text !== plan.text)) add("plans", "submit", "in", task.owner ?? actor, [], id, clip(plan.text, 140));
-    if (old?.status === "pending" && plan.status === "approved") add("plans", "approve", "in", actor === "plugin" ? "lead" : actor, [], id, clip(plan.feedback, 120));
-    if (old?.status === "pending" && plan.status === "rejected") add("plans", "return", "in", actor === "plugin" ? "lead" : actor, [], id, clip(plan.feedback, 140));
-  }
-}
-
-// src/worker/collab.ts
-import { readFile as readFile3 } from "node:fs/promises";
-import { isAbsolute, join as join6 } from "node:path";
-
 // src/worker/gh.ts
 import { execFile as execFile2 } from "node:child_process";
 import { constants } from "node:fs";
@@ -9079,6 +9099,12 @@ async function findPr(repo, branch, since, hints = { tip: null, upstreamRepo: nu
   const mine = rows.filter((row2) => heads.includes(`${row2.headRepositoryOwner?.login}/${row2.headRepository?.name}`.toLowerCase()) && (!(Date.parse(row2.createdAt) < after) || !!hints.tip && row2.headRefOid === hints.tip)).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const row = mine.find((entry) => String(entry.state).toUpperCase() === "OPEN") ?? mine[0];
   return row ? toRef(row) : null;
+}
+async function mergedReverts(repo) {
+  const r = await gh(["pr", "list", "-R", repo, "--state", "merged", "--search", "Revert in:title", "--json", "title,body", "--limit", "50"]);
+  const rows = r.code === 0 ? parseJson(r.stdout) : void 0;
+  if (!Array.isArray(rows)) throw failed("gh pr list", r);
+  return rows.map((row) => ({ title: String(row?.title ?? ""), body: String(row?.body ?? "") }));
 }
 async function prView(repo, number3) {
   const r = await gh(["pr", "view", String(number3), "-R", repo, "--json", PR_FIELDS]);
@@ -9237,6 +9263,366 @@ async function queueStatus(repo, sha, jobs, names = []) {
   const job = pool.find((entry) => entry.state !== "waiting") ?? pool[0];
   return job ? { state: job.state, job: String(job.job ?? ""), reason: String(job.reason ?? "") } : null;
 }
+
+// src/worker/ledger.ts
+import { appendFile, readFile } from "node:fs/promises";
+import { join as join4 } from "node:path";
+var FILE = "ledger.jsonl";
+async function appendLedger(dir, entry) {
+  await appendFile(join4(dir, FILE), `${JSON.stringify(entry)}
+`);
+}
+async function readLedger(dir) {
+  const raw = await readFile(join4(dir, FILE), "utf8").catch(() => "");
+  const entries = [];
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const entry = JSON.parse(line);
+      if ((entry.kind === "ci" || entry.kind === "merged") && typeof entry.at === "string") entries.push(entry);
+    } catch {
+    }
+  }
+  return entries;
+}
+
+// src/worker/transcripts.ts
+import { readdir, readFile as readFile2, stat as stat2 } from "node:fs/promises";
+import { homedir as homedir4 } from "node:os";
+import { join as join5 } from "node:path";
+function claudeProjectDirs(cwd) {
+  const base = process.env.CLAUDE_CONFIG_DIR || join5(homedir4(), ".claude");
+  const variants = /* @__PURE__ */ new Set([cwd, cwd.replace(/^\/private\//, "/"), cwd.startsWith("/tmp/") ? `/private${cwd}` : cwd]);
+  return [...variants].map((dir) => join5(base, "projects", dir.replace(/[^A-Za-z0-9]/g, "-")));
+}
+function textOf(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.map((part) => part && typeof part === "object" && part.type === "text" ? String(part.text ?? "") : "").join("\n").trim();
+}
+async function claudeTranscript(cwd, sessionId) {
+  if (!sessionId) return null;
+  for (const dir of claudeProjectDirs(cwd)) {
+    let raw;
+    try {
+      raw = await readFile2(join5(dir, `${sessionId}.jsonl`), "utf8");
+    } catch {
+      continue;
+    }
+    const messages = [];
+    for (const line of raw.split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        const entry = JSON.parse(line);
+        if (entry.type !== "user" && entry.type !== "assistant" || entry.isMeta) continue;
+        const text2 = textOf(entry.message?.content);
+        if (!text2) continue;
+        messages.push({ role: entry.type, text: text2, at: entry.timestamp ? Date.parse(entry.timestamp) : 0 });
+      } catch {
+      }
+    }
+    return messages;
+  }
+  return null;
+}
+async function claudeTurn(cwd, sessionId) {
+  if (!sessionId) return { found: false, ended: false, endedAt: 0, text: "" };
+  for (const dir of claudeProjectDirs(cwd)) {
+    let raw;
+    try {
+      raw = await readFile2(join5(dir, `${sessionId}.jsonl`), "utf8");
+    } catch {
+      continue;
+    }
+    let last = null;
+    let text2 = "";
+    for (const line of raw.split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        const entry = JSON.parse(line);
+        if (entry.type === "user" && !entry.isMeta && textOf(entry.message?.content)) text2 = "";
+        if (entry.type !== "assistant") continue;
+        last = { at: entry.timestamp ? Date.parse(entry.timestamp) : 0, stop: entry.message?.stop_reason ?? null };
+        const said = textOf(entry.message?.content);
+        if (said) text2 = said;
+      } catch {
+      }
+    }
+    return { found: true, ended: last?.stop === "end_turn", endedAt: last?.at ?? 0, text: text2 };
+  }
+  return { found: false, ended: false, endedAt: 0, text: "" };
+}
+function ompSessionsRoot() {
+  return join5(process.env.PI_CODING_AGENT_DIR || join5(homedir4(), ".omp", "agent"), "sessions");
+}
+function ompSessionDirs(root, cwd) {
+  const home2 = homedir4();
+  const dash = (path) => path.replace(/^[/\\]+/, "").replace(/[/\\:]/g, "-");
+  const names = /* @__PURE__ */ new Set();
+  for (const path of /* @__PURE__ */ new Set([cwd, cwd.replace(/^\/private\//, "/")])) {
+    if (path === home2) names.add("-");
+    else if (path.startsWith(`${home2}/`)) names.add(`-${dash(path.slice(home2.length))}`);
+    names.add(`--${dash(path)}--`);
+  }
+  return [...names].map((name2) => join5(root, name2));
+}
+var ompFiles = /* @__PURE__ */ new Map();
+var ompMisses = /* @__PURE__ */ new Map();
+var OMP_MISS_MS = 6e4;
+async function ompSessionFile(cwd, sessionId) {
+  const known = ompFiles.get(sessionId);
+  if (known) return known;
+  const root = ompSessionsRoot();
+  const suffix = `_${sessionId}.jsonl`;
+  const findIn = async (dir) => (await readdir(dir).catch(() => [])).find((name2) => name2.endsWith(suffix));
+  const likely = ompSessionDirs(root, cwd);
+  const scanAll = Date.now() - (ompMisses.get(sessionId) ?? 0) >= OMP_MISS_MS;
+  const others = scanAll ? (await readdir(root).catch(() => [])).map((name2) => join5(root, name2)).filter((dir) => !likely.includes(dir)) : [];
+  for (const dir of [...likely, ...others]) {
+    const name2 = await findIn(dir);
+    if (!name2) continue;
+    const file = join5(dir, name2);
+    ompFiles.set(sessionId, file);
+    ompMisses.delete(sessionId);
+    return file;
+  }
+  if (scanAll) ompMisses.set(sessionId, Date.now());
+  return null;
+}
+async function ompTurn(cwd, sessionId) {
+  const missing = { found: false, ended: false, endedAt: 0, text: "" };
+  if (!sessionId) return missing;
+  const file = await ompSessionFile(cwd, sessionId);
+  if (!file) return missing;
+  let raw;
+  try {
+    raw = await readFile2(file, "utf8");
+  } catch {
+    ompFiles.delete(sessionId);
+    return missing;
+  }
+  let last = null;
+  let text2 = "";
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const entry = JSON.parse(line);
+      if (entry.type !== "message") continue;
+      if (entry.message?.role === "user" && textOf(entry.message.content)) text2 = "";
+      if (entry.message?.role !== "assistant") continue;
+      last = { at: entry.timestamp ? Date.parse(entry.timestamp) : 0, stop: entry.message.stopReason ?? null };
+      const said = textOf(entry.message.content);
+      if (said) text2 = said;
+    } catch {
+    }
+  }
+  return { found: true, ended: last !== null && last.stop !== "toolUse", endedAt: last?.at ?? 0, text: text2 };
+}
+var usageReads = /* @__PURE__ */ new Map();
+async function ompUsage(cwd, sessionId, sinceMs) {
+  if (!sessionId) return null;
+  const file = await ompSessionFile(cwd, sessionId);
+  if (!file) return null;
+  const mtimeMs = (await stat2(file).catch(() => null))?.mtimeMs;
+  if (mtimeMs === void 0) return null;
+  let read = usageReads.get(file);
+  if (!read || read.mtimeMs !== mtimeMs) {
+    const entries = [];
+    for (const line of (await readFile2(file, "utf8").catch(() => "")).split("\n")) {
+      if (!line.includes('"usage"')) continue;
+      try {
+        const entry = JSON.parse(line);
+        const usage = entry.type === "model_usage" ? entry.usage : entry.type === "message" && entry.message?.role === "assistant" ? entry.message.usage : void 0;
+        if (usage) entries.push({ at: entry.timestamp ? Date.parse(entry.timestamp) : 0, tokens: usage.totalTokens ?? 0, cost: usage.cost?.total ?? 0 });
+      } catch {
+      }
+    }
+    read = { mtimeMs, entries };
+    usageReads.set(file, read);
+  }
+  let tokens = 0;
+  let cost = 0;
+  for (const entry of read.entries) {
+    if (entry.at < sinceMs) continue;
+    tokens += entry.tokens;
+    cost += entry.cost;
+  }
+  return { tokens, cost };
+}
+var CHROME = /^[\s─━│┃╭╮╰╯┌┐└┘├┤┬┴┼═║]*$/;
+function lastReplyFromScreen(lines) {
+  const cleaned = lines.filter((line) => !CHROME.test(line));
+  let start = -1;
+  for (let index = cleaned.length - 1; index >= 0; index -= 1) {
+    if (/^\s*[⏺●•]\s/.test(cleaned[index])) {
+      start = index;
+      while (start > 0 && /^\s*[⏺●•]\s/.test(cleaned[start - 1])) start -= 1;
+      break;
+    }
+  }
+  const tail = start >= 0 ? cleaned.slice(start) : cleaned.slice(-40);
+  const end = tail.findIndex((line, index) => index > 0 && /^\s*(❯|›|>)\s/.test(line));
+  return (end > 0 ? tail.slice(0, end) : tail).filter((line) => !/^\s*(✻|⏵⏵|\? for shortcuts|esc to interrupt)/.test(line)).map((line) => line.replace(/^\s*[⏺●•]\s?/, "")).join("\n").trim();
+}
+function typedAfter(lines, before) {
+  const anchor2 = before.filter((line) => line.trim() && !CHROME.test(line)).slice(-3);
+  let from = 0;
+  if (anchor2.length) {
+    for (let index = lines.length - anchor2.length; index >= 0; index -= 1) {
+      if (anchor2.every((line, offset) => lines[index + offset] === line)) {
+        from = index + anchor2.length;
+        break;
+      }
+    }
+  }
+  const messages = [];
+  let current = null;
+  for (const line of lines.slice(from)) {
+    const prompt = line.match(/^\s*(?:❯|›)\s+(.*)$/);
+    if (prompt) {
+      if (current?.join(" ").trim()) messages.push({ role: "user", text: current.join(" "), seq: messages.length + 1 });
+      current = [prompt[1]];
+    } else if (current && /^\s{2,}\S/.test(line) && !/^\s*[⏺●•✻]/.test(line)) {
+      current.push(line.trim());
+    } else if (current) {
+      if (current.join(" ").trim()) messages.push({ role: "user", text: current.join(" "), seq: messages.length + 1 });
+      current = null;
+    }
+  }
+  if (current?.join(" ").trim()) messages.push({ role: "user", text: current.join(" "), seq: messages.length + 1 });
+  return messages;
+}
+
+// src/shared/flow.ts
+var MAX_EVENTS = 400;
+var FOLD_MS = 9e4;
+var FOLDED = /* @__PURE__ */ new Set(["read", "deliver"]);
+var clip = (text2, max) => {
+  const value = (text2 ?? "").replace(/\s+/g, " ").trim();
+  return value.length <= max ? value : `${value.slice(0, max - 1).trimEnd()}…`;
+};
+var range = (from, to) => to > from + 1 ? `#${from + 1}–#${to}` : `#${to}`;
+function logEvents(run2, events, now2) {
+  if (!events.length) return run2;
+  const log = [...run2.events ?? []];
+  let seq = run2.eventSeq ?? log.at(-1)?.seq ?? 0;
+  for (const event of events) {
+    if (FOLDED.has(event.action)) {
+      const index = log.findLastIndex((entry) => entry.component === event.component && entry.action === event.action && entry.to.join() === event.to.join());
+      const last = index >= 0 ? log[index] : void 0;
+      if (last && index >= log.length - 6 && Date.parse(now2) - Date.parse(last.at) < FOLD_MS) {
+        const start = last.subject.match(/^#(\d+)/)?.[1];
+        const end = event.subject.match(/(\d+)$/)?.[1];
+        log[index] = { ...last, at: now2, count: last.count + 1, subject: start && end && Number(end) > Number(start) ? `#${start}–#${end}` : event.subject };
+        continue;
+      }
+    }
+    seq += 1;
+    log.push({ ...event, seq, at: now2, count: 1 });
+  }
+  return { ...run2, events: log.slice(-MAX_EVENTS), eventSeq: seq };
+}
+function traceRun(before, after, actor = "plugin") {
+  const events = [];
+  const add = (component, action, direction, from, to = [], subject = "", note = "") => events.push({ component, action, direction, from, to, subject, note });
+  const prior = before ?? { ...after, brief: null, members: [], posts: [], claims: [], tasks: [], batches: [], leadReadSeq: 0, leadInboxSeq: 0, notifiedRound: 0, round: after.round };
+  const delegation = after.mode === "delegation";
+  for (const batch of after.batches ?? []) {
+    const was = (prior.batches ?? []).find((entry) => entry.round === batch.round && entry.at === batch.at);
+    if (!was) {
+      if (batch.followUp) add("split", "followup", "in", "lead", [], String(batch.round), clip(batch.title, 120));
+      else add("split", "split", "in", "lead", [], String(batch.round), clip(batch.title, 120));
+      if (batch.warnings.length) add("split", "warn", "in", "plugin", [], String(batch.round), clip(batch.warnings.join("; "), 200));
+    }
+    if (batch.summaryAt && !was?.summaryAt) {
+      add("summary", "summarize", "in", "lead", [], String(batch.round), clip(batch.summary, 160));
+      add("summary", "deliver", "out", "lead", ["user"], String(batch.round), "");
+    }
+  }
+  if (!prior.brief && after.brief) {
+    if (after.brief.userConfirmation) add("brief", "confirm", "in", "user", [], "", clip(after.brief.userConfirmation, 160));
+    add("brief", "publish", "in", "lead", [], "", clip(after.brief.title, 120));
+  }
+  for (const member of after.members) {
+    const was = prior.members.find((entry) => entry.agentId === member.agentId);
+    if (!was && after.mode === "team" && after.brief) add("brief", "deliver", "out", actor, [member.agentId], "", member.role);
+    if (delegation && was?.state === "working" && member.state === "attention") add("contexts", "attention", "in", member.agentId, [], member.role);
+    if (delegation && was?.state === "attention" && member.state === "working") add("contexts", "resume", "in", member.agentId, [], member.role);
+    if (after.mode === "delegation" && was && (was.state === "working" || was.state === "attention") && (member.state === "done" || member.state === "failed")) {
+      add("reports", "report", "in", member.agentId, ["lead"], "", clip(member.result, 160));
+    }
+    if (after.mode === "delegation" && was && !was.collected && member.collected && member.state !== "working") add("reports", "collect", "out", "lead", ["lead"], "", member.title);
+    const read = was !== void 0 && member.readSeq > was.readSeq;
+    if (read) add("board", "read", "out", member.agentId, [member.agentId], range(was.readSeq, member.readSeq));
+    else if (was && member.inboxSeq > was.inboxSeq) add("board", "deliver", "out", "plugin", [member.agentId], range(was.inboxSeq, member.inboxSeq));
+  }
+  const leadRead = before !== null && after.leadReadSeq > prior.leadReadSeq;
+  if (leadRead) add("board", "read", "out", "lead", ["lead"], range(prior.leadReadSeq, after.leadReadSeq));
+  else if (before && after.leadInboxSeq > prior.leadInboxSeq) add("board", "deliver", "out", "plugin", ["lead"], range(prior.leadInboxSeq, after.leadInboxSeq));
+  const lastSeq = prior.posts.at(-1)?.seq ?? 0;
+  for (const post of after.posts.filter((entry) => entry.seq > lastSeq)) {
+    add("board", "post", "in", post.author === "lead" ? "lead" : post.agentId, post.to, `#${post.seq}`, `${post.kind}: ${clip(post.text, 140)}`);
+  }
+  for (const task of after.tasks) traceTask(prior.tasks.find((entry) => entry.id === task.id), task, actor, add, delegation);
+  const key2 = (claim2) => `${claim2.agentId}\0${claim2.path}`;
+  const had = new Set(prior.claims.map(key2));
+  const has = new Set(after.claims.map(key2));
+  const byAgent = (claims) => {
+    const grouped = /* @__PURE__ */ new Map();
+    for (const claim2 of claims) grouped.set(claim2.agentId, [...grouped.get(claim2.agentId) ?? [], claim2.path || "."]);
+    return grouped;
+  };
+  for (const [agentId, paths] of byAgent(after.claims.filter((claim2) => !had.has(key2(claim2))))) add("claims", "claim", "in", agentId, [], paths.join(", "));
+  for (const [agentId, paths] of byAgent(prior.claims.filter((claim2) => !has.has(key2(claim2))))) add("claims", "release", "in", agentId, [], paths.join(", "));
+  if (before && after.round > prior.round && !delegation) {
+    add("board", "round", "out", actor, after.members.filter((member) => member.state === "working").map((member) => member.agentId), String(after.round));
+  }
+  if (before && prior.status === "active" && after.status === "closed") add(delegation ? "summary" : "tasks", "close", "in", actor);
+  return events;
+}
+function traceTask(was, task, actor, emit, delegation = false) {
+  const id = task.id;
+  const add = (component, action, ...rest) => {
+    if (!delegation || component !== "tasks") return emit(component, action, ...rest);
+    if (action !== "done") emit("split", action, ...rest);
+  };
+  if (!was) {
+    add("tasks", "add", "in", actor === "plugin" && task.createdBy === "lead" ? "lead" : actor, [], id, clip(task.title, 100));
+    if (task.state === "doing" && task.owner) add("tasks", "assign", "out", actor, [task.owner], id, clip(task.title, 100));
+    return;
+  }
+  if (was.state !== task.state) {
+    if (was.state === "todo" && task.state === "doing" && task.owner) {
+      if (task.owner === actor && actor !== "plugin" && actor !== "lead") add("tasks", "claim", "out", task.owner, [task.owner], id, clip(task.title, 100));
+      else if (task.owner === "lead" || actor === "lead") add("tasks", "selfClaim", "out", task.owner === "lead" ? "lead" : actor, [task.owner], id, clip(task.title, 100));
+      else add("tasks", "assign", "out", actor, [task.owner], id, clip(task.title, 100));
+    } else if (task.state === "done") {
+      add("tasks", "done", "in", was.owner ?? actor, [], id, clip(task.result, 140));
+    } else if (was.state === "doing" && task.state === "todo") {
+      if (was.owner && (actor === was.owner || task.returnedBy === was.owner)) add("tasks", "release", "in", was.owner, [], id, clip(task.feedback, 120));
+      else add("tasks", "reassign", "in", actor, was.owner ? [was.owner] : [], id, clip(task.feedback, 120));
+    } else if (was.state === "done" && task.state === "todo") {
+      add("tasks", "reject", "in", actor, [], id, clip(task.feedback, 140));
+    } else if (task.state === "dropped") {
+      add("tasks", "drop", "in", actor, [], id, clip(task.result || task.title, 100));
+    } else if (was.state === "dropped") {
+      add("tasks", "reopen", "in", actor, [], id, clip(task.title, 100));
+    }
+  } else if (was.title !== task.title || was.detail !== task.detail || was.role !== task.role || was.deps.join() !== task.deps.join() || was.files.join() !== task.files.join()) {
+    add("tasks", "update", "in", actor, [], id, clip(task.title, 100));
+  }
+  const plan = task.plan;
+  const old = was.plan;
+  if (plan) {
+    if (plan.status === "pending" && (!old || old.status !== "pending" || old.text !== plan.text)) add("plans", "submit", "in", task.owner ?? actor, [], id, clip(plan.text, 140));
+    if (old?.status === "pending" && plan.status === "approved") add("plans", "approve", "in", actor === "plugin" ? "lead" : actor, [], id, clip(plan.feedback, 120));
+    if (old?.status === "pending" && plan.status === "rejected") add("plans", "return", "in", actor === "plugin" ? "lead" : actor, [], id, clip(plan.feedback, 140));
+  }
+}
+
+// src/worker/collab.ts
+import { readFile as readFile4 } from "node:fs/promises";
+import { isAbsolute, join as join7 } from "node:path";
 
 // src/worker/orchestra.ts
 var supported = null;
@@ -9470,8 +9856,8 @@ var prLine = (title, pr, zh) => `${title}: ${prText(pr, zh)}`;
 // src/worker/store.ts
 import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
 import { mkdirSync } from "node:fs";
-import { readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
-import { join as join4 } from "node:path";
+import { readdir as readdir2, readFile as readFile3, rename, unlink, writeFile } from "node:fs/promises";
+import { join as join6 } from "node:path";
 var actors = new AsyncLocalStorage2();
 var asActor = (actor, work) => actors.run(actor, work);
 async function writeAtomic(file, text2) {
@@ -9482,7 +9868,7 @@ async function writeAtomic(file, text2) {
 var Store = class {
   constructor(dir) {
     this.dir = dir;
-    mkdirSync(join4(dir, "runs"), { recursive: true });
+    mkdirSync(join6(dir, "runs"), { recursive: true });
   }
   runs = /* @__PURE__ */ new Map();
   queues = /* @__PURE__ */ new Map();
@@ -9494,13 +9880,13 @@ var Store = class {
   load() {
     this.loaded ??= (async () => {
       try {
-        this.index = { leads: {}, members: {}, launches: {}, planners: {}, ...JSON.parse(await readFile(join4(this.dir, "index.json"), "utf8")) };
+        this.index = { leads: {}, members: {}, launches: {}, planners: {}, ...JSON.parse(await readFile3(join6(this.dir, "index.json"), "utf8")) };
       } catch {
       }
-      for (const name2 of await readdir(join4(this.dir, "runs")).catch(() => [])) {
+      for (const name2 of await readdir2(join6(this.dir, "runs")).catch(() => [])) {
         if (!name2.endsWith(".json")) continue;
         try {
-          const run2 = normalizeRun(JSON.parse(await readFile(join4(this.dir, "runs", name2), "utf8")));
+          const run2 = normalizeRun(JSON.parse(await readFile3(join6(this.dir, "runs", name2), "utf8")));
           this.runs.set(run2.id, run2);
         } catch {
         }
@@ -9563,7 +9949,7 @@ var Store = class {
   async save(id) {
     const run2 = this.runs.get(id);
     if (!run2) return;
-    await writeAtomic(join4(this.dir, "runs", `${id}.json`), JSON.stringify(run2, null, 2) + "\n");
+    await writeAtomic(join6(this.dir, "runs", `${id}.json`), JSON.stringify(run2, null, 2) + "\n");
     this.onChange(id);
   }
   /** Forgets closed runs past the newest `keep`. */
@@ -9571,7 +9957,7 @@ var Store = class {
     const closed = [...this.runs.values()].filter((run2) => run2.status === "closed").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     for (const run2 of closed.slice(keep)) {
       this.runs.delete(run2.id);
-      await unlink(join4(this.dir, "runs", `${run2.id}.json`)).catch(() => void 0);
+      await unlink(join6(this.dir, "runs", `${run2.id}.json`)).catch(() => void 0);
     }
   }
   // ----- Sessions
@@ -9594,7 +9980,7 @@ var Store = class {
   updateIndex(change) {
     const next = this.indexQueue.catch(() => void 0).then(async () => {
       if (change(this.index) === false) return;
-      await writeAtomic(join4(this.dir, "index.json"), JSON.stringify(this.index, null, 2) + "\n");
+      await writeAtomic(join6(this.dir, "index.json"), JSON.stringify(this.index, null, 2) + "\n");
       this.onChange(null);
     });
     this.indexQueue = next;
@@ -9709,182 +10095,6 @@ var Store = class {
   }
 };
 var newLaunchId = () => `L${Math.floor(Math.random() * 4294967296).toString(16).padStart(8, "0").toUpperCase()}`;
-
-// src/worker/transcripts.ts
-import { readdir as readdir2, readFile as readFile2 } from "node:fs/promises";
-import { homedir as homedir4 } from "node:os";
-import { join as join5 } from "node:path";
-function claudeProjectDirs(cwd) {
-  const base = process.env.CLAUDE_CONFIG_DIR || join5(homedir4(), ".claude");
-  const variants = /* @__PURE__ */ new Set([cwd, cwd.replace(/^\/private\//, "/"), cwd.startsWith("/tmp/") ? `/private${cwd}` : cwd]);
-  return [...variants].map((dir) => join5(base, "projects", dir.replace(/[^A-Za-z0-9]/g, "-")));
-}
-function textOf(content) {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content.map((part) => part && typeof part === "object" && part.type === "text" ? String(part.text ?? "") : "").join("\n").trim();
-}
-async function claudeTranscript(cwd, sessionId) {
-  if (!sessionId) return null;
-  for (const dir of claudeProjectDirs(cwd)) {
-    let raw;
-    try {
-      raw = await readFile2(join5(dir, `${sessionId}.jsonl`), "utf8");
-    } catch {
-      continue;
-    }
-    const messages = [];
-    for (const line of raw.split("\n")) {
-      if (!line.trim()) continue;
-      try {
-        const entry = JSON.parse(line);
-        if (entry.type !== "user" && entry.type !== "assistant" || entry.isMeta) continue;
-        const text2 = textOf(entry.message?.content);
-        if (!text2) continue;
-        messages.push({ role: entry.type, text: text2, at: entry.timestamp ? Date.parse(entry.timestamp) : 0 });
-      } catch {
-      }
-    }
-    return messages;
-  }
-  return null;
-}
-async function claudeTurn(cwd, sessionId) {
-  if (!sessionId) return { found: false, ended: false, endedAt: 0, text: "" };
-  for (const dir of claudeProjectDirs(cwd)) {
-    let raw;
-    try {
-      raw = await readFile2(join5(dir, `${sessionId}.jsonl`), "utf8");
-    } catch {
-      continue;
-    }
-    let last = null;
-    let text2 = "";
-    for (const line of raw.split("\n")) {
-      if (!line.trim()) continue;
-      try {
-        const entry = JSON.parse(line);
-        if (entry.type === "user" && !entry.isMeta && textOf(entry.message?.content)) text2 = "";
-        if (entry.type !== "assistant") continue;
-        last = { at: entry.timestamp ? Date.parse(entry.timestamp) : 0, stop: entry.message?.stop_reason ?? null };
-        const said = textOf(entry.message?.content);
-        if (said) text2 = said;
-      } catch {
-      }
-    }
-    return { found: true, ended: last?.stop === "end_turn", endedAt: last?.at ?? 0, text: text2 };
-  }
-  return { found: false, ended: false, endedAt: 0, text: "" };
-}
-function ompSessionsRoot() {
-  return join5(process.env.PI_CODING_AGENT_DIR || join5(homedir4(), ".omp", "agent"), "sessions");
-}
-function ompSessionDirs(root, cwd) {
-  const home2 = homedir4();
-  const dash = (path) => path.replace(/^[/\\]+/, "").replace(/[/\\:]/g, "-");
-  const names = /* @__PURE__ */ new Set();
-  for (const path of /* @__PURE__ */ new Set([cwd, cwd.replace(/^\/private\//, "/")])) {
-    if (path === home2) names.add("-");
-    else if (path.startsWith(`${home2}/`)) names.add(`-${dash(path.slice(home2.length))}`);
-    names.add(`--${dash(path)}--`);
-  }
-  return [...names].map((name2) => join5(root, name2));
-}
-var ompFiles = /* @__PURE__ */ new Map();
-var ompMisses = /* @__PURE__ */ new Map();
-var OMP_MISS_MS = 6e4;
-async function ompSessionFile(cwd, sessionId) {
-  const known = ompFiles.get(sessionId);
-  if (known) return known;
-  const root = ompSessionsRoot();
-  const suffix = `_${sessionId}.jsonl`;
-  const findIn = async (dir) => (await readdir2(dir).catch(() => [])).find((name2) => name2.endsWith(suffix));
-  const likely = ompSessionDirs(root, cwd);
-  const scanAll = Date.now() - (ompMisses.get(sessionId) ?? 0) >= OMP_MISS_MS;
-  const others = scanAll ? (await readdir2(root).catch(() => [])).map((name2) => join5(root, name2)).filter((dir) => !likely.includes(dir)) : [];
-  for (const dir of [...likely, ...others]) {
-    const name2 = await findIn(dir);
-    if (!name2) continue;
-    const file = join5(dir, name2);
-    ompFiles.set(sessionId, file);
-    ompMisses.delete(sessionId);
-    return file;
-  }
-  if (scanAll) ompMisses.set(sessionId, Date.now());
-  return null;
-}
-async function ompTurn(cwd, sessionId) {
-  const missing = { found: false, ended: false, endedAt: 0, text: "" };
-  if (!sessionId) return missing;
-  const file = await ompSessionFile(cwd, sessionId);
-  if (!file) return missing;
-  let raw;
-  try {
-    raw = await readFile2(file, "utf8");
-  } catch {
-    ompFiles.delete(sessionId);
-    return missing;
-  }
-  let last = null;
-  let text2 = "";
-  for (const line of raw.split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const entry = JSON.parse(line);
-      if (entry.type !== "message") continue;
-      if (entry.message?.role === "user" && textOf(entry.message.content)) text2 = "";
-      if (entry.message?.role !== "assistant") continue;
-      last = { at: entry.timestamp ? Date.parse(entry.timestamp) : 0, stop: entry.message.stopReason ?? null };
-      const said = textOf(entry.message.content);
-      if (said) text2 = said;
-    } catch {
-    }
-  }
-  return { found: true, ended: last !== null && last.stop !== "toolUse", endedAt: last?.at ?? 0, text: text2 };
-}
-var CHROME = /^[\s─━│┃╭╮╰╯┌┐└┘├┤┬┴┼═║]*$/;
-function lastReplyFromScreen(lines) {
-  const cleaned = lines.filter((line) => !CHROME.test(line));
-  let start = -1;
-  for (let index = cleaned.length - 1; index >= 0; index -= 1) {
-    if (/^\s*[⏺●•]\s/.test(cleaned[index])) {
-      start = index;
-      while (start > 0 && /^\s*[⏺●•]\s/.test(cleaned[start - 1])) start -= 1;
-      break;
-    }
-  }
-  const tail = start >= 0 ? cleaned.slice(start) : cleaned.slice(-40);
-  const end = tail.findIndex((line, index) => index > 0 && /^\s*(❯|›|>)\s/.test(line));
-  return (end > 0 ? tail.slice(0, end) : tail).filter((line) => !/^\s*(✻|⏵⏵|\? for shortcuts|esc to interrupt)/.test(line)).map((line) => line.replace(/^\s*[⏺●•]\s?/, "")).join("\n").trim();
-}
-function typedAfter(lines, before) {
-  const anchor2 = before.filter((line) => line.trim() && !CHROME.test(line)).slice(-3);
-  let from = 0;
-  if (anchor2.length) {
-    for (let index = lines.length - anchor2.length; index >= 0; index -= 1) {
-      if (anchor2.every((line, offset) => lines[index + offset] === line)) {
-        from = index + anchor2.length;
-        break;
-      }
-    }
-  }
-  const messages = [];
-  let current = null;
-  for (const line of lines.slice(from)) {
-    const prompt = line.match(/^\s*(?:❯|›)\s+(.*)$/);
-    if (prompt) {
-      if (current?.join(" ").trim()) messages.push({ role: "user", text: current.join(" "), seq: messages.length + 1 });
-      current = [prompt[1]];
-    } else if (current && /^\s{2,}\S/.test(line) && !/^\s*[⏺●•✻]/.test(line)) {
-      current.push(line.trim());
-    } else if (current) {
-      if (current.join(" ").trim()) messages.push({ role: "user", text: current.join(" "), seq: messages.length + 1 });
-      current = null;
-    }
-  }
-  if (current?.join(" ").trim()) messages.push({ role: "user", text: current.join(" "), seq: messages.length + 1 });
-  return messages;
-}
 
 // src/worker/collab.ts
 var BOARD_LIMIT = 24e3;
@@ -10005,13 +10215,11 @@ async function reusableMember(leadId, spec) {
   }
   return busy2 ? "busy" : null;
 }
-var DEFAULT_MAX_HANDS = 4;
 var HandsCapReached = class extends Error {
 };
 async function ensureRoomForHand(lang) {
   const read = await orca().orca.host.call("settings.get", {}).catch(() => ({ settings: {} }));
-  const setting = read?.settings?.maxHands;
-  const cap = typeof setting === "number" && Number.isInteger(setting) && setting > 0 ? setting : DEFAULT_MAX_HANDS;
+  const cap = maxHandsOf(read?.settings?.maxHands);
   let working = 0;
   for (const member of store.members()) {
     const lead = store.lead(member.leadTerminalId);
@@ -10565,7 +10773,7 @@ async function finishPlanner(terminalId) {
     if (delay) await sleep(delay);
     const turn = await claudeTurn(job.root, orca().agents.get(terminalId)?.sessionId ?? null);
     if (turn.found && !(turn.ended && turn.endedAt >= since)) continue;
-    const parsed = parseTeam(await readFile3(join6(job.root, job.file), "utf8").catch(() => ""));
+    const parsed = parseTeam(await readFile4(join7(job.root, job.file), "utf8").catch(() => ""));
     await store.setPlanner({ ...job, status: parsed.ok ? "done" : "failed", errors: parsed.ok ? [] : parsed.errors, endedAt: now() });
     if (parsed.ok) {
       const workspaces = await orca().listWorkspaces().catch(() => []);
@@ -10613,6 +10821,11 @@ var runOfMember = (member) => store.allRuns().filter((run2) => run2.leadAgentId 
 async function logCi(member, subject, event) {
   const run2 = runOfMember(member);
   if (run2) await store.log(run2.id, [{ component: "ci", from: "plugin", to: [], ...event, subject }]);
+}
+async function ledgerCi(member, pr) {
+  const base = { at: now(), repo: pr.repo, pr: pr.number, sha: pr.headSha, project: store.lead(member.leadTerminalId)?.projectName ?? "", runId: runOfMember(member)?.id ?? null };
+  const entry = pr.state === "merged" ? { ...base, kind: "merged" } : pr.verdict === "pass" || pr.verdict === "fail" || pr.verdict === "infra" ? { ...base, kind: "ci", verdict: pr.verdict, job: pr.failure?.job ?? null, step: pr.failure?.step ?? null } : null;
+  if (entry) await appendLedger(store.dir, entry).catch((error2) => logOnce("ledger", `The board's ledger could not be written: ${String(error2)}`));
 }
 var freshPr = (repo, ref, at) => ({
   number: ref.number,
@@ -10753,6 +10966,7 @@ async function followMember(seen, box) {
   if (ref.state !== "open") {
     await commitPr(seen, { ...pr, checkedAt: at });
     await logCi(seen, `#${pr.number}`, { action: "close", direction: "in", note: ref.state });
+    if (ref.state === "merged") await ledgerCi(seen, pr);
     return;
   }
   const required2 = await requiredChecks(repo, ref.baseRef);
@@ -10785,7 +10999,10 @@ async function followMember(seen, box) {
   if (next.verdict !== "infra") next = { ...next, rerunError: null };
   const again = next.verdict === "pending" && pr.verdict !== "pending";
   await commitPr(seen, next, again);
-  if (next.verdict !== stored.verdict && next.verdict !== "pending") await logCi(seen, `#${next.number}`, { action: "verdict", direction: "in", note: `${next.verdict} ${next.headSha.slice(0, 7)}` });
+  if (next.verdict !== stored.verdict && next.verdict !== "pending") {
+    await logCi(seen, `#${next.number}`, { action: "verdict", direction: "in", note: `${next.verdict} ${next.headSha.slice(0, 7)}` });
+    await ledgerCi(seen, next);
+  }
 }
 async function noteCiFailure(member, error2, logKey = member.terminalId) {
   const kind = error2 instanceof GhError ? error2.reason : "gh-failed";
@@ -12094,8 +12311,8 @@ async function handleShim(request, caller = null) {
   if (request.command.trim().toLowerCase() === "check-team") {
     const given = String(request.input?.file ?? request.input?.text ?? "").trim();
     if (!given) return { isError: true, text: "Usage: atelier-team check-team <path to a .team.json file>" };
-    const path = isAbsolute(given) ? given : join6(request.cwd, given);
-    const parsed2 = parseTeam(await readFile3(path, "utf8").catch(() => ""));
+    const path = isAbsolute(given) ? given : join7(request.cwd, given);
+    const parsed2 = parseTeam(await readFile4(path, "utf8").catch(() => ""));
     return parsed2.ok ? { isError: false, text: `OK: ${given} is a valid team (${parsed2.team.roles.length} roles, ${parsed2.team.candidates.length} candidates, mode ${parsed2.team.mode}).` } : { isError: true, text: `${given} has problems:
 ${parsed2.errors.map((error2) => `- ${error2}`).join("\n")}` };
   }
@@ -12146,35 +12363,35 @@ ${text2}`;
 
 // src/worker/teams.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { mkdir, readdir as readdir3, readFile as readFile4, writeFile as writeFile2 } from "node:fs/promises";
-import { join as join7 } from "node:path";
+import { mkdir, readdir as readdir3, readFile as readFile5, writeFile as writeFile2 } from "node:fs/promises";
+import { join as join8 } from "node:path";
 async function teamFiles(root) {
-  const dir = join7(root, TEAMS_DIR);
+  const dir = join8(root, TEAMS_DIR);
   const names = await readdir3(dir).catch(() => []);
   const files = [];
   for (const name2 of names.filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
     const file = `${TEAMS_DIR}/${name2}`;
-    const parsed = parseTeam(await readFile4(join7(dir, name2), "utf8").catch(() => ""));
+    const parsed = parseTeam(await readFile5(join8(dir, name2), "utf8").catch(() => ""));
     files.push(parsed.ok ? { file, title: teamTitle(parsed.team, file), team: parsed.team, errors: [] } : { file, title: name2.slice(0, -TEAM_SUFFIX.length), team: null, errors: parsed.errors });
   }
   return files;
 }
 async function ensureIgnored(root) {
-  const ignore = join7(root, ".agents", ".gitignore");
+  const ignore = join8(root, ".agents", ".gitignore");
   if (!existsSync2(ignore)) await writeFile2(ignore, "# Atelier plugin: run report links and preset edits are local; team files are shared.\nruns/\n").catch(() => void 0);
 }
 async function saveTeamFile(root, team, file) {
   const checked = checkTeam(team);
   if (!checked.ok) throw new Error(checked.errors.join("\n"));
-  await mkdir(join7(root, TEAMS_DIR), { recursive: true });
+  await mkdir(join8(root, TEAMS_DIR), { recursive: true });
   await ensureIgnored(root);
   let relative = file;
   if (!relative) {
     const base = teamFileName(teamTitle(checked.team));
     relative = `${TEAMS_DIR}/${base}`;
-    for (let index = 2; existsSync2(join7(root, relative)); index += 1) relative = `${TEAMS_DIR}/${base.slice(0, -TEAM_SUFFIX.length)}-${index}${TEAM_SUFFIX}`;
+    for (let index = 2; existsSync2(join8(root, relative)); index += 1) relative = `${TEAMS_DIR}/${base.slice(0, -TEAM_SUFFIX.length)}-${index}${TEAM_SUFFIX}`;
   }
-  await writeFile2(join7(root, relative), serializeTeam(checked.team));
+  await writeFile2(join8(root, relative), serializeTeam(checked.team));
   return relative;
 }
 var PRESETS_KEY = "presets";
@@ -12205,7 +12422,7 @@ async function seedPresets(orca2, folder) {
   const seeded = new Set(Array.isArray(stored) ? stored.filter((entry) => typeof entry === "string") : []);
   const shipped = [];
   for (const name2 of (await readdir3(folder).catch(() => [])).filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
-    const parsed = parseTeam(await readFile4(join7(folder, name2), "utf8").catch(() => ""));
+    const parsed = parseTeam(await readFile5(join8(folder, name2), "utf8").catch(() => ""));
     if (parsed.ok && !seeded.has(teamTitle(parsed.team))) shipped.push(parsed.team);
   }
   if (!shipped.length) return { added: [], skipped: [] };
@@ -12225,7 +12442,7 @@ async function seedPresets(orca2, folder) {
 async function teamOfLead(orca2, lead) {
   const source = lead.source;
   if (source.kind === "file") {
-    const parsed = parseTeam(await readFile4(join7(source.root ?? lead.path, source.file), "utf8").catch(() => ""));
+    const parsed = parseTeam(await readFile5(join8(source.root ?? lead.path, source.file), "utf8").catch(() => ""));
     if (parsed.ok) return { team: parsed.team, source: source.file };
     return { team: lead.team, source: `${source.file} (unreadable now; using the copy taken when the session started)` };
   }
@@ -12271,7 +12488,7 @@ async function modelChoices(agent, wait, sources) {
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
-import { dirname as dirname2, join as join8 } from "node:path";
+import { dirname as dirname2, join as join9 } from "node:path";
 var RUNTIME_FILE = "orca-runtime.json";
 var SHORT_SOCKET_DIR = "/tmp/.orca-daemon-";
 var LOCAL_PIPE = /^\\\\[.?]\\pipe\\(?!\.\.?$)[^\\/]+$/i;
@@ -12297,7 +12514,7 @@ function socketTrusted(endpoint, uid = process.getuid?.()) {
 function runtimeOf(profile, trusted = socketTrusted, os = process.platform) {
   let meta2;
   try {
-    meta2 = JSON.parse(readFileSync(join8(profile, RUNTIME_FILE), "utf8"));
+    meta2 = JSON.parse(readFileSync(join9(profile, RUNTIME_FILE), "utf8"));
   } catch {
     return null;
   }
@@ -12396,8 +12613,8 @@ var OrcaModels = class {
 // src/worker/preset-edits.ts
 import { createHash as createHash2 } from "node:crypto";
 import { watch } from "node:fs";
-import { mkdir as mkdir2, readdir as readdir4, readFile as readFile5, rm, writeFile as writeFile3 } from "node:fs/promises";
-import { join as join9 } from "node:path";
+import { mkdir as mkdir2, readdir as readdir4, readFile as readFile6, rm, writeFile as writeFile3 } from "node:fs/promises";
+import { join as join10 } from "node:path";
 var PRESET_EDIT_DIR = ".agents/runs/presets";
 var STATE_KEY = "presetEdits";
 var presetEditFile = (id) => `${PRESET_EDIT_DIR}/${id}${TEAM_SUFFIX}`;
@@ -12419,11 +12636,11 @@ var PresetEdits = class {
    * A file the user changed since the plugin last wrote it is taken into the preset first and left as it is.
    */
   async open(root, preset) {
-    await mkdir2(join9(root, PRESET_EDIT_DIR), { recursive: true });
+    await mkdir2(join10(root, PRESET_EDIT_DIR), { recursive: true });
     await ensureIgnored(root);
     const file = presetEditFile(preset.id);
-    const path = join9(root, file);
-    const existing = await readFile5(path, "utf8").catch(() => null);
+    const path = join10(root, file);
+    const existing = await readFile6(path, "utf8").catch(() => null);
     if (existing !== null && digest(existing) !== (await this.state()).seen[path]) {
       await this.sync(root, `${preset.id}${TEAM_SUFFIX}`);
     } else {
@@ -12443,15 +12660,15 @@ var PresetEdits = class {
     const kept = (await this.state()).roots.filter((root) => this.follow(root));
     await this.save((current) => ({ ...current, roots: kept }));
     for (const root of kept) {
-      const names = await readdir4(join9(root, PRESET_EDIT_DIR)).catch(() => []);
+      const names = await readdir4(join10(root, PRESET_EDIT_DIR)).catch(() => []);
       for (const name2 of names.filter((entry) => entry.endsWith(TEAM_SUFFIX))) await this.sync(root, name2).catch(() => false);
     }
   }
   /** Removes a deleted preset's edit files, so a later save can't bring it back. */
   async forget(id) {
     const { roots } = await this.state();
-    for (const root of roots) await rm(join9(root, presetEditFile(id)), { force: true }).catch(() => void 0);
-    await this.save((current) => ({ ...current, seen: Object.fromEntries(Object.entries(current.seen).filter(([path]) => !roots.some((root) => path === join9(root, presetEditFile(id))))) }));
+    for (const root of roots) await rm(join10(root, presetEditFile(id)), { force: true }).catch(() => void 0);
+    await this.save((current) => ({ ...current, seen: Object.fromEntries(Object.entries(current.seen).filter(([path]) => !roots.some((root) => path === join10(root, presetEditFile(id))))) }));
   }
   close() {
     for (const watcher of this.watchers.values()) watcher.close();
@@ -12476,7 +12693,7 @@ var PresetEdits = class {
   follow(root) {
     if (this.watchers.has(root)) return true;
     try {
-      const watcher = watch(join9(root, PRESET_EDIT_DIR), (_event, name2) => {
+      const watcher = watch(join10(root, PRESET_EDIT_DIR), (_event, name2) => {
         if (typeof name2 === "string" && name2.endsWith(TEAM_SUFFIX)) this.schedule(root, name2);
       });
       watcher.on("error", () => {
@@ -12490,7 +12707,7 @@ var PresetEdits = class {
     }
   }
   schedule(root, name2) {
-    const key2 = join9(root, name2);
+    const key2 = join10(root, name2);
     clearTimeout(this.timers.get(key2));
     this.timers.set(key2, setTimeout(() => {
       this.timers.delete(key2);
@@ -12504,8 +12721,8 @@ var PresetEdits = class {
    */
   async sync(root, name2) {
     const id = name2.slice(0, -TEAM_SUFFIX.length);
-    const path = join9(root, PRESET_EDIT_DIR, name2);
-    const text2 = await readFile5(path, "utf8").catch(() => null);
+    const path = join10(root, PRESET_EDIT_DIR, name2);
+    const text2 = await readFile6(path, "utf8").catch(() => null);
     if (text2 === null) return false;
     const hash = digest(text2);
     if ((await this.state()).seen[path] === hash) return false;
@@ -12634,37 +12851,15 @@ async function leadView(deps, lead) {
     worktrees: deps.store.members().flatMap((member) => member.leadTerminalId === lead.terminalId && member.worktree && !member.worktree.removedAt ? [{ name: member.worktree.name, branch: member.worktree.branch, path: member.worktree.path }] : [])
   };
 }
-function sessionOverview(lead) {
-  const tasks = { todo: 0, doing: 0, done: 0, dropped: 0 };
-  for (const task of lead.run?.tasks ?? []) tasks[task.state] += 1;
-  let ci = null;
-  for (const member of lead.run?.members ?? []) {
-    const pr = member.pr;
-    if (!pr) continue;
-    ci ??= { pending: 0, pass: 0, red: 0, merged: 0, total: 0 };
-    ci.total += 1;
-    if (pr.state === "merged") ci.merged += 1;
-    else if (pr.state === "open") ci[pr.verdict === "fail" || pr.verdict === "infra" ? "red" : pr.verdict] += 1;
-  }
-  return {
-    terminalId: lead.terminalId,
-    teamTitle: lead.teamTitle,
-    workspaceName: lead.workspaceName,
-    state: lead.state,
-    mode: lead.effective,
-    createdAt: lead.createdAt,
-    briefWaiting: lead.pendingBrief && !lead.pendingBrief.confirmed ? lead.pendingBrief.brief.title : null,
-    members: lead.members.map((member) => ({ role: member.role, agent: member.agent, ...member.model ? { model: member.model } : {}, state: member.state })),
-    run: lead.run ? { id: lead.run.id, title: lead.run.title, status: lead.run.status, round: lead.run.round, rounds: lead.run.rounds, updatedAt: lead.run.updatedAt, tasks, ci } : null,
-    runCount: lead.runCount
-  };
-}
-var OVERVIEW_REUSE_MS = 2e3;
+var BOARD_REUSE_MS = 2e3;
+var METRICS_REUSE_MS = 6e4;
+var REVERTS_REUSE_MS = 10 * 6e4;
+var MONTH_MS = 28 * 864e5;
 async function runReportFile(lead, runId) {
   const relative = `.agents/runs/${runId}.team-run.json`;
-  await mkdir3(join10(lead.path, ".agents", "runs"), { recursive: true });
+  await mkdir3(join11(lead.path, ".agents", "runs"), { recursive: true });
   await ensureIgnored(lead.path);
-  await writeFile4(join10(lead.path, relative), JSON.stringify({ agentTeamRun: runId, note: "Opens the Atelier run report. The run itself is kept by the plugin." }, null, 2) + "\n");
+  await writeFile4(join11(lead.path, relative), JSON.stringify({ agentTeamRun: runId, note: "Opens the Atelier run report. The run itself is kept by the plugin." }, null, 2) + "\n");
   return relative;
 }
 var toLanguage = (value, fallback) => isPromptLanguage(value) ? value : fallback;
@@ -12911,21 +13106,71 @@ ${prompt}` };
       return { ok: false, url, error: `The browser could not be opened: ${String(error2)}` };
     }
   }
-  let overviewRead = null;
-  function overview() {
-    if (overviewRead && Date.now() - overviewRead.at < OVERVIEW_REUSE_MS) return overviewRead.view;
+  const revertReads = /* @__PURE__ */ new Map();
+  function revertsOf(repo) {
+    const known = revertReads.get(repo);
+    if (known && Date.now() - known.at < REVERTS_REUSE_MS) return known.keys;
+    const keys = mergedReverts(repo).then((prs) => revertedBy(repo, prs), () => null);
+    revertReads.set(repo, { at: Date.now(), keys });
+    return keys;
+  }
+  async function usageOfMonth(nowMs) {
+    const since = nowMs - MONTH_MS;
+    const leadIds = new Set(store2.allRuns().filter((run2) => Date.parse(run2.updatedAt) >= since).map((run2) => run2.leadAgentId));
+    const sessions = /* @__PURE__ */ new Map();
+    for (const leadId of leadIds) {
+      const lead = store2.lead(leadId);
+      if (!lead) continue;
+      if (lead.agentSessionId) sessions.set(lead.agentSessionId, lead.path);
+      for (const member of store2.members()) if (member.leadTerminalId === leadId && member.agentSessionId) sessions.set(member.agentSessionId, member.worktree?.path ?? lead.path);
+    }
+    let found2 = false;
+    let cost = 0;
+    let tokens = 0;
+    for (const [sessionId, cwd] of sessions) {
+      const used = await ompUsage(cwd, sessionId, since);
+      if (!used) continue;
+      found2 = true;
+      cost += used.cost;
+      tokens += used.tokens;
+    }
+    return found2 ? { cost, tokens } : null;
+  }
+  let metricsRead = null;
+  function metrics(ledger) {
+    if (metricsRead && Date.now() - metricsRead.at < METRICS_REUSE_MS) return metricsRead.metrics;
+    const nowMs = Date.now();
+    const next = (async () => {
+      const repos = [...new Set(ledger.filter((entry) => entry.kind === "merged" && Date.parse(entry.at) >= nowMs - MONTH_MS).map((entry) => entry.repo))];
+      const reverts = await Promise.all(repos.map(revertsOf));
+      const reverted = reverts.some((keys) => keys === null) ? null : reverts.flatMap((keys) => keys ?? []);
+      return metricsOf(ledger, nowMs, await usageOfMonth(nowMs), reverted);
+    })();
+    metricsRead = { at: nowMs, metrics: next };
+    next.catch(() => {
+      if (metricsRead?.metrics === next) metricsRead = null;
+    });
+    return next;
+  }
+  let boardRead = null;
+  function board() {
+    if (boardRead && Date.now() - boardRead.at < BOARD_REUSE_MS) return boardRead.view;
     const view = (async () => {
       await store2.load();
       const workspaces = await adapter.listWorkspaces().catch(() => []);
       await refreshStates(workspaces).catch(() => void 0);
       await probeStates().catch(() => void 0);
       const live = store2.leads().filter((lead) => !lead.endedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 40);
-      const leads = await Promise.all(live.map((lead) => leadView({ ...deps, live: liveState }, lead)));
-      return { sessions: leads.map(sessionOverview) };
+      const views = await Promise.all(live.map((lead) => leadView({ ...deps, live: liveState }, lead)));
+      const leads = live.map((lead, index) => ({ view: views[index], project: lead.projectName }));
+      const ledger = await readLedger(store2.dir);
+      const waiting = waitingItems(leads, readySinceOf(ledger));
+      const settings = await deps.settings();
+      return { waiting, hands: handsAtWork(leads, settings.maxHands), lanes: lanesOf(leads, waiting), metrics: await metrics(ledger), at: (/* @__PURE__ */ new Date()).toISOString() };
     })();
-    overviewRead = { at: Date.now(), view };
+    boardRead = { at: Date.now(), view };
     view.catch(() => {
-      if (overviewRead?.view === view) overviewRead = null;
+      if (boardRead?.view === view) boardRead = null;
     });
     return view;
   }
@@ -12949,7 +13194,7 @@ ${prompt}` };
       const settings = await deps.settings();
       const lang = toLanguage(language, settings.language === "auto" ? languageFromLocale(deps.locale()) : settings.language);
       let file = `${TEAMS_DIR}/${teamFileName(name2 || "team")}`;
-      for (let index = 2; existsSync3(join10(root, file)); index += 1) file = `${TEAMS_DIR}/${teamFileName(`${name2 || "team"}-${index}`)}`;
+      for (let index = 2; existsSync3(join11(root, file)); index += 1) file = `${TEAMS_DIR}/${teamFileName(`${name2 || "team"}-${index}`)}`;
       const launchId = newLaunchId();
       const prompt = plannerPrompt(goal, file, lang);
       await store2.addLaunch({ id: launchId, kind: "planner", prompt, systemPrompt: "", planner: { root, file, goal }, createdAt: (/* @__PURE__ */ new Date()).toISOString() });
@@ -12979,7 +13224,7 @@ ${prompt}`, focus: false });
     confirmBrief,
     openReport,
     openInBrowser: openInBrowser2,
-    overview,
+    board,
     start,
     adopt,
     focus: async ({ terminalId }) => {
@@ -13041,7 +13286,7 @@ ${prompt}`, focus: false });
 
 // src/worker/client.ts
 import { realpathSync } from "node:fs";
-import { readFile as readFile6 } from "node:fs/promises";
+import { readFile as readFile7 } from "node:fs/promises";
 import { resolve } from "node:path";
 var CLIENT_BIN = "atelier";
 var VALUED = /* @__PURE__ */ new Set(["team", "preset", "mode", "language", "worktree", "timeout", "name"]);
@@ -13090,8 +13335,10 @@ var CLIENT_HELP = `${CLIENT_BIN}: run tasks with an Atelier agent team in Orca, 
       --language zh|en            the agents' language (default: the team's, else Orca's)
       --worktree <name>           run in a new worktree of the project instead of <path> itself
       --wait [seconds]            then wait as \`wait\` does
-  ${CLIENT_BIN} sessions [--browser]             Team sessions and their state; --browser opens the live overview of all
-                                                 of them in a tab of your default browser
+  ${CLIENT_BIN} board [--browser]                What waits on you across every commission (five first), the hands at
+                                                 work, the commissions by project and the measures; --browser opens
+                                                 the live board in a tab of your default browser
+  ${CLIENT_BIN} sessions [--browser]             Team sessions and their state; --browser opens the board
   ${CLIENT_BIN} status <lead>                    A session: mode, run, members, pending brief, the lead's last reply
   ${CLIENT_BIN} wait <lead> [--timeout seconds]  Wait until the lead stops working (default 540 s): it replied,
                                                  a brief waits for confirmation, or it needs a permission
@@ -13150,6 +13397,36 @@ function placeOf(projects, workspaces, given) {
   const project = (workspace?.projectId ? projects.find((entry) => entry.id === workspace.projectId) : void 0) ?? projects.filter((entry) => inside(entry.path)).sort((a, b) => b.path.length - a.path.length)[0] ?? projects.find((entry) => entry.name === given);
   if (!project) return null;
   return { project, path: workspace ? normalized(workspace.path) : project.path };
+}
+var minutesText = (minutes) => minutes < 90 ? `${Math.round(minutes)} min` : minutes < 48 * 60 ? `${(minutes / 60).toFixed(1)} h` : `${(minutes / 1440).toFixed(1)} days`;
+function boardLines(view) {
+  const { waiting, hands, lanes, metrics } = view;
+  const lines = [waiting.length ? `Waiting on you (${waiting.length}):` : "Nothing waits on you."];
+  for (const item of waiting.slice(0, DECIDE_NOW)) {
+    lines.push(`- ${waitTitle(item, "en")} · ${item.project} · ${item.commission}${item.url ? ` · ${item.url}` : ""}`);
+  }
+  if (waiting.length > DECIDE_NOW) lines.push(`  and ${waiting.length - DECIDE_NOW} more`);
+  lines.push("", `Hands working: ${hands.working} of ${hands.cap}${hands.byModel.length ? ` (${hands.byModel.map(({ model, count }) => `${count} ${model}`).join(", ")})` : ""}`);
+  lines.push("", lanes.length ? "Commissions:" : "No open commissions.");
+  for (const lane of lanes) {
+    lines.push(`${lane.project}:`);
+    for (const commission of lane.commissions) {
+      const total = commission.tasks.todo + commission.tasks.doing + commission.tasks.done;
+      const prs = commission.prs.map((pr) => `#${pr.number} ${pr.state === "open" ? pr.verdict : pr.state}`).join(", ");
+      lines.push(`- ${commission.title} · ${commission.state} · ${commission.tasks.done}/${total} tasks${prs ? ` · PRs ${prs}` : ""}${commission.waiting ? ` · ${commission.waiting} waiting on you` : ""} · lead ${commission.leadId}`);
+    }
+  }
+  const { accepted, readyToMerge, ci, reverts } = metrics;
+  lines.push(
+    "",
+    "Measures (last 28 days):",
+    `- Accepted changes: ${accepted.week} this week, ${accepted.month} in 28 days`,
+    `- Per accepted change: ${metrics.costPerAccepted === null ? "no data" : `$${metrics.costPerAccepted.toFixed(2)} at API prices, ${metrics.tokensPerAccepted} tokens`}`,
+    `- From ready to merged: ${readyToMerge.medianMinutes === null ? "no data" : `median ${minutesText(readyToMerge.medianMinutes)} over ${readyToMerge.samples} PRs`}`,
+    `- CI: ${ci.failed} of ${ci.finished} finished heads failed${ci.infra ? `, ${ci.infra} on infrastructure` : ""}${ci.topSteps.length ? `; most failed: ${ci.topSteps.map(({ step, count }) => `${step} (${count})`).join(", ")}` : ""}`,
+    `- Reverts: ${reverts === null ? "GitHub could not be asked" : reverts.count ? `${reverts.count} (${reverts.prs.join(", ")})` : "none"}`
+  );
+  return lines;
 }
 function sessionLines(lead) {
   const run2 = lead.run;
@@ -13256,7 +13533,7 @@ async function handleClient(request, deps) {
     const file = resolve(request.cwd, expand(given));
     let source;
     try {
-      source = await readFile6(file, "utf8");
+      source = await readFile7(file, "utf8");
     } catch (error2) {
       return fail2(`Can't read the team file ${file}: ${error2.message}`);
     }
@@ -13319,10 +13596,20 @@ async function handleClient(request, deps) {
       const lines = shown2.length ? shown2.flatMap(sessionLines) : ["No team sessions. Start one with `atelier start <path> <request>`."];
       if (flags.browser) {
         const opened = await api.openInBrowser({});
-        if (!opened.ok) return fail2(opened.error ?? "The overview could not be opened in the browser.");
+        if (!opened.ok) return fail2(opened.error ?? "The board could not be opened in the browser.");
         return ok2([...lines, "", `Opened in the browser: ${opened.url}`], { sessions: shown2, url: opened.url });
       }
       return ok2(lines, { sessions: shown2 });
+    }
+    case "board": {
+      const view = await api.board();
+      const lines = boardLines(view);
+      if (flags.browser) {
+        const opened = await api.openInBrowser({});
+        if (!opened.ok) return fail2(opened.error ?? "The board could not be opened in the browser.");
+        return ok2([...lines, "", `Opened in the browser: ${opened.url}`], { board: view, url: opened.url });
+      }
+      return ok2(lines, { board: view });
     }
     case "start": {
       const [where, ...rest] = words;
@@ -13449,13 +13736,13 @@ ${CLIENT_HELP}`);
 
 // src/worker/client-install.ts
 import { chmodSync, mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname as dirname3, join as join11 } from "node:path";
-var currentFile = (home2) => join11(home2, ".atelier", "current.json");
+import { dirname as dirname3, join as join12 } from "node:path";
+var currentFile = (home2) => join12(home2, ".atelier", "current.json");
 function writeCurrent(home2, info) {
   const file = currentFile(home2);
   mkdirSync2(dirname3(file), { recursive: true, mode: 448 });
   const temporary = `${file}.${info.pid}.tmp`;
-  const record = { socket: info.socket, bin: join11(info.pluginRoot, "bin", CLIENT_BIN), node: info.node, pluginRoot: info.pluginRoot, pid: info.pid, startedAt: (/* @__PURE__ */ new Date()).toISOString() };
+  const record = { socket: info.socket, bin: join12(info.pluginRoot, "bin", CLIENT_BIN), node: info.node, pluginRoot: info.pluginRoot, pid: info.pid, startedAt: (/* @__PURE__ */ new Date()).toISOString() };
   writeFileSync(temporary, `${JSON.stringify(record, null, 2)}
 `, { mode: 384 });
   renameSync(temporary, file);
@@ -13481,9 +13768,9 @@ var CLIENT_SCRIPT = [
   ""
 ].join("\n");
 function installClientCommand(home2) {
-  const dir = join11(home2, ".local", "bin");
+  const dir = join12(home2, ".local", "bin");
   mkdirSync2(dir, { recursive: true });
-  const path = join11(dir, CLIENT_BIN);
+  const path = join12(dir, CLIENT_BIN);
   writeFileSync(path, CLIENT_SCRIPT, { mode: 493 });
   chmodSync(path, 493);
   return path;
@@ -13664,10 +13951,10 @@ function privateSocketFolder(path, uid = process.getuid?.(), home2 = homedir5())
   const dir = dirname4(path);
   try {
     mkdirSync3(dir, { recursive: true, mode: 448 });
-    const stat2 = dir.startsWith(home2 + sep) ? statSync(dir) : lstatSync2(dir);
-    if (!stat2.isDirectory()) return `${dir} is not a folder`;
-    if (uid !== void 0 && stat2.uid !== uid) return `${dir} belongs to another user`;
-    if ((stat2.mode & 63) !== 0) chmodSync2(dir, 448);
+    const stat3 = dir.startsWith(home2 + sep) ? statSync(dir) : lstatSync2(dir);
+    if (!stat3.isDirectory()) return `${dir} is not a folder`;
+    if (uid !== void 0 && stat3.uid !== uid) return `${dir} belongs to another user`;
+    if ((stat3.mode & 63) !== 0) chmodSync2(dir, 448);
     return null;
   } catch (error2) {
     return String(error2);
@@ -13696,21 +13983,21 @@ function listenRetrying(server, path, log, attempts = 20, delayMs = 500) {
 // src/worker/versions.ts
 import { cpSync, existsSync as existsSync4, readdirSync, statSync as statSync2 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 function versionFolders(pluginRoot2) {
   const install = installFolder(pluginRoot2);
   if (install === pluginRoot2) return [];
   try {
-    return readdirSync(install).filter((name2) => VERSION_FOLDER.test(name2)).map((name2) => join12(install, name2));
+    return readdirSync(install).filter((name2) => VERSION_FOLDER.test(name2)).map((name2) => join13(install, name2));
   } catch {
     return [];
   }
 }
 function adoptVersionData(pluginRoot2, home2 = homedir6(), os = process.platform) {
   const target = dataDir(pluginRoot2, os, home2);
-  if (existsSync4(join12(target, "index.json"))) return null;
-  const modified = (dir) => statSync2(join12(dir, "index.json")).mtimeMs;
-  const newest = versionFolders(pluginRoot2).map((folder) => versionDataDir(folder, os, home2)).filter((dir) => dir !== target && existsSync4(join12(dir, "index.json"))).sort((a, b) => modified(b) - modified(a))[0];
+  if (existsSync4(join13(target, "index.json"))) return null;
+  const modified = (dir) => statSync2(join13(dir, "index.json")).mtimeMs;
+  const newest = versionFolders(pluginRoot2).map((folder) => versionDataDir(folder, os, home2)).filter((dir) => dir !== target && existsSync4(join13(dir, "index.json"))).sort((a, b) => modified(b) - modified(a))[0];
   if (!newest) return null;
   cpSync(newest, target, { recursive: true });
   return newest;
@@ -13723,9 +14010,9 @@ function versionSockets(pluginRoot2, os = process.platform, home2 = homedir6(), 
 // src/worker/web.ts
 import { execFile as execFile3 } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { readFile as readFile7 } from "node:fs/promises";
+import { readFile as readFile8 } from "node:fs/promises";
 import { createServer } from "node:http";
-var BROWSER_CALLS = { overview: true, runDetail: true, focus: true };
+var BROWSER_CALLS = { board: true, runDetail: true, focus: true };
 function browserHandler(api, name2) {
   if (!Object.hasOwn(BROWSER_CALLS, name2)) return void 0;
   const handler = api[name2];
@@ -13825,11 +14112,11 @@ function startWebServer(deps, token = randomBytes(24).toString("base64url")) {
         response.writeHead(308, { location: `${base}/`, ...BASE_HEADERS });
         return void response.end();
       }
-      return send(response, 200, "text/html; charset=utf-8", framePage(await readFile7(deps.overviewHtml, "utf8"), base, null), PAGE_HEADERS);
+      return send(response, 200, "text/html; charset=utf-8", framePage(await readFile8(deps.boardHtml, "utf8"), base, null), PAGE_HEADERS);
     }
     if (request.method === "GET" && kind === "report" && rest.length === 1) {
       const runId = decodeURIComponent(rest[0]);
-      return send(response, 200, "text/html; charset=utf-8", framePage(await readFile7(deps.reportHtml, "utf8"), base, runId), PAGE_HEADERS);
+      return send(response, 200, "text/html; charset=utf-8", framePage(await readFile8(deps.reportHtml, "utf8"), base, runId), PAGE_HEADERS);
     }
     if (request.method === "GET" && kind === "events" && rest.length === 0) {
       response.writeHead(200, { "content-type": "text/event-stream", ...BASE_HEADERS, connection: "keep-alive" });
@@ -13889,9 +14176,9 @@ function startWebServer(deps, token = randomBytes(24).toString("base64url")) {
 var pluginRoot = (() => {
   const here = dirname5(fileURLToPath(import.meta.url));
   try {
-    return realpathSync2(join13(here, ".."));
+    return realpathSync2(join14(here, ".."));
   } catch {
-    return join13(here, "..");
+    return join14(here, "..");
   }
 })();
 var locale = "en";
@@ -13906,8 +14193,8 @@ async function activate(orca2) {
   }
   const store2 = new Store(dataDir(pluginRoot));
   await store2.load();
-  initCollaboration(adapter, store2, (lead) => teamOfLead(orca2, lead), join13(pluginRoot, "bin", "atelier-team"));
-  void seedPresets(orca2, join13(pluginRoot, "presets")).then(({ added, skipped }) => {
+  initCollaboration(adapter, store2, (lead) => teamOfLead(orca2, lead), join14(pluginRoot, "bin", "atelier-team"));
+  void seedPresets(orca2, join14(pluginRoot, "presets")).then(({ added, skipped }) => {
     if (added.length) orca2.log(`${PLUGIN_MESSAGE_PREFIX} added the shipped presets: ${added.join(", ")}`);
     if (skipped.length) orca2.log(`${PLUGIN_MESSAGE_PREFIX} kept your own presets named ${skipped.join(", ")} instead of the shipped ones`);
   }).catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} could not add the shipped presets: ${String(error2)}`));
@@ -13916,11 +14203,11 @@ async function activate(orca2) {
   const settings = async () => {
     const read = (await orca2.host.call("settings.get", {}).catch(() => ({ settings: {} }))).settings;
     const language = read.language === "zh" || read.language === "en" ? read.language : "auto";
-    return { language, directive: read.nativeDirective !== false, defaultTeam: typeof read.defaultTeam === "string" ? read.defaultTeam : "" };
+    return { language, directive: read.nativeDirective !== false, defaultTeam: typeof read.defaultTeam === "string" ? read.defaultTeam : "", maxHands: maxHandsOf(read.maxHands) };
   };
   const web = startWebServer({
-    reportHtml: join13(pluginRoot, "dist", "run-report.html"),
-    overviewHtml: join13(pluginRoot, "dist", "overview.html"),
+    reportHtml: join14(pluginRoot, "dist", "run-report.html"),
+    boardHtml: join14(pluginRoot, "dist", "board.html"),
     handler: (name2) => browserHandler(api, name2),
     log: (message) => orca2.log(message)
   });

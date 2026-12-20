@@ -8,8 +8,12 @@ import { promptsFor } from "../shared/prompts";
 import { plannerPrompt } from "../shared/planner";
 import { teamFileName, TEAMS_DIR } from "../shared/team";
 import { blankTeam, checkTeam, newPresetId, teamTitle, type Preset, type Team } from "../shared/team";
-import type { AppState, LeadView, MemberWorktreeView, OverviewView, PendingBriefView, ProjectView, RunDetail, RunView, SessionOverview, StartInput } from "../shared/views";
+import type { AppState, LeadView, MemberWorktreeView, PendingBriefView, ProjectView, RunDetail, RunView, StartInput } from "../shared/views";
+import { handsAtWork, lanesOf, metricsOf, readySinceOf, revertedBy, waitingItems, type BoardLead, type BoardMetrics, type BoardView, type LedgerEntry } from "../shared/board";
 import { prCiView } from "../shared/ci";
+import { mergedReverts } from "./gh";
+import { readLedger } from "./ledger";
+import { ompUsage } from "./transcripts";
 import type { OrcaAdapter } from "./adapter";
 import { surfaceOf, type Surface } from "../shared/agents";
 import { LaunchRefused } from "./adapter";
@@ -33,7 +37,7 @@ export interface ApiDeps {
   problems(): string[];
   /** The platform the worker and its agents run on; the worker's own unless a test sets it. */
   platform?: NodeJS.Platform;
-  /** The browser view: its URL (null until the worker's web server listens) for a run's report, or for the overview of
+  /** The browser view: its URL (null until the worker's web server listens) for a run's report, or for the board of
    *  every session without one; and how to open a URL. */
   browser?: { url(runId?: string): string | null; open(url: string): Promise<void> };
   /** Presets opened in the team editor (the worker's own, which follows saves after a restart; tests pass theirs). */
@@ -153,35 +157,13 @@ async function leadView(deps: ApiDeps & { live: (terminalId: string) => string |
   };
 }
 
-/** A session as the browser overview shows it: no team file, paths, prompts or task text, only what a glance needs. */
-export function sessionOverview(lead: LeadView): SessionOverview {
-  const tasks: Record<RunView["tasks"][number]["state"], number> = { todo: 0, doing: 0, done: 0, dropped: 0 };
-  for (const task of lead.run?.tasks ?? []) tasks[task.state] += 1;
-  let ci: NonNullable<SessionOverview["run"]>["ci"] = null;
-  for (const member of lead.run?.members ?? []) {
-    const pr = member.pr;
-    if (!pr) continue;
-    ci ??= { pending: 0, pass: 0, red: 0, merged: 0, total: 0 };
-    ci.total += 1;
-    if (pr.state === "merged") ci.merged += 1;
-    else if (pr.state === "open") ci[pr.verdict === "fail" || pr.verdict === "infra" ? "red" : pr.verdict] += 1;
-  }
-  return {
-    terminalId: lead.terminalId,
-    teamTitle: lead.teamTitle,
-    workspaceName: lead.workspaceName,
-    state: lead.state,
-    mode: lead.effective,
-    createdAt: lead.createdAt,
-    briefWaiting: lead.pendingBrief && !lead.pendingBrief.confirmed ? lead.pendingBrief.brief.title : null,
-    members: lead.members.map((member) => ({ role: member.role, agent: member.agent, ...(member.model ? { model: member.model } : {}), state: member.state })),
-    run: lead.run ? { id: lead.run.id, title: lead.run.title, status: lead.run.status, round: lead.run.round, rounds: lead.run.rounds, updatedAt: lead.run.updatedAt, tasks, ci } : null,
-    runCount: lead.runCount,
-  };
-}
-
-/** How long one overview read answers later callers. */
-const OVERVIEW_REUSE_MS = 2000;
+/** How long one board read answers later callers. */
+const BOARD_REUSE_MS = 2000;
+/** How long the measures are kept: they read every session file of the last 28 days' commissions. */
+const METRICS_REUSE_MS = 60_000;
+/** How long GitHub's revert PRs are kept per repository. */
+const REVERTS_REUSE_MS = 10 * 60_000;
+const MONTH_MS = 28 * 86_400_000;
 
 /** Writes the small file the run report opens on, in the lead's checkout, and returns its path there. */
 async function runReportFile(lead: LeadSession, runId: string): Promise<string> {
@@ -461,7 +443,7 @@ export function createApi(deps: ApiDeps) {
     return { ok: false, error: "Orca could not open the run report." };
   }
 
-  /** The browser view's address: a run's report with `runId`, else the overview of every session. Opens it in the
+  /** The browser view's address: a run's report with `runId`, else the board. Opens it in the
    *  default browser unless `open` is false. */
   async function openInBrowser(input: { runId?: string; open?: boolean }): Promise<{ ok: boolean; url?: string; error?: string }> {
     if (input.runId !== undefined && !store.get(input.runId)) return { ok: false, error: "The run was not found." };
@@ -476,24 +458,85 @@ export function createApi(deps: ApiDeps) {
     }
   }
 
-  /** Every session that has not ended, newest first, for the browser overview. Open overview tabs refresh on every
-   *  change and on a timer, and each read probes Orca's agents, so concurrent reads share one, kept for a moment. */
-  let overviewRead: { at: number; view: Promise<OverviewView> } | null = null;
-  function overview(): Promise<OverviewView> {
-    if (overviewRead && Date.now() - overviewRead.at < OVERVIEW_REUSE_MS) return overviewRead.view;
+  /** The merged PRs (`repo#number`) GitHub's revert PRs name, per repository, kept for a while; null when gh can't be asked. */
+  const revertReads = new Map<string, { at: number; keys: Promise<string[] | null> }>();
+  function revertsOf(repo: string): Promise<string[] | null> {
+    const known = revertReads.get(repo);
+    if (known && Date.now() - known.at < REVERTS_REUSE_MS) return known.keys;
+    const keys = mergedReverts(repo).then((prs) => revertedBy(repo, prs), () => null);
+    revertReads.set(repo, { at: Date.now(), keys });
+    return keys;
+  }
+
+  /**
+   * What the omp sessions of the commissions active in the last 28 days spent in that time: each lead's and member's
+   * session once. Null when none of their sessions was found (agents other than omp, or files gone).
+   */
+  async function usageOfMonth(nowMs: number): Promise<{ cost: number; tokens: number } | null> {
+    const since = nowMs - MONTH_MS;
+    const leadIds = new Set(store.allRuns().filter((run) => Date.parse(run.updatedAt) >= since).map((run) => run.leadAgentId));
+    const sessions = new Map<string, string>();
+    for (const leadId of leadIds) {
+      const lead = store.lead(leadId);
+      if (!lead) continue;
+      if (lead.agentSessionId) sessions.set(lead.agentSessionId, lead.path);
+      for (const member of store.members()) if (member.leadTerminalId === leadId && member.agentSessionId) sessions.set(member.agentSessionId, member.worktree?.path ?? lead.path);
+    }
+    let found = false;
+    let cost = 0;
+    let tokens = 0;
+    for (const [sessionId, cwd] of sessions) {
+      const used = await ompUsage(cwd, sessionId, since);
+      if (!used) continue;
+      found = true;
+      cost += used.cost;
+      tokens += used.tokens;
+    }
+    return found ? { cost, tokens } : null;
+  }
+
+  let metricsRead: { at: number; metrics: Promise<BoardMetrics> } | null = null;
+  function metrics(ledger: readonly LedgerEntry[]): Promise<BoardMetrics> {
+    if (metricsRead && Date.now() - metricsRead.at < METRICS_REUSE_MS) return metricsRead.metrics;
+    const nowMs = Date.now();
+    const next = (async () => {
+      const repos = [...new Set(ledger.filter((entry) => entry.kind === "merged" && Date.parse(entry.at) >= nowMs - MONTH_MS).map((entry) => entry.repo))];
+      const reverts = await Promise.all(repos.map(revertsOf));
+      const reverted = reverts.some((keys) => keys === null) ? null : reverts.flatMap((keys) => keys ?? []);
+      return metricsOf(ledger, nowMs, await usageOfMonth(nowMs), reverted);
+    })();
+    metricsRead = { at: nowMs, metrics: next };
+    next.catch(() => {
+      if (metricsRead?.metrics === next) metricsRead = null;
+    });
+    return next;
+  }
+
+  /**
+   * The board: what waits on the master across every open commission, the commissions in lanes by project, the hands at
+   * work against the cap, and the measures. The panel and the browser board refresh it on every change and on a timer,
+   * and each read probes Orca's agents, so concurrent reads share one, kept for a moment.
+   */
+  let boardRead: { at: number; view: Promise<BoardView> } | null = null;
+  function board(): Promise<BoardView> {
+    if (boardRead && Date.now() - boardRead.at < BOARD_REUSE_MS) return boardRead.view;
     const view = (async () => {
       await store.load();
       const workspaces = await adapter.listWorkspaces().catch(() => []);
       await refreshStates(workspaces).catch(() => undefined);
       await probeStates().catch(() => undefined);
       const live = store.leads().filter((lead) => !lead.endedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 40);
-      const leads = await Promise.all(live.map((lead) => leadView({ ...deps, live: liveState }, lead)));
-      return { sessions: leads.map(sessionOverview) };
+      const views = await Promise.all(live.map((lead) => leadView({ ...deps, live: liveState }, lead)));
+      const leads: BoardLead[] = live.map((lead, index) => ({ view: views[index]!, project: lead.projectName }));
+      const ledger = await readLedger(store.dir);
+      const waiting = waitingItems(leads, readySinceOf(ledger));
+      const settings = await deps.settings();
+      return { waiting, hands: handsAtWork(leads, settings.maxHands), lanes: lanesOf(leads, waiting), metrics: await metrics(ledger), at: new Date().toISOString() };
     })();
-    overviewRead = { at: Date.now(), view };
+    boardRead = { at: Date.now(), view };
     // A failed read is not kept: the next caller tries again.
     view.catch(() => {
-      if (overviewRead?.view === view) overviewRead = null;
+      if (boardRead?.view === view) boardRead = null;
     });
     return view;
   }
@@ -549,7 +592,7 @@ export function createApi(deps: ApiDeps) {
     confirmBrief,
     openReport,
     openInBrowser,
-    overview,
+    board,
     start,
     adopt,
     focus: async ({ terminalId }: { terminalId: string }) => {

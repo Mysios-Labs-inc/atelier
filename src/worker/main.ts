@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toJson } from "../shared/json";
 import { PLUGIN_MESSAGE_PREFIX } from "../shared/modes";
+import { maxHandsOf } from "../shared/board";
 import { dataDir, socketPath } from "../shared/paths";
 import type { ShimExec, ShimExecResult, ShimRequest } from "../shared/ipc";
 import type { Caller } from "./caller";
@@ -61,13 +62,13 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   const settings = async (): Promise<AppState["settings"]> => {
     const read: Record<string, unknown> = (await orca.host.call<{ settings: Record<string, unknown> }>("settings.get", {}).catch(() => ({ settings: {} as Record<string, unknown> }))).settings;
     const language = read.language === "zh" || read.language === "en" ? read.language : "auto";
-    return { language, directive: read.nativeDirective !== false, defaultTeam: typeof read.defaultTeam === "string" ? read.defaultTeam : "" };
+    return { language, directive: read.nativeDirective !== false, defaultTeam: typeof read.defaultTeam === "string" ? read.defaultTeam : "", maxHands: maxHandsOf(read.maxHands) };
   };
 
-  // ----- The browser view (overview and run reports): only the calls in BROWSER_CALLS, over HTTP on 127.0.0.1.
+  // ----- The browser view (board and run reports): only the calls in BROWSER_CALLS, over HTTP on 127.0.0.1.
   const web = startWebServer({
     reportHtml: join(pluginRoot, "dist", "run-report.html"),
-    overviewHtml: join(pluginRoot, "dist", "overview.html"),
+    boardHtml: join(pluginRoot, "dist", "board.html"),
     handler: (name) => browserHandler(api, name),
     log: (message) => orca.log(message),
   });

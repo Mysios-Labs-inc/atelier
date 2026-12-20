@@ -98,15 +98,3 @@ export function PrLine({ pr, ciError }: { pr: PrCiView | null; ciError?: string 
     </span>
   );
 }
-
-/** "CI: 2 running · 1 red": a run's PR counts for the sessions overview. */
-export function ciCounts(ci: { pending: number; pass: number; red: number; merged: number; total: number }): string {
-  const parts = [
-    [ci.pending, "ci.count.running"],
-    [ci.pass, "ci.count.green"],
-    [ci.red, "ci.count.red"],
-    [ci.merged, "ci.count.merged"],
-  ] as const;
-  const text = parts.flatMap(([count, key]) => (count ? [t(key, { count })] : [])).join(" · ");
-  return t("ci.count.line", { counts: text || t("ci.count.none", { count: ci.total }) });
-}

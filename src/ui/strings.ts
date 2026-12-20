@@ -494,7 +494,7 @@ export const STRINGS = {
    "cap": "{{inUse}} of {{max}} hands at work",
    "commissions_one": "{{count}} commission",
    "commissions_other": "{{count}} commissions",
-   "empty": "No projects yet. Add one in Orca and start a commission.",
+   "empty": "No open commissions, so nobody is at work. Start one and its foreman and hands show up here.",
    "emptyRoom": "Nobody here. Released hands go home; the cap counts the rest.",
    "foreman": "Foreman",
    "pose": {
@@ -1204,7 +1204,7 @@ export const STRINGS = {
    "cap": "{{inUse}} / {{max}} 名帮手在工作",
    "commissions_one": "{{count}} 个委托",
    "commissions_other": "{{count}} 个委托",
-   "empty": "还没有项目。在 Orca 中添加一个并开始委托。",
+   "empty": "没有进行中的委托，所以没人在工作。开始一个委托，它的工头和帮手就会出现在这里。",
    "emptyRoom": "这里没人。已释放的帮手回家了；上限只计其余的。",
    "foreman": "工头",
    "pose": {

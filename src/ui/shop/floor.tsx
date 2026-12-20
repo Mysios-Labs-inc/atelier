@@ -153,7 +153,7 @@ export function Floor({ place, onOpenTicket, onOpenCounter }: { place: Place; on
           ))}
         </div>
       ) : <p className="s-empty">{t("floor.empty")}</p>}
-      {current ? null : <p className="s-note s-floor-hint">{t("floor.pickHint")}</p>}
+      {current || !floor.rooms.length ? null : <p className="s-note s-floor-hint">{t("floor.pickHint")}</p>}
       <ul className="s-legend">
         {(["working", "waits", "failed", "idle"] as const).map((pose) => (
           <li key={pose}><svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill={pose === "idle" ? "none" : POSE_TONE[pose]} stroke={POSE_TONE[pose]} strokeWidth="1.5" /></svg>{t(`floor.pose.${pose}`)}</li>

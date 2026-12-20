@@ -2443,6 +2443,7 @@ function buildTools(lang: PromptLanguage): { lead: ToolDef[]; member: ToolDef[] 
         const result = await orca().removeWorktree({ id: bench.id, path: bench.path, branch: bench.branch, repoPath: ctx.lead.path });
         if (!result.removed) return fail(tr(`Orca did not remove the commission's worktree ${bench.name}; nothing changed. Orca says: ${result.message}`, `Orca 没有删除委托的工作树 ${bench.name}；没有任何改动。Orca 的消息：${result.message}`));
         await store.mutate(emptyBench.id, (current) => (current.bench ? { ...current, bench: { ...current.bench, removedAt: now() } } : current));
+        if (result.gone) return leadMail(agent.id, ok(tr(`The commission's worktree ${bench.name} (${bench.path}) was already removed: Orca no longer knows it and its folder is gone. No hand had started in it.`, `委托的工作树 ${bench.name}（${bench.path}）已经被删除：Orca 不再知道它，它的文件夹也不在了。没有帮手在里面启动过。`)));
         return leadMail(agent.id, ok(tr(`Removed the commission's worktree ${bench.name} (${bench.path}); no hand had started in it. The branch ${bench.branch} is kept.`, `已删除委托的工作树 ${bench.name}（${bench.path}）；没有帮手在里面启动过。分支 ${bench.branch} 已保留。`)));
       }
       const benches = [...mine.filter((entry) => entry.worktree && !entry.worktree.removedAt).map((entry) => entry.title), ...handless.map((run) => run.bench!.name)];
@@ -2484,6 +2485,18 @@ function buildTools(lang: PromptLanguage): { lead: ToolDef[]; member: ToolDef[] 
       const lost = result.branch.kept === false
         ? tr(` WARNING: this Orca host also deleted the local branch ${worktree.branch}; its last commit was ${result.branch.head ?? "unknown"}${result.push === "pushed" ? "" : ", which was not pushed, so it is no longer on any branch (recover it with git branch <name> <commit> while git still has it)"}.`, ` 警告：这个 Orca 版本还删除了本地分支 ${worktree.branch}；它的最后一个提交是 ${result.branch.head ?? "未知"}${result.push === "pushed" ? "" : "，该提交未推送，现在不在任何分支上（在 git 还保留时可用 git branch <名称> <提交> 找回）"}。`)
         : "";
+      // Removed already, outside Atelier (seen live: Orca removed it seconds after its PR was merged).
+      if (result.gone) {
+        const branch = result.branch.kept === null
+          ? tr(`Could not tell whether the local branch ${worktree.branch} is kept.`, `无法判断本地分支 ${worktree.branch} 是否保留。`)
+          : result.branch.kept ? tr(`The local branch ${worktree.branch} is kept.`, `本地分支 ${worktree.branch} 已保留。`) : tr(`The local branch ${worktree.branch} is gone too.`, `本地分支 ${worktree.branch} 也已不在。`);
+        // Removed before any merge (closed in Orca, say): a deleted branch may have taken unpushed commits with it.
+        const merged = sharing.some((entry) => entry.pr?.state === "merged");
+        const risk = result.branch.kept === false && !merged
+          ? tr(` WARNING: no PR of it was merged, so its commits may be on no branch now: recover them with \`git fsck --lost-found\` and \`git branch <name> <commit>\` while git still has them, or tell the user.`, ` 警告：它没有已合并的 PR，所以它的提交现在可能不在任何分支上：趁 git 还保留时用 \`git fsck --lost-found\` 和 \`git branch <name> <commit>\` 找回，或者告诉用户。`)
+          : "";
+        return leadMail(agent.id, ok(`${tr(`The worktree ${worktree.name} (${worktree.path}) was already removed: Orca no longer knows it and its folder is gone. ${who.join(", ")} ${who.length > 1 ? "are" : "is"} retired.`, `工作树 ${worktree.name}（${worktree.path}）已经被删除：Orca 不再知道它，它的文件夹也不在了。${who.join("、")} 已退役。`)} ${branch}${risk}`));
+      }
       const removed = who.length > 1
         ? tr(`Removed the commission's worktree ${worktree.name} (${worktree.path}); ${who.join(", ")} are retired.`, `已删除委托的工作树 ${worktree.name}（${worktree.path}）；${who.join("、")} 已退役。`)
         : tr(`Removed the worktree ${worktree.name} (${worktree.path}) of ${member.title}, who is retired.`, `已删除 ${member.title} 的工作台 ${worktree.name}（${worktree.path}），该帮手已退役。`);

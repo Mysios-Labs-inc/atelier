@@ -524,17 +524,21 @@ export class OrcaAdapter {
    * Orca (and git) refuse a worktree with uncommitted changes and the local branch, with its commits, stays. Before
    * removing, reads whether the branch was pushed. When Orca refuses, its message comes back and nothing changed.
    */
-  async removeWorktree(input: { id: string; path: string; branch: string; repoPath: string }): Promise<{ removed: true; push: WorktreePush; branch: { kept: boolean | null; head: string | null } } | { removed: false; message: string }> {
+  async removeWorktree(input: { id: string; path: string; branch: string; repoPath: string }): Promise<{ removed: true; gone?: true; push: WorktreePush; branch: { kept: boolean | null; head: string | null } } | { removed: false; message: string }> {
     const push = await this.pushState(input.path);
     const head = await gitOut(input.path, ["rev-parse", "HEAD"]);
+    let gone = false;
     try {
       await this.runCli(["worktree", "rm", "--worktree", `id:${input.id}`], 120_000);
     } catch (error) {
-      return { removed: false, message: error instanceof Error ? error.message : String(error) };
+      // Removed already, outside this call (seen live: Orca removed one seconds after its PR was merged): Orca no longer
+      // knows it and its folder is gone. A folder still there stays a refusal.
+      gone = error instanceof Error && "code" in error && error.code === "selector_not_found" && !existsSync(input.path);
+      if (!gone) return { removed: false, message: error instanceof Error ? error.message : String(error) };
     }
     // Older Orca hosts keep their own branch policy and may delete the branch: look, so the lead isn't told work survived.
     const still = await gitOut(input.repoPath, ["rev-parse", "--verify", "--quiet", `refs/heads/${input.branch}`]);
-    return { removed: true, push, branch: { kept: still === null ? (await gitOut(input.repoPath, ["rev-parse", "--git-dir"])) === null ? null : false : true, head } };
+    return { removed: true, ...(gone ? { gone: true as const } : {}), push, branch: { kept: still === null ? (await gitOut(input.repoPath, ["rev-parse", "--git-dir"])) === null ? null : false : true, head } };
   }
 
   /** Whether the branch checked out in `path` is on its upstream, from `git status -sb`; "unknown" when git can't say. */

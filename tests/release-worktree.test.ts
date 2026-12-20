@@ -34,6 +34,8 @@ class FakeOrca extends OrcaAdapter {
   launched: { terminalId: string; path: string }[] = [];
   repo: string | null = null;
   rmError: string | null = null;
+  /** Orca's error code for `worktree rm`, as the CLI gives it (`selector_not_found` for a worktree it no longer has). */
+  rmCode: string | null = null;
   /** Like an older Orca host: `worktree rm` also deletes the branch. */
   deleteBranchOnRm = false;
   private nextTerminal = 1;
@@ -53,6 +55,7 @@ class FakeOrca extends OrcaAdapter {
     }
     if (args[0] === "worktree" && args[1] === "rm") {
       const path = selector.replace(/^id:[^:]*::/, "");
+      if (this.rmCode) throw Object.assign(new Error(this.rmCode), { code: this.rmCode });
       if (this.rmError) throw new Error(this.rmError);
       if (!this.repo) return { removed: true } as T;
       try {
@@ -190,6 +193,19 @@ describe("release", () => {
     expect(store.leadRun("lead1", false)!.members.find((member) => member.agentId === id)!.retired).toBe(false);
   });
 
+  it("retires the member of a worktree that was removed already (Orca no longer has it, its folder is gone)", async () => {
+    await withWorktree();
+    const id = fake.launched[0]!.terminalId;
+    await finish(id);
+    fake.rmCode = "selector_not_found";
+    const reply = await release("auth-token");
+    expect(reply.isError).toBe(false);
+    expect(reply.text).toContain("The worktree auth-token (/worktrees/auth-token) was already removed: Orca no longer knows it and its folder is gone.");
+    expect(reply.text).not.toContain("WARNING");
+    expect(store.member(id)!.worktree!.removedAt).toBeTruthy();
+    expect(store.leadRun("lead1", false)!.members.find((member) => member.agentId === id)!.retired).toBe(true);
+  });
+
   it("is refused for a member without a worktree", async () => {
     await delegate([{ role: "api", task: "x" }]);
     await finish(fake.launched[0]!.terminalId);
@@ -273,6 +289,25 @@ describe("release in a real git repository", () => {
     expect(reply.isError).toBe(false);
     expect(reply.text).toContain("deleted the local branch member/auth-token");
     expect(reply.text).toContain(head);
+  });
+
+  it("warns about lost commits when the worktree and its branch were removed outside Atelier before any merge, not after one", async () => {
+    const { id, path } = await start();
+    // Removed outside Atelier, branch and all (closed in Orca, say): Orca no longer has it.
+    git(repo, "worktree", "remove", path);
+    git(repo, "branch", "-D", "member/auth-token");
+    fake.rmCode = "selector_not_found";
+    const lost = await release("auth-token");
+    expect(lost.isError).toBe(false);
+    expect(lost.text).toContain("was already removed");
+    expect(lost.text).toContain("The local branch member/auth-token is gone too.");
+    expect(lost.text).toContain("WARNING: no PR of it was merged");
+    // The same after its PR merged: nothing was lost, and nothing alarms.
+    await store.patchMember(id, { pr: { ...store.member(id)!.pr!, state: "merged" }, worktree: { ...store.member(id)!.worktree!, removedAt: undefined } });
+    const merged = await release("auth-token");
+    expect(merged).toMatchObject({ isError: false });
+    expect(merged.text).toContain("The local branch member/auth-token is gone too.");
+    expect(merged.text).not.toContain("WARNING");
   });
 
   it("does not warn when the branch is kept", async () => {

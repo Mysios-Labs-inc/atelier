@@ -2,8 +2,9 @@
 // realistic invented data, so the app can be checked in a plain browser without Orca.
 // Use: `node build.mjs && npm run harness`, then open dev/app-harness.html.
 // Query flags: ?theme=light (default dark), ?lang=zh (default en), ?empty=1 (a board with nothing in it).
-// Ticket route: open dev/app-harness.html#c/<leadId> (for example #c/lead-team-1). The fake sets window.__ROUTE to
-// "c/<leadId>" from the hash, which the app reads in place of the path (src/ui/shop/route.ts); reload after changing it.
+// Routes: open dev/app-harness.html#c/<leadId> for a ticket (for example #c/lead-team-1), or #floor, #dock, #ledger.
+// The fake sets window.__ROUTE from the hash, which the app reads in place of the path (src/ui/shop/route.ts); reload
+// after changing it.
 // Ticket data comes from dev/tickets.js, which dev/build-app-harness.mjs injects before this file.
 (function () {
   const params = new URLSearchParams(location.search);
@@ -12,8 +13,8 @@
   const empty = params.get("empty") === "1";
   // The same tickets with the strip's notes in Chinese, for ?lang=zh (dev/make-fixtures.ts).
   const tickets = (locale === "zh-CN" ? window.__TICKETS_ZH : window.__TICKETS) ?? {};
-  const routed = /^#c\/(.+)$/.exec(location.hash);
-  window.__ROUTE = routed ? `c/${routed[1]}` : null;
+  const routed = /^#(c\/.+|floor|dock|ledger)$/.exec(location.hash);
+  window.__ROUTE = routed ? routed[1] : null;
 
   // The app's CSS keys off these classes, as in the plugin frame (frameShim in src/worker/web.ts).
   const root = document.documentElement;

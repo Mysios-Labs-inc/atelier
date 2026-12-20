@@ -21,6 +21,13 @@ describe("the full screen's routes", () => {
     expect(routeOf("/Users/me/dev/app-harness.html", "c/lead-team-1")).toEqual({ route: { screen: "ticket", leadId: "lead-team-1" }, base: "" });
     expect(routeOf("/Users/me/dev/app-harness.html", null).route).toEqual({ screen: "counter" });
   });
+
+  it("names the floor, the dock and the ledger, and sends any other page to the counter", () => {
+    expect(routeOf("/tok123/floor", null)).toEqual({ route: { screen: "floor" }, base: "/tok123/" });
+    expect(routeOf("/tok123/dock/", null)).toEqual({ route: { screen: "dock" }, base: "/tok123/" });
+    expect(routeOf("/Users/me/dev/app-harness.html", "ledger")).toEqual({ route: { screen: "ledger" }, base: "" });
+    expect(routeOf("/tok123/settings", null).route).toEqual({ screen: "counter" });
+  });
 });
 
 type Task = RunDetail["tasks"][number];

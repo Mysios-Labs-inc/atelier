@@ -1,0 +1,84 @@
+/* The floor, the dock and the ledger (floor.tsx, dock.tsx, ledger.tsx). Every rule sits under .shop: build.mjs puts
+   every stylesheet in every frame. Brass marks only what waits on the master (a raised hand, a review asked of them);
+   nothing moves or pulses. */
+
+/* The floor */
+.shop .s-cap { font: 12px var(--s-mono); color: var(--s-muted); }
+.shop .s-cap.full { color: var(--s-fg); }
+.shop .s-rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.shop .s-rooms.panel { grid-template-columns: 1fr; gap: 10px; }
+.shop .s-room, .shop .s-dock-lane { background: var(--s-sheet); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.shop.narrow .s-room, .shop.narrow .s-dock-lane { background: var(--s-raised); padding: 12px; }
+.shop .s-room-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; min-width: 0; }
+.shop .s-room-head b { font: 500 16px var(--s-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop .s-room-head span { font: 11px var(--s-mono); color: var(--s-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shop .s-bench { background: var(--s-raised); border-radius: 9px; padding: 10px 10px 8px; }
+.shop.narrow .s-bench { background: var(--s-sheet); }
+.shop .s-bench-t { margin-bottom: 8px; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop .s-bench-t .s-link { font-size: inherit; color: var(--s-fg); text-decoration: none; }
+.shop .s-bench-t .s-link:hover { text-decoration: underline; }
+.shop .s-figures { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.shop .s-fig { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 58px; padding: 4px 0; border: 0; border-radius: 8px; background: none; cursor: pointer; font-size: 10.5px; color: var(--s-muted); text-align: center; }
+.shop .s-fig:hover .s-fig-who, .shop .s-fig.picked .s-fig-who { color: var(--s-fg); }
+.shop .s-fig.picked { background: var(--s-sunk); }
+.shop .s-fig-body { position: relative; display: block; width: 40px; height: 40px; }
+.shop .s-fig.foreman .s-fig-body { width: 44px; height: 44px; }
+.shop .s-fig-body svg { width: 100%; height: 100%; overflow: visible; }
+/* The agent's mark sits on the figure's apron: who it is, by provider, without reading the label. */
+.shop .s-fig-mark { position: absolute; right: -6px; bottom: 4px; display: grid; place-items: center; width: 18px; height: 18px; padding: 2px; box-sizing: border-box; border-radius: 5px; background: var(--s-sunk); color: var(--s-fg); box-shadow: 0 0 0 2px var(--s-raised); }
+.shop.narrow .s-fig-mark { box-shadow: 0 0 0 2px var(--s-sheet); }
+.shop .s-fig-mark svg { display: block; width: 100%; height: 100%; }
+.shop .s-fig-mark.mark-letter { font: 700 10px/1 var(--s-body); }
+.shop .s-fig-who { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop .s-floor-pick { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; margin-top: 14px; font-size: 12.5px; color: var(--s-soft); min-height: 28px; }
+.shop .s-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--s-muted); }
+.shop .s-legend li, .shop .s-legend span { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+
+/* The dock */
+.shop .s-dock { display: flex; flex-direction: column; gap: 14px; }
+.shop .s-dock.panel { gap: 10px; }
+/* In the sidebar the hint goes under the title instead of squeezing it. */
+.shop .s-dock.panel > .s-title { flex-direction: column; align-items: flex-start; gap: 2px; margin: 0; }
+.shop .s-dock-problem { margin: 0; }
+.shop .s-dock-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.shop .s-dock-cols.panel { grid-template-columns: 1fr; gap: 10px; }
+.shop .s-dock-cols h3 { margin: 0 0 6px; font: 600 11px var(--s-body); letter-spacing: .04em; text-transform: uppercase; color: var(--s-muted); }
+.shop .s-dock-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.shop .s-dock-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: start; font-size: 12.5px; }
+.shop .s-dock-mark svg { display: block; width: 14px; height: 14px; margin-top: 2px; }
+.shop .s-dock-main { min-width: 0; }
+.shop .s-dock-t { display: block; color: var(--s-fg); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop .s-dock-t:hover { text-decoration: underline; text-underline-offset: 3px; }
+.shop .s-dock-sub { font-size: 11.5px; color: var(--s-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop .s-dock-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.shop .s-dock-act { margin-top: 4px; }
+.shop .s-dock-act .s-confirm { margin-top: 4px; }
+.shop .s-dock-why { margin-top: 2px; font-size: 11.5px; color: var(--s-muted); }
+.shop .s-chip.brass { color: var(--s-brass); }
+.shop .s-chip-btn { border: 0; background: none; padding: 0; cursor: pointer; }
+
+/* The ledger */
+.shop .s-ledger-measures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
+.shop .s-ledger.panel .s-ledger-measures { grid-template-columns: 1fr 1fr; }
+.shop .s-measure { background: var(--s-sheet); border-radius: 10px; padding: 14px; min-width: 0; }
+.shop .s-measure dt { font-size: 12px; color: var(--s-muted); }
+.shop .s-measure dd { margin: 8px 0 6px; font: 500 28px/1 var(--s-display); color: var(--s-fg); }
+.shop .s-measure .s-note { font-size: 11.5px; color: var(--s-muted); }
+.shop .s-chart { margin: 0 0 18px; background: var(--s-sheet); border-radius: 10px; padding: 14px 14px 10px; }
+.shop .s-chart svg { display: block; width: 100%; height: auto; }
+.shop .s-chart text { fill: var(--s-muted); font: 11px var(--s-mono); }
+.shop .s-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.shop .s-key.done { background: var(--s-done); }
+.shop .s-key.fail { background: var(--s-fail); }
+.shop .s-key.line { border: 1px solid var(--s-line-strong); }
+.shop .s-sub { margin: 0 0 8px; font: 500 15px var(--s-display); }
+.shop .s-steps-failed { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.shop .s-steps-failed li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 2px; border-bottom: 1px solid var(--s-line); font-size: 13px; }
+.shop .s-steps-failed li:last-child { border-bottom: 0; }
+.shop .s-steps-failed span { font: 12px var(--s-mono); overflow-wrap: anywhere; }
+.shop .s-steps-failed b { font: 12px var(--s-mono); color: var(--s-fail); white-space: nowrap; }
+
+@media (max-width: 760px) {
+  .shop.full .s-dock-cols { grid-template-columns: 1fr; }
+  .shop.full .s-ledger-measures { grid-template-columns: 1fr 1fr; }
+}

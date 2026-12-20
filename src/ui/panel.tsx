@@ -13,8 +13,10 @@ import { StartTab } from "./panel/start";
 import { TeamsTab } from "./panel/teams";
 import { reloadTeamFiles } from "./panel/team-files";
 import { TicketTab } from "./panel/ticket-tab";
+import { Dock } from "./shop/dock";
+import { Floor } from "./shop/floor";
 
-type Tab = "counter" | "ticket" | "start" | "teams";
+type Tab = "counter" | "ticket" | "floor" | "dock" | "start" | "teams";
 
 /** The app state from the worker, refreshed on its change posts, on focus moves and every few seconds. */
 function useAppState(): { state: AppState | null; error: string | null; refresh(): void } {
@@ -103,6 +105,8 @@ function App() {
   const tabs: { value: Tab; label: string; waits?: boolean }[] = [
     { value: "counter", label: t("app.tabs.counter") },
     { value: "ticket", label: t("app.tabs.ticket"), waits: briefWaits },
+    { value: "floor", label: t("app.tabs.floor") },
+    { value: "dock", label: t("app.tabs.dock") },
     { value: "start", label: t("app.tabs.start") },
     { value: "teams", label: t("app.tabs.teams") },
   ];
@@ -138,6 +142,8 @@ function App() {
       <div className="pad">
         {tab === "counter" ? <CounterTab onOpenTicket={openTicket} /> : null}
         {tab === "ticket" ? <TicketTab state={state} selected={selected} onSelect={setSelected} onStart={() => setTab("start")} /> : null}
+        {tab === "floor" ? <div className="shop narrow"><Floor place="panel" onOpenTicket={openTicket} /></div> : null}
+        {tab === "dock" ? <div className="shop narrow"><Dock place="panel" onOpenTicket={openTicket} /></div> : null}
         {tab === "start" ? <StartTab state={state} onStarted={(terminalId) => { openTicket(terminalId); refresh(); }} /> : null}
         {tab === "teams" ? <TeamsTab state={state} refresh={refresh} /> : null}
       </div>

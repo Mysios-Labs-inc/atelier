@@ -262,7 +262,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     return result.ok ? undefined : result.error;
   });
   orca.commands.register("atelier.openFullScreen", async () => {
-    const result = await api.openFullScreen();
+    const result = await api.openFullScreen({});
     return result.ok ? undefined : result.error;
   });
   orca.commands.register("atelier.installCommand", async () => {

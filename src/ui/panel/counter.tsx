@@ -46,9 +46,9 @@ export function CounterTab({ onOpenTicket }: { onOpenTicket: OpenTicket }) {
   const { view, error, load } = useBoard();
   const now = useNow(10_000);
   const [problem, setProblem] = useState<string | null>(null);
-  const open = (name: "openFullScreen" | "openInBrowser") => {
+  const open = (request: Promise<{ ok: boolean; error?: string }>) => {
     setProblem(null);
-    call(name, {}).then((result) => setProblem(result.ok ? null : result.error ?? t("shop.openFailed")), (reason: unknown) => setProblem(String(reason)));
+    request.then((result) => setProblem(result.ok ? null : result.error ?? t("shop.openFailed")), (reason: unknown) => setProblem(String(reason)));
   };
   return (
     <div className="shop narrow">
@@ -62,8 +62,9 @@ export function CounterTab({ onOpenTicket }: { onOpenTicket: OpenTicket }) {
       {!view && !error ? <p className="s-empty">{t("shop.loading")}</p> : null}
       {view ? <Counter view={view} place="panel" now={now} onDone={load} onOpenTicket={onOpenTicket} /> : null}
       <div className="s-acts s-open">
-        <button type="button" className="s-btn" onClick={() => open("openFullScreen")}>{t("shop.fullScreen")}</button>
-        <button type="button" className="s-btn" onClick={() => open("openInBrowser")}>{t("shop.inBrowser")}</button>
+        <button type="button" className="s-btn" onClick={() => open(call("openFullScreen", {}))}>{t("shop.fullScreen")}</button>
+        <button type="button" className="s-btn" onClick={() => open(call("openInBrowser", {}))}>{t("shop.inBrowser")}</button>
+        <button type="button" className="s-btn" onClick={() => open(call("openFullScreen", { screen: "ledger" }))}>{t("shop.screen.ledger")}</button>
       </div>
       {problem ? <p className="s-failed" role="alert">{problem}</p> : null}
       <PhoneLink />

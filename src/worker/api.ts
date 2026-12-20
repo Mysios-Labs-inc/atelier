@@ -14,6 +14,7 @@ import { prCiView } from "../shared/ci";
 import { lifecycleOf, stampOf } from "../shared/lifecycle";
 import type { TicketHand, TicketView } from "../shared/ticket";
 import { createDock, liveGh, type DockGh } from "./dock";
+import { screenOf, type Screen } from "../shared/pages";
 import { mergedReverts } from "./gh";
 import { floorOf, type FloorView } from "../shared/floor";
 import { readLedger } from "./ledger";
@@ -479,7 +480,7 @@ export function createApi(deps: ApiDeps) {
    * Opens a page of the browser view (the counter, or a ticket at `route`) in a new Orca browser tab of the current
    * worktree, shown without switching to that worktree. `page` names it in the messages.
    */
-  async function openTab(route: string | undefined, page: "counter" | "ticket", fallbackPath: string | null = null): Promise<{ ok: boolean; url?: string; error?: string }> {
+  async function openTab(route: string | undefined, page: Screen | "ticket", fallbackPath: string | null = null): Promise<{ ok: boolean; url?: string; error?: string }> {
     const url = deps.browser?.url(route);
     if (!url) return { ok: false, error: browserMissing() };
     // The CLI resolves `--worktree active` through the caller's folder, and the worker runs in the plugin's own folder,
@@ -505,7 +506,11 @@ export function createApi(deps: ApiDeps) {
     }
   }
 
-  const openFullScreen = () => openTab(undefined, "counter");
+  /** Opens one of the shop's pages (the counter unless another is named) in an Orca tab. */
+  const openFullScreen = (input: { screen?: string }) => {
+    const screen = screenOf(input.screen) ?? "counter";
+    return openTab(screen === "counter" ? undefined : screen, screen);
+  };
 
   /** Opens a commission's ticket in an Orca tab, as Open full screen opens the counter. */
   async function openTicket(input: { leadId: string }): Promise<{ ok: boolean; url?: string; error?: string }> {

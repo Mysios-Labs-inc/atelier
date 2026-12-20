@@ -252,7 +252,7 @@ export function Commissions({ lanes, place, onDone, onOpenTicket }: { lanes: Boa
   );
 }
 
-function minutesText(minutes: number): string {
+export function minutesText(minutes: number): string {
   if (minutes < 90) return t("shop.minutes", { count: Math.round(minutes) });
   if (minutes < 48 * 60) return t("shop.hours", { count: (minutes / 60).toFixed(1) });
   return t("shop.days", { count: (minutes / 1440).toFixed(1) });

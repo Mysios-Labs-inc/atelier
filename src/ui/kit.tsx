@@ -95,6 +95,12 @@ function MarkSvg({ mark, className }: { mark: Mark; className?: string }) {
   return <span className={className} dangerouslySetInnerHTML={{ __html: svg ?? "" }} />;
 }
 
+/** The mark of the provider behind an agent: its model's maker (Anthropic, OpenAI, Google…), else its client's. One mark,
+ *  no badge, so it still reads at the floor's figure size. */
+export function ProviderMark({ agent, model, className }: { agent: string; model?: string | null; className?: string }) {
+  return <MarkSvg mark={modelMark(model, agent) ?? clientMark(agent)} className={className} />;
+}
+
 /**
  * An agent's avatar: its client's mark (Claude Code, Codex, OpenCode…) with the model it runs badged on its corner.
  * `model` is optional: without one, or with one whose vendor is unknown, the badge shows the model's initial.

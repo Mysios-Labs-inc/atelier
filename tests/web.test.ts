@@ -202,13 +202,14 @@ describe("the browser report server", () => {
     expect((await hit(`${origin}/wrong-token-wrong-token-wrong-tok/api/api.runDetail`, { method: "POST", type: "application/json", body: "{}" })).status).toBe(404);
   });
 
-  it("serves a browser only the counter's calls, never the ones that start commissions, presets or team edits", async () => {
+  it("serves a browser only the pages' calls, never the general start, presets, team edits or the worker's own dock read", async () => {
     const called: string[] = [];
     // phoneUrl hands out the tailnet link's token: a page holding one server's token must never learn the other's.
-    const names = ["board", "ticket", "runDetail", "focus", "state", "start", "confirmBrief", "endSession", "say", "answer", "answerQuestion", "saveTeam", "setMode", "openTicket", "openInBrowser", "phoneUrl", "constructor", "toString"];
+    // refreshDock is the worker's timer: a page calling it in a loop would spend the GitHub rate limit.
+    const names = ["board", "ticket", "runDetail", "floor", "dock", "ledger", "focus", "state", "start", "confirmBrief", "endSession", "say", "answer", "answerQuestion", "saveTeam", "setMode", "openTicket", "openInBrowser", "openFullScreen", "phoneUrl", "refreshDock", "commissionIssue", "rerunOnce", "constructor", "toString"];
     const api = Object.fromEntries(names.map((name) => [name, (input: unknown) => (called.push(name), input)]));
     const served = names.filter((name) => browserHandler(api, name));
-    expect(served).toEqual(["board", "ticket", "runDetail", "focus", "confirmBrief", "endSession", "say", "answer", "answerQuestion", "setMode"]);
+    expect(served).toEqual(["board", "ticket", "runDetail", "floor", "dock", "ledger", "focus", "confirmBrief", "endSession", "say", "answer", "answerQuestion", "setMode", "commissionIssue", "rerunOnce"]);
     await browserHandler(api, "focus")!({ terminalId: "t1" });
     expect(called).toEqual(["focus"]);
   });
@@ -281,7 +282,7 @@ describe("the browser report server", () => {
 });
 
 describe("the full screen command", () => {
-  const fullScreenApi = (adapter: OrcaAdapter, url: () => string | null) =>
+  const fullScreenApi = (adapter: OrcaAdapter, url: (route?: string) => string | null) =>
     createApi({ adapter, store: null as never, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [], browser: { url, open: async () => undefined } });
 
   const focused = async () => ({ workspaceId: "repo-1::/work/web", branch: "main", displayName: "web", terminals: [] });
@@ -291,29 +292,38 @@ describe("the full screen command", () => {
     const calls: string[][] = [];
     const adapter = { focusedWorkspace: focused, listWorkspaces, runCli: async (args: string[]) => (calls.push(args), {}) } as unknown as OrcaAdapter;
     const api = fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter");
-    expect(await api.openFullScreen()).toEqual({ ok: true, url: "http://127.0.0.1:9/token/counter" });
+    expect(await api.openFullScreen({})).toEqual({ ok: true, url: "http://127.0.0.1:9/token/counter" });
     // `--worktree active` resolves through the caller's folder, and the worker's folder is in no workspace.
     expect(calls).toEqual([["tab", "create", "--url", "http://127.0.0.1:9/token/counter", "--worktree", "path:/work/web", "--focus"]]);
+  });
+
+  it("opens the ledger when asked for it, and the counter for a page the shop does not have", async () => {
+    const opened: string[] = [];
+    const adapter = { focusedWorkspace: focused, listWorkspaces, runCli: async (args: string[]) => (opened.push(args[3]!), {}) } as unknown as OrcaAdapter;
+    const api = fullScreenApi(adapter, (route) => `http://127.0.0.1:9/token/${route ?? "counter"}`);
+    await api.openFullScreen({ screen: "ledger" });
+    await api.openFullScreen({ screen: "../settings" });
+    expect(opened).toEqual(["http://127.0.0.1:9/token/ledger", "http://127.0.0.1:9/token/counter"]);
   });
 
   it("finds the path in a `<repo>::<path>` id when workspace.list does not list it", async () => {
     const calls: string[][] = [];
     const adapter = { focusedWorkspace: async () => ({ workspaceId: "repo-2::/work/api", branch: "main", displayName: "api", terminals: [] }), listWorkspaces: async () => [], runCli: async (args: string[]) => (calls.push(args), {}) } as unknown as OrcaAdapter;
-    await fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter").openFullScreen();
+    await fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter").openFullScreen({});
     expect(calls[0]).toContain("path:/work/api");
   });
 
   it("asks for a workspace when Orca shows none, and runs nothing", async () => {
     const calls: string[][] = [];
     const adapter = { focusedWorkspace: async () => null, listWorkspaces, runCli: async (args: string[]) => (calls.push(args), {}) } as unknown as OrcaAdapter;
-    const result = await fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter").openFullScreen();
+    const result = await fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter").openFullScreen({});
     expect(result).toMatchObject({ ok: false, error: "Open a workspace in Orca first: the counter opens as a tab of the workspace you are in." });
     expect(calls).toEqual([]);
   });
 
   it("reports the address and the cause when the tab can't be created", async () => {
     const adapter = { focusedWorkspace: focused, listWorkspaces, runCli: async () => { throw new Error("no desktop"); } } as unknown as OrcaAdapter;
-    const result = await fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter").openFullScreen();
+    const result = await fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter").openFullScreen({});
     expect(result.ok).toBe(false);
     expect(result.url).toBe("http://127.0.0.1:9/token/counter");
     expect(result.error).toContain("no desktop");
@@ -321,14 +331,14 @@ describe("the full screen command", () => {
 
   it("says the view is not ready before the server listens", async () => {
     const adapter = { runCli: async () => ({}) } as unknown as OrcaAdapter;
-    expect(await fullScreenApi(adapter, () => null).openFullScreen()).toEqual({ ok: false, error: "The browser view is not available yet; try again in a moment." });
+    expect(await fullScreenApi(adapter, () => null).openFullScreen({})).toEqual({ ok: false, error: "The browser view is not available yet; try again in a moment." });
   });
 
   it("says the view did not start when the server never listened", async () => {
     const calls: string[][] = [];
     const adapter = { runCli: async (args: string[]) => (calls.push(args), {}) } as unknown as OrcaAdapter;
     const api = createApi({ adapter, store: null as never, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [], browser: { url: () => null, open: async () => undefined, failed: () => true } });
-    expect(await api.openFullScreen()).toEqual({ ok: false, error: "The browser view did not start; see the plugin log." });
+    expect(await api.openFullScreen({})).toEqual({ ok: false, error: "The browser view did not start; see the plugin log." });
     expect(calls).toEqual([]);
   });
 });

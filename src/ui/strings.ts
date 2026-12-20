@@ -442,6 +442,12 @@ export const STRINGS = {
   "shop": {
    "screens": "Screens",
    "counter": "Counter",
+   "screen": {
+    "counter": "Counter",
+    "floor": "Floor",
+    "dock": "Dock",
+    "ledger": "Ledger"
+   },
    "updated": "updated {{ago}}",
    "loading": "Reading the shop…",
    "loadFailed": "Could not read the shop: {{error}}",
@@ -653,6 +659,8 @@ export const STRINGS = {
    "tabs": {
     "counter": "Counter",
     "ticket": "Ticket",
+    "floor": "Floor",
+    "dock": "Dock",
     "start": "Start",
     "teams": "Teams"
    },
@@ -738,6 +746,89 @@ export const STRINGS = {
    "loading": "Loading…",
    "error": "Something went wrong: {{error}}",
    "retry": "Retry"
+  },
+  "floor": {
+   "title": "The floor",
+   "cap": "{{inUse}} of {{max}} hands at work",
+   "commissions_one": "{{count}} commission",
+   "commissions_other": "{{count}} commissions",
+   "empty": "No projects yet. Add one in Orca and start a commission.",
+   "emptyRoom": "Nobody here. Released hands go home; the cap counts the rest.",
+   "foreman": "Foreman",
+   "pose": {
+    "working": "at the bench, working",
+    "waits": "hand raised: waits on you",
+    "failed": "stopped: failed",
+    "idle": "off the bench, idle"
+   },
+   "ticket": "Open the ticket",
+   "pickHint": "Pick a figure to see who it is."
+  },
+  "dock": {
+   "title": "The dock",
+   "hint": "open issues, pull requests and CI per project, read once a minute",
+   "noProjects": "No git projects in Orca yet.",
+   "noRepo": "no GitHub remote",
+   "counts": "{{issues}} issues, {{prs}} PRs",
+   "checked": "last read {{ago}}",
+   "issues": "Issues",
+   "prs": "Pull requests",
+   "ci": "CI",
+   "none": "None open.",
+   "opened": "opened {{ago}}",
+   "onTicket": "on its ticket",
+   "outside": "outside the shop",
+   "draft": "draft",
+   "review": "your review",
+   "commission": "Commission it",
+   "commissionAsk": "Start a fix commission for #{{number}} in {{project}}? A foreman and its hands start working on it now.",
+   "rerun": "Rerun once",
+   "rerunAsk": "Rerun the failed jobs on {{branch}}? Once per commit.",
+   "checks": {
+    "pass": "checks green",
+    "fail": "checks red",
+    "pending": "checks running",
+    "none": "no checks"
+   },
+   "status": {
+    "queued": "queued",
+    "in_progress": "running"
+   },
+   "conclusion": {
+    "success": "green",
+    "failure": "red",
+    "cancelled": "cancelled",
+    "timed_out": "timed out",
+    "startup_failure": "failed to start",
+    "action_required": "needs approval"
+   }
+  },
+  "ledger": {
+   "title": "The ledger",
+   "hint": "the last four weeks",
+   "since": "since {{date}}: the ledger is younger than four weeks",
+   "accepted": "Accepted changes",
+   "reverts_one": "{{count}} reverted later",
+   "reverts_other": "{{count}} reverted later",
+   "revertsUnknown": "reverts unknown: GitHub could not be asked",
+   "ready": "From green to merged",
+   "readyNote": "median",
+   "ci": "CI heads that failed",
+   "ciNote": "{{infra}} more stopped by the runners, not the code",
+   "cost": "Per accepted change",
+   "costUnknown": "spend not counted: a session could not be read",
+   "tokens": "{{tokens}} fresh tokens",
+   "chartLabel": "Changes accepted and CI heads failed, week by week",
+   "weekAccepted": "{{count}} accepted",
+   "weekCi": "{{failed}} of {{finished}} CI heads failed",
+   "thisWeek": "this week",
+   "keyAccepted": "accepted",
+   "keyFailed": "CI heads failed",
+   "keyFinished": "CI heads finished",
+   "steps": "Steps that failed most",
+   "fails_one": "once",
+   "fails_other": "{{count}} times",
+   "noSteps": "No failed step recorded yet: a step is recorded when a shop PR's CI fails on it."
   }
  },
  "zh": {
@@ -1180,6 +1271,12 @@ export const STRINGS = {
   "shop": {
    "screens": "页面",
    "counter": "柜台",
+   "screen": {
+    "counter": "柜台",
+    "floor": "车间",
+    "dock": "码头",
+    "ledger": "账本"
+   },
    "updated": "{{ago}}更新",
    "loading": "正在读取工坊…",
    "loadFailed": "无法读取工坊：{{error}}",
@@ -1391,6 +1488,8 @@ export const STRINGS = {
    "tabs": {
     "counter": "柜台",
     "ticket": "工单",
+    "floor": "车间",
+    "dock": "码头",
     "start": "开始",
     "teams": "团队"
    },
@@ -1476,6 +1575,89 @@ export const STRINGS = {
    "loading": "加载中…",
    "error": "出错了：{{error}}",
    "retry": "重试"
+  },
+  "floor": {
+   "title": "车间",
+   "cap": "{{inUse}} / {{max}} 名帮手在工作",
+   "commissions_one": "{{count}} 个委托",
+   "commissions_other": "{{count}} 个委托",
+   "empty": "还没有项目。在 Orca 中添加一个并开始委托。",
+   "emptyRoom": "这里没人。已释放的帮手回家了；上限只计其余的。",
+   "foreman": "工头",
+   "pose": {
+    "working": "在工作台前工作",
+    "waits": "举手：等你处理",
+    "failed": "停下：失败",
+    "idle": "离开工作台，空闲"
+   },
+   "ticket": "打开工单",
+   "pickHint": "点一个人物，看看是谁。"
+  },
+  "dock": {
+   "title": "码头",
+   "hint": "每个项目的未关闭议题、拉取请求和 CI，每分钟读取一次",
+   "noProjects": "Orca 中还没有 git 项目。",
+   "noRepo": "没有 GitHub 远程仓库",
+   "counts": "{{issues}} 个议题，{{prs}} 个 PR",
+   "checked": "上次读取 {{ago}}",
+   "issues": "议题",
+   "prs": "拉取请求",
+   "ci": "CI",
+   "none": "没有未关闭的。",
+   "opened": "{{ago}}创建",
+   "onTicket": "已在工单上",
+   "outside": "不在工坊内",
+   "draft": "草稿",
+   "review": "等你审查",
+   "commission": "委托处理",
+   "commissionAsk": "为 {{project}} 的 #{{number}} 开始一个修复委托？工头和帮手会立即开始处理。",
+   "rerun": "重跑一次",
+   "rerunAsk": "重跑 {{branch}} 上失败的任务？每个提交只能一次。",
+   "checks": {
+    "pass": "检查通过",
+    "fail": "检查失败",
+    "pending": "检查运行中",
+    "none": "没有检查"
+   },
+   "status": {
+    "queued": "排队中",
+    "in_progress": "运行中"
+   },
+   "conclusion": {
+    "success": "通过",
+    "failure": "失败",
+    "cancelled": "已取消",
+    "timed_out": "超时",
+    "startup_failure": "启动失败",
+    "action_required": "需要批准"
+   }
+  },
+  "ledger": {
+   "title": "账本",
+   "hint": "最近四周",
+   "since": "自 {{date}} 起：账本还不满四周",
+   "accepted": "已接受的变更",
+   "reverts_one": "之后有 {{count}} 个被回滚",
+   "reverts_other": "之后有 {{count}} 个被回滚",
+   "revertsUnknown": "回滚数未知：无法查询 GitHub",
+   "ready": "从通过到合并",
+   "readyNote": "中位数",
+   "ci": "失败的 CI 提交",
+   "ciNote": "另有 {{infra}} 个因运行器而停止，不是代码问题",
+   "cost": "每个已接受变更",
+   "costUnknown": "花费未计：有会话无法读取",
+   "tokens": "{{tokens}} 个新 token",
+   "chartLabel": "每周已接受的变更与失败的 CI 提交",
+   "weekAccepted": "已接受 {{count}} 个",
+   "weekCi": "{{finished}} 个 CI 提交中 {{failed}} 个失败",
+   "thisWeek": "本周",
+   "keyAccepted": "已接受",
+   "keyFailed": "CI 提交失败",
+   "keyFinished": "CI 提交完成",
+   "steps": "失败最多的步骤",
+   "fails_one": "一次",
+   "fails_other": "{{count}} 次",
+   "noSteps": "还没有记录到失败的步骤：工坊的 PR 在某一步 CI 失败时才会记录。"
   }
  }
 } as const;

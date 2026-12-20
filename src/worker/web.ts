@@ -15,16 +15,26 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { toJson } from "../shared/json";
+import { SCREENS } from "../shared/pages";
 import type { Api } from "./api";
 
 /** A request handler of the frames' API (`api.<name>`), as the panel calls it. */
 export type WebHandler = (input: unknown) => Promise<unknown>;
 
-/** The calls the counter and the ticket make (`call(...)` in src/ui), the only ones served to a browser: reading
- *  the board, tickets and runs, focusing an agent, confirming a brief, changing a session's mode, answering a permission
- *  or a foreman's question, messaging the foreman and ending a commission. The token, the server's Host check and
- *  JSON-only bodies keep other pages out. Starting commissions, presets and team editing stay in Orca for this release. */
-export const BROWSER_CALLS = { board: true, ticket: true, runDetail: true, focus: true, confirmBrief: true, setMode: true, say: true, answer: true, answerQuestion: true, endSession: true } as const satisfies Partial<Record<keyof Api, true>>;
+/** The calls the full-screen pages make (`call(...)` in src/ui), the only ones served to a browser: reading the
+ *  board, tickets, runs, the floor, the dock and the ledger, focusing an agent, confirming a brief, changing a session's
+ *  mode, answering a permission or a foreman's question, messaging the foreman, ending a commission, and the dock's two
+ *  actions. The token, the server's Host check and JSON-only bodies keep other pages out. A commission starts from a
+ *  browser only through `commissionIssue` (an open issue the dock listed, the `fix` preset, a request built from the
+ *  issue alone); the general `start`, presets and team editing stay in Orca. */
+export const BROWSER_CALLS = {
+  board: true, ticket: true, runDetail: true, floor: true, dock: true, ledger: true,
+  focus: true, confirmBrief: true, setMode: true, say: true, answer: true, answerQuestion: true, endSession: true,
+  commissionIssue: true, rerunOnce: true,
+} as const satisfies Partial<Record<keyof Api, true>>;
+
+/** The pages served under the token besides a ticket (`c/<lead>`). */
+const PAGES: ReadonlySet<string> = new Set(SCREENS);
 
 /** The handler a browser may call for `name`, from the frames' API; undefined for any call outside BROWSER_CALLS. */
 export function browserHandler(api: Readonly<Record<string, unknown>>, name: string): WebHandler | undefined {
@@ -207,7 +217,7 @@ export function startWebServer(deps: WebDeps, options: WebOptions = {}): WebServ
       return void response.end();
     }
     const leadId = kind === "c" && rest.length === 1 ? decoded(rest[0]!) : null;
-    if (request.method === "GET" && ((kind === "counter" && rest.length === 0) || (leadId !== null && LEAD_ID.test(leadId)))) {
+    if (request.method === "GET" && ((kind !== undefined && PAGES.has(kind) && rest.length === 0) || (leadId !== null && LEAD_ID.test(leadId)))) {
       // The build writes dist/app.html; until it does, say so plainly instead of answering with a generic 500.
       const html = await readFile(deps.appHtml, "utf8").catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return null;

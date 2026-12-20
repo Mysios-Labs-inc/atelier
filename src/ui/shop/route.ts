@@ -1,6 +1,9 @@
-// Which full-screen page a path names: the counter at `/<token>/counter`, a commission's ticket at `/<token>/c/<leadId>`.
+// Which full-screen page a path names: the counter at `/<token>/counter` (and the floor, the dock and the ledger beside
+// it), a commission's ticket at `/<token>/c/<leadId>`.
 
-export type Route = { screen: "counter" } | { screen: "ticket"; leadId: string };
+import { screenOf, type Screen } from "../../shared/pages";
+
+export type Route = { screen: Screen } | { screen: "ticket"; leadId: string };
 
 /** The screen a path names, and the token's folder the links resolve against. The dev harness, served from a file,
  *  names its route in `window.__ROUTE` instead (dev/fake-app-orca.js); pass it as `named`. */
@@ -18,6 +21,8 @@ export function routeOf(path: string, named: unknown = Reflect.get(globalThis, "
     }
     return { route: { screen: "ticket", leadId }, base: harness ? "" : ticket[1]! };
   }
-  const counter = /^(.*\/)counter\/?$/.exec(path);
-  return { route: { screen: "counter" }, base: counter ? counter[1]! : "" };
+  const page = /^(.*\/)(\w+)\/?$/.exec(harness ? `/${harness}` : path);
+  const screen = screenOf(page?.[2]);
+  if (page && screen) return { route: { screen }, base: harness ? "" : page[1]! };
+  return { route: { screen: "counter" }, base: "" };
 }

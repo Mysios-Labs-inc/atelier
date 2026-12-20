@@ -24,6 +24,7 @@ import { Store } from "./store";
 import { seedPresets, teamOfLead } from "./teams";
 import { adoptVersionData, versionSockets } from "./versions";
 import { createTailnetCounter, loadTailnetToken } from "./tailnet";
+import { loadBrowserKey, saveBrowserKey } from "./browser-key";
 import { browserHandler, openInBrowser, startWebServer } from "./web";
 
 const pluginRoot = (() => {
@@ -75,12 +76,22 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     await store.load();
     return store.get(runId)?.leadAgentId ?? null;
   };
+  // Its key and port are kept across worker restarts (a plugin update) so open pages keep working; the worker's parent
+  // process is the Orca it runs under, which an update keeps and a restart of Orca replaces, so a new Orca gets a new key.
+  const browserLog = (message: string) => orca.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`);
+  const browserKey = loadBrowserKey(dataDir(pluginRoot), process.ppid, browserLog);
   const web = startWebServer({
     appHtml: join(pluginRoot, "dist", "app.html"),
     leadOfRun,
     handler: (name) => browserHandler(api, name),
     log: (message) => orca.log(message),
-  });
+  }, { token: browserKey.token, port: browserKey.port ?? 0, portFallback: true });
+  // Saved with the port it got and the token it serves (a new one if the saved port was taken). A failed listen was
+  // logged by the server and keeps the old file.
+  void web.ready.then(() => {
+    const port = web.port();
+    if (port !== null) saveBrowserKey(dataDir(pluginRoot), { token: web.token(), port }, process.ppid, browserLog);
+  }, () => undefined);
 
   // ----- Panels: one request handler per API method; changes are pushed so panels refresh.
   // A preset saved in the team editor reaches the panels as a change too.

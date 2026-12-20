@@ -67,9 +67,9 @@ export function tailnetHosts(address: string): (host: string | undefined, port: 
 }
 
 /** 24 random bytes in base64url make 32 characters; anything else in the file is not a token this code wrote. */
-const TOKEN_SHAPE = /^[A-Za-z0-9_-]{32}$/;
+export const TOKEN_SHAPE = /^[A-Za-z0-9_-]{32}$/;
 
-function errorCode(error: unknown): string | undefined {
+export function errorCode(error: unknown): string | undefined {
   return error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : undefined;
 }
 
@@ -99,13 +99,20 @@ export function loadTailnetToken(dir: string, log: (message: string) => void = (
   }
   if (text !== null) log(`the tailnet token file ${path} does not hold a token; replacing it with a new one, so the old link stops working`);
   const token = randomBytes(24).toString("base64url");
+  writePrivate(dir, "tailnet-token", `${token}\n`);
+  return token;
+}
+
+/** Writes `<dir>/<name>` private to this user (mode 0600): beside the old file first, then renamed over it, so a reader
+ *  never sees half of it. Throws when it can't be written. */
+export function writePrivate(dir: string, name: string, text: string): void {
   mkdirSync(dir, { recursive: true });
-  const temp = join(dir, `.tailnet-token.${process.pid}.tmp`);
+  const temp = join(dir, `.${name}.${process.pid}.tmp`);
   try {
-    writeFileSync(temp, `${token}\n`, { mode: 0o600 });
+    writeFileSync(temp, text, { mode: 0o600 });
     // `mode` only applies to a new file; a temp file left by a crashed start may be looser.
     chmodSync(temp, 0o600);
-    renameSync(temp, path);
+    renameSync(temp, join(dir, name));
   } catch (error) {
     try {
       unlinkSync(temp);
@@ -114,7 +121,6 @@ export function loadTailnetToken(dir: string, log: (message: string) => void = (
     }
     throw error;
   }
-  return token;
 }
 
 /** The part of a web server the controller uses (a `WebServer`; tests pass their own). */

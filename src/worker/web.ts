@@ -3,8 +3,11 @@
 // events. `/<token>/counter` is the counter, `/<token>/c/<lead>` a commission's ticket (the same app page, which routes
 // on the path), and `/<token>/report/<run>` sends an old run link on to that run's ticket. Anyone who can open the
 // URL can do what these pages can (read sessions and runs, focus agents, confirm briefs, answer, message and end
-// commissions), so the token is the key. The loopback server's token is made when the worker starts, kept only in
-// memory, and given out only to this user's own panel and `atelier`. The opt-in tailnet server (see tailnet.ts) is the
+// commissions), so the token is the key. The loopback server's token and port are kept in a file private to this user
+// (browser-key.ts) so open pages survive a plugin update; a new Orca, or a saved port another program took, makes a new
+// token (open pages keep calling the old port, and must not hand a live token to whatever listens there now). Left
+// open by that design: a program that binds the port in the moment between the old worker and the new one sees the
+// token once. They are given out only to this user's own panel and `atelier`. The opt-in tailnet server (see tailnet.ts) is the
 // same server on the Tailscale address with a token kept in a file, so a phone's bookmark survives a restart.
 import { execFile } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -49,6 +52,10 @@ export interface WebServer {
   failed(): boolean;
   /** Why it failed to listen (for example the port is in use); null until it does. */
   error(): string | null;
+  /** The port it listens on; null before it does. */
+  port(): number | null;
+  /** The token in its URLs: the one it was given, or a new one if it had to leave the port it was given. */
+  token(): string;
   /** Tells the open browser reports what changed, as Orca's `panels.post("changed")` tells the frames. */
   post(event: string, data: unknown): void;
   close(): void;
@@ -154,17 +161,21 @@ export interface WebOptions {
   host?: string;
   /** 0 picks a free port. */
   port?: number;
+  /** When `port` is taken, listen on a free one instead of failing, under a new token (the loopback server: a saved
+   *  port is only a wish, and pages still calling the old one must not reach a live token there). */
+  portFallback?: boolean;
   /** The key in the URL. */
   token?: string;
   /** Which Host headers to answer, given the port it listens on. Only this machine's own address by default. */
   acceptHost?: (host: string | undefined, port: number) => boolean;
 }
 
-/** Starts the server. By default: a free port of 127.0.0.1, a token that is new every time the worker starts, and only
- *  Host `127.0.0.1:<port>`. The tailnet counter passes its own address, port, saved token and Host names. */
+/** Starts the server. By default: a free port of 127.0.0.1, a new token, and only Host `127.0.0.1:<port>`. The loopback
+ *  server passes its saved token and port (with `portFallback`); the tailnet counter its own address, port, saved token
+ *  and Host names. */
 export function startWebServer(deps: WebDeps, options: WebOptions = {}): WebServer {
   const host = options.host ?? "127.0.0.1";
-  const token = options.token ?? randomBytes(24).toString("base64url");
+  let token = options.token ?? randomBytes(24).toString("base64url");
   const acceptHost = options.acceptHost ?? ((given, listening) => given === `127.0.0.1:${listening}`);
   const clients = new Set<ServerResponse>();
   let port: number | null = null;
@@ -183,7 +194,8 @@ export function startWebServer(deps: WebDeps, options: WebOptions = {}): WebServ
     if (port === null || !acceptHost(request.headers.host, port)) return send(response, 403, "text/plain; charset=utf-8", "Forbidden.");
     const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
     const [given, kind, ...rest] = url.pathname.split("/").filter(Boolean);
-    // A page kept open across a worker restart has the old token: say so (same status, so nothing else is told apart).
+    // A page kept open across an Orca restart (or a port fallback) has an old token: say so (same status, so nothing else
+    // is told apart).
     if (!given || !sameToken(given, token)) return send(response, 404, "text/plain; charset=utf-8", "This page is from an earlier Atelier session. Reopen it with Atelier: Open full screen.");
     const base = `/${token}`;
     if (request.method === "GET" && kind === undefined) {
@@ -243,19 +255,36 @@ export function startWebServer(deps: WebDeps, options: WebOptions = {}): WebServ
     return send(response, 404, "text/plain; charset=utf-8", "Not found.");
   }
 
-  server.on("error", (error) => deps.log(`browser report: ${String(error)}`));
   // The executor form: the plugin targets Node 20 (ES2023), which has no Promise.withResolvers.
   const ready = new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(options.port ?? 0, host, () => {
-      port = (server.address() as AddressInfo).port;
-      resolve();
-    });
+    const listen = (wanted: number, fallback: boolean) => {
+      const failed = (error: Error) => {
+        server.off("listening", listening);
+        if (fallback && "code" in error && error.code === "EADDRINUSE") {
+          token = randomBytes(24).toString("base64url");
+          deps.log(`browser report: port ${wanted} is taken; listening on a free one under a new key (pages opened before need reopening)`);
+          listen(0, false);
+        } else reject(error);
+      };
+      const listening = () => {
+        server.off("error", failed);
+        // Errors from here on are the running server's; one before this is the listen's, logged once below.
+        server.on("error", (error) => deps.log(`browser report: ${String(error)}`));
+        port = (server.address() as AddressInfo).port;
+        resolve();
+      };
+      server.once("error", failed);
+      server.once("listening", listening);
+      server.listen(wanted, host);
+    };
+    const wanted = options.port ?? 0;
+    listen(wanted, options.portFallback === true && wanted !== 0);
   });
-  // A failed listen is logged by the error handler above; `ready` lets a caller wait on it.
+  // `ready` lets a caller wait on the listen; a failed one is logged here, once.
   ready.catch((error: unknown) => {
     listenFailed = true;
     listenError = error instanceof Error ? error.message : String(error);
+    deps.log(`browser report: could not listen: ${listenError}`);
   });
   // Keep the event streams open through idle proxies and sleeping laptops.
   const ping = setInterval(() => {
@@ -267,6 +296,8 @@ export function startWebServer(deps: WebDeps, options: WebOptions = {}): WebServ
     ready,
     failed: () => listenFailed,
     error: () => listenError,
+    port: () => port,
+    token: () => token,
     url: (route) => (port === null ? null : `http://${host}:${port}/${token}/${route ?? "counter"}`),
     post(event, data) {
       const line = `data: ${JSON.stringify({ event, data })}\n\n`;

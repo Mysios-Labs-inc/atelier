@@ -1,5 +1,6 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -109,6 +110,30 @@ describe("the browser report server", () => {
     expect((await hit(`${origin}/${TOKEN}`)).status).toBe(308);
     expect((await hit(`${origin}/${TOKEN}/`)).status).toBe(308);
     expect((await hit(`${origin}/${TOKEN}/nope`)).status).toBe(404);
+  });
+
+  it("listens on a free port when the saved one is taken, so the counter still opens; without the fallback it fails", async () => {
+    const blocker = createNetServer();
+    await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
+    const taken = (blocker.address() as AddressInfo).port;
+    try {
+      const dir = mkdtempSync(join(tmpdir(), "oat-web-"));
+      const html = join(dir, "app.html");
+      writeFileSync(html, `<!doctype html><html><head></head><body><div id="root"></div><script>window.__counter = 1;</script></body></html>`);
+      const deps = { appHtml: html, leadOfRun: async () => null, handler: () => undefined, log: () => undefined };
+      web = startWebServer(deps, { token: TOKEN, port: taken, portFallback: true });
+      const url = await listening(web);
+      expect(web.port()).not.toBe(taken);
+      expect((await hit(url)).status).toBe(200);
+      // Open pages still call the taken port, so whatever listens there must not see a key that works: a new one.
+      expect(web.token()).not.toBe(TOKEN);
+      expect((await hit(url.replace(web.token(), TOKEN))).status).toBe(404);
+      web.close();
+      web = startWebServer(deps, { token: TOKEN, port: taken });
+      await expect(web.ready).rejects.toThrow(/EADDRINUSE/);
+    } finally {
+      blocker.close();
+    }
   });
 
   it("answers 503 with the missing file named when the counter is not built", async () => {

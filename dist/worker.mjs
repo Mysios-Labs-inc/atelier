@@ -9,7 +9,7 @@ var __export = (target, all) => {
 import { chmodSync as chmodSync4, realpathSync as realpathSync2, unlinkSync as unlinkSync3 } from "node:fs";
 import { createServer as createServer2 } from "node:net";
 import { homedir as homedir7, networkInterfaces } from "node:os";
-import { dirname as dirname5, join as join15 } from "node:path";
+import { dirname as dirname5, join as join16 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/shared/json.ts
@@ -14790,13 +14790,17 @@ function loadTailnetToken(dir, log = () => void 0) {
   }
   if (text2 !== null) log(`the tailnet token file ${path} does not hold a token; replacing it with a new one, so the old link stops working`);
   const token = randomBytes2(24).toString("base64url");
+  writePrivate(dir, "tailnet-token", `${token}
+`);
+  return token;
+}
+function writePrivate(dir, name2, text2) {
   mkdirSync4(dir, { recursive: true });
-  const temp = join14(dir, `.tailnet-token.${process.pid}.tmp`);
+  const temp = join14(dir, `.${name2}.${process.pid}.tmp`);
   try {
-    writeFileSync2(temp, `${token}
-`, { mode: 384 });
+    writeFileSync2(temp, text2, { mode: 384 });
     chmodSync3(temp, 384);
-    renameSync2(temp, path);
+    renameSync2(temp, join14(dir, name2));
   } catch (error2) {
     try {
       unlinkSync2(temp);
@@ -14804,7 +14808,6 @@ function loadTailnetToken(dir, log = () => void 0) {
     }
     throw error2;
   }
-  return token;
 }
 function createTailnetCounter(deps) {
   let running = null;
@@ -14903,9 +14906,47 @@ function createTailnetCounter(deps) {
   };
 }
 
+// src/worker/browser-key.ts
+import { randomBytes as randomBytes3 } from "node:crypto";
+import { readFileSync as readFileSync4 } from "node:fs";
+import { join as join15 } from "node:path";
+var FILE2 = "browser-key.json";
+function isSaved(value) {
+  if (!value || typeof value !== "object" || !("token" in value) || !("port" in value) || !("orca" in value)) return false;
+  const { token, port, orca: orca2 } = value;
+  return typeof token === "string" && TOKEN_SHAPE.test(token) && typeof port === "number" && Number.isInteger(port) && port > 0 && port < 65536 && typeof orca2 === "number" && Number.isInteger(orca2);
+}
+function loadBrowserKey(dir, orca2, log) {
+  const path = join15(dir, FILE2);
+  const fresh = (why) => {
+    log(`browser key: a new one (${why}); pages opened before need reopening`);
+    return { token: randomBytes3(24).toString("base64url"), port: null };
+  };
+  let saved = null;
+  try {
+    saved = JSON.parse(readFileSync4(path, "utf8"));
+  } catch (error2) {
+    if (errorCode(error2) === "ENOENT") return fresh("none saved yet");
+    return fresh(`${path} could not be read: ${String(error2)}`);
+  }
+  if (!isSaved(saved)) return fresh(`${path} does not hold a key`);
+  if (orca2 <= 1) return fresh("the worker has no Orca parent");
+  if (saved.orca !== orca2) return fresh("Orca restarted");
+  log(`browser key: kept from before this start, port ${saved.port}`);
+  return { token: saved.token, port: saved.port };
+}
+function saveBrowserKey(dir, key2, orca2, log) {
+  try {
+    writePrivate(dir, FILE2, `${JSON.stringify({ token: key2.token, port: key2.port, orca: orca2 })}
+`);
+  } catch (error2) {
+    log(`the browser key could not be saved (${String(error2)}); pages open now will need reopening after the next plugin update`);
+  }
+}
+
 // src/worker/web.ts
 import { execFile as execFile3 } from "node:child_process";
-import { randomBytes as randomBytes3, timingSafeEqual } from "node:crypto";
+import { randomBytes as randomBytes4, timingSafeEqual } from "node:crypto";
 import { readFile as readFile8 } from "node:fs/promises";
 import { createServer } from "node:http";
 var BROWSER_CALLS = { board: true, ticket: true, runDetail: true, focus: true, confirmBrief: true, setMode: true, say: true, answer: true, answerQuestion: true, endSession: true };
@@ -14994,7 +15035,7 @@ function send(response, status, type, body, extra = {}) {
 }
 function startWebServer(deps, options = {}) {
   const host = options.host ?? "127.0.0.1";
-  const token = options.token ?? randomBytes3(24).toString("base64url");
+  let token = options.token ?? randomBytes4(24).toString("base64url");
   const acceptHost = options.acceptHost ?? ((given, listening) => given === `127.0.0.1:${listening}`);
   const clients = /* @__PURE__ */ new Set();
   let port = null;
@@ -15063,17 +15104,33 @@ function startWebServer(deps, options = {}) {
     }
     return send(response, 404, "text/plain; charset=utf-8", "Not found.");
   }
-  server.on("error", (error2) => deps.log(`browser report: ${String(error2)}`));
   const ready = new Promise((resolve2, reject) => {
-    server.once("error", reject);
-    server.listen(options.port ?? 0, host, () => {
-      port = server.address().port;
-      resolve2();
-    });
+    const listen = (wanted2, fallback) => {
+      const failed2 = (error2) => {
+        server.off("listening", listening);
+        if (fallback && "code" in error2 && error2.code === "EADDRINUSE") {
+          token = randomBytes4(24).toString("base64url");
+          deps.log(`browser report: port ${wanted2} is taken; listening on a free one under a new key (pages opened before need reopening)`);
+          listen(0, false);
+        } else reject(error2);
+      };
+      const listening = () => {
+        server.off("error", failed2);
+        server.on("error", (error2) => deps.log(`browser report: ${String(error2)}`));
+        port = server.address().port;
+        resolve2();
+      };
+      server.once("error", failed2);
+      server.once("listening", listening);
+      server.listen(wanted2, host);
+    };
+    const wanted = options.port ?? 0;
+    listen(wanted, options.portFallback === true && wanted !== 0);
   });
   ready.catch((error2) => {
     listenFailed = true;
     listenError = error2 instanceof Error ? error2.message : String(error2);
+    deps.log(`browser report: could not listen: ${listenError}`);
   });
   const ping = setInterval(() => {
     for (const client of clients) client.write(": ping\n\n");
@@ -15083,6 +15140,8 @@ function startWebServer(deps, options = {}) {
     ready,
     failed: () => listenFailed,
     error: () => listenError,
+    port: () => port,
+    token: () => token,
     url: (route2) => port === null ? null : `http://${host}:${port}/${token}/${route2 ?? "counter"}`,
     post(event, data) {
       const line = `data: ${JSON.stringify({ event, data })}
@@ -15104,9 +15163,9 @@ function startWebServer(deps, options = {}) {
 var pluginRoot = (() => {
   const here = dirname5(fileURLToPath(import.meta.url));
   try {
-    return realpathSync2(join15(here, ".."));
+    return realpathSync2(join16(here, ".."));
   } catch {
-    return join15(here, "..");
+    return join16(here, "..");
   }
 })();
 var locale = "en";
@@ -15122,8 +15181,8 @@ async function activate(orca2) {
   const store2 = new Store(dataDir(pluginRoot));
   await store2.load();
   void seedLedger(store2.dir, ledgerFromRuns(store2.allRuns(), (leadId) => store2.lead(leadId)?.projectName ?? "")).catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} could not start the board's ledger: ${String(error2)}`));
-  initCollaboration(adapter, store2, (lead) => teamOfLead(orca2, lead), join15(pluginRoot, "bin", "atelier-team"));
-  void seedPresets(orca2, join15(pluginRoot, "presets")).then(({ added, skipped }) => {
+  initCollaboration(adapter, store2, (lead) => teamOfLead(orca2, lead), join16(pluginRoot, "bin", "atelier-team"));
+  void seedPresets(orca2, join16(pluginRoot, "presets")).then(({ added, skipped }) => {
     if (added.length) orca2.log(`${PLUGIN_MESSAGE_PREFIX} added the shipped presets: ${added.join(", ")}`);
     if (skipped.length) orca2.log(`${PLUGIN_MESSAGE_PREFIX} kept your own presets named ${skipped.join(", ")} instead of the shipped ones`);
   }).catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} could not add the shipped presets: ${String(error2)}`));
@@ -15138,12 +15197,18 @@ async function activate(orca2) {
     await store2.load();
     return store2.get(runId)?.leadAgentId ?? null;
   };
+  const browserLog = (message) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`);
+  const browserKey = loadBrowserKey(dataDir(pluginRoot), process.ppid, browserLog);
   const web = startWebServer({
-    appHtml: join15(pluginRoot, "dist", "app.html"),
+    appHtml: join16(pluginRoot, "dist", "app.html"),
     leadOfRun,
     handler: (name2) => browserHandler(api, name2),
     log: (message) => orca2.log(message)
-  });
+  }, { token: browserKey.token, port: browserKey.port ?? 0, portFallback: true });
+  void web.ready.then(() => {
+    const port = web.port();
+    if (port !== null) saveBrowserKey(dataDir(pluginRoot), { token: web.token(), port }, process.ppid, browserLog);
+  }, () => void 0);
   const presetEdits = new PresetEdits(orca2, () => store2.onChange(null));
   void presetEdits.restore().catch(() => void 0);
   const tailnet = createTailnetCounter({
@@ -15154,7 +15219,7 @@ async function activate(orca2) {
     },
     interfaces: () => networkInterfaces(),
     loadToken: () => loadTailnetToken(dataDir(pluginRoot), (message) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`)),
-    start: (options) => startWebServer({ appHtml: join15(pluginRoot, "dist", "app.html"), leadOfRun, handler: (name2) => browserHandler(api, name2), log: (message) => orca2.log(message) }, options),
+    start: (options) => startWebServer({ appHtml: join16(pluginRoot, "dist", "app.html"), leadOfRun, handler: (name2) => browserHandler(api, name2), log: (message) => orca2.log(message) }, options),
     // `settings.onDidChange` is in Orca's worker API but not in OrcaWorker's typing (adapter.ts), so it is looked up, not assumed.
     watch: (handler) => {
       const subscribe = Reflect.get(orca2.settings, "onDidChange");

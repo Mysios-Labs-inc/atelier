@@ -11,6 +11,7 @@ import { t } from "../i18n";
 import { ProviderMark } from "../kit";
 import { call } from "../orca";
 import type { Place } from "./counter";
+import { Problem } from "./presets";
 import { routeOf } from "./route";
 import { chooseStart } from "./start-choice";
 import { Sketch } from "./states";
@@ -51,7 +52,7 @@ export function PresetChoice({ card, on, onPick }: { card: PresetCard; on: boole
         </span>
       )}
       {card.project ? <span className="s-note">{t("presets.inProject", { project: card.project })}</span> : null}
-      {blocked ? <span className="s-failed">{card.problems[0]}</span> : null}
+      {blocked ? <Problem as="span" raw={card.problems[0]!} /> : null}
     </button>
   );
 }

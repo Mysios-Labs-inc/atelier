@@ -45,9 +45,9 @@
     const permissionPrompt = ["Allow tool: bash", "Command: npm install express-rate-limit@7", "❯ Approve", "  Approve bash for this session", "  Deny"];
     // Order matters only for the look of the list: the board sorts its own waiting items.
     const waiting = [
-      { kind: "permission", leadId: "lead-api-1", terminalId: "t-builder2", project: "acme-api", commission: "Rate-limit the export endpoint", who: "builder#2", pr: null, brief: null, ci: null, detail: null, url: null, since: ago(4), prompt: { lines: permissionPrompt, truncated: false } },
+      { kind: "permission", leadId: "lead-api-1", terminalId: "t-builder2", project: "acme-api", commission: "Rate-limit the export endpoint", who: "builder#2", pr: null, brief: null, ci: null, detail: null, url: null, since: ago(4), prompt: { lines: permissionPrompt, truncated: false, options: 3 } },
       // A prompt longer than the card: the worker cuts it and the card offers only Deny.
-      { kind: "permission", leadId: "lead-web-1", terminalId: "t-deploy1", project: "acme-web", commission: "Fix the checkout totals", who: "deploy#1", pr: null, brief: null, ci: null, detail: null, url: null, since: ago(6), prompt: { lines: ["Allow tool: bash", "Command: ./scripts/migrate.sh --env staging \\", "  --tables orders,payments \\", "… 4 more rows", "❯ Approve", "  Approve bash for this session", "  Deny"], truncated: true } },
+      { kind: "permission", leadId: "lead-web-1", terminalId: "t-deploy1", project: "acme-web", commission: "Fix the checkout totals", who: "deploy#1", pr: null, brief: null, ci: null, detail: null, url: null, since: ago(6), prompt: { lines: ["Allow tool: bash", "Command: ./scripts/migrate.sh --env staging \\", "  --tables orders,payments \\", "… 4 more rows", "❯ Approve", "  Approve bash for this session", "  Deny"], truncated: true, options: 3 } },
       // "t-stale" is the terminal the fake refuses to answer (answer returns not-recognized below): a card whose agent moved on.
       { kind: "permission", leadId: "lead-web-1", terminalId: "t-stale", project: "acme-web", commission: "Fix the checkout totals", who: null, pr: null, brief: null, ci: null, detail: null, url: null, since: ago(12), prompt: null },
       { kind: "brief", leadId: "lead-api-1", terminalId: "lead-api-1", project: "acme-api", commission: "Rate-limit the export endpoint", who: null, pr: null, brief: "Rate-limit the export endpoint", ci: null, detail: null, url: null, since: ago(18), prompt: null },
@@ -110,9 +110,9 @@
     const at = (n) => crowdLeads[n];
     const wait = (n, kind, minutes, over = {}) => ({ kind, leadId: at(n).leadId, terminalId: `${at(n).leadId}-${kind}-${minutes}`, project: at(n).project, commission: at(n).title, who: null, pr: null, brief: null, ci: null, detail: null, url: null, since: ago(minutes), prompt: null, question: null, ...over });
     const waiting = [
-      wait(0, "permission", 3, { who: "api#2", prompt: { lines: permissionPrompt("npm install express-rate-limit@7"), truncated: false } }),
-      wait(3, "permission", 5, { who: "builder#1", prompt: { lines: permissionPrompt("pnpm test --filter checkout"), truncated: false } }),
-      wait(6, "permission", 8, { who: "pay#1", prompt: { lines: permissionPrompt("stripe fixtures load ./fixtures/cards.json"), truncated: false } }),
+      wait(0, "permission", 3, { who: "api#2", prompt: { lines: permissionPrompt("npm install express-rate-limit@7"), truncated: false, options: 3 } }),
+      wait(3, "permission", 5, { who: "builder#1", prompt: { lines: permissionPrompt("pnpm test --filter checkout"), truncated: false, options: 3 } }),
+      wait(6, "permission", 8, { who: "pay#1", prompt: { lines: permissionPrompt("stripe fixtures load ./fixtures/cards.json"), truncated: false, options: 3 } }),
       wait(1, "permission", 14, { who: "audit#1" }),
       wait(4, "question", 11, { question: { id: "q-dark", text: "Ship dark mode behind a flag, or on for everyone?", options: [{ label: "Behind a flag", detail: "Turn it on next week" }, { label: "On for everyone", detail: null }], recommended: 0 } }),
       wait(7, "question", 25, { question: { id: "q-pdf", text: "Keep the old footer for invoices sent before today?", options: [{ label: "Keep it", detail: null }, { label: "Redo them all", detail: "About 4,000 PDFs" }], recommended: 0 } }),
@@ -373,7 +373,7 @@
         card("fix", { goal: "Reproduce one defect, fix it where it starts, prove it with a test that fails without the fix.", hands: [presetHand("builder", "omp", "@task"), presetHand("investigator", "omp", "@task")] }),
         card("feature", { goal: "Name the data shape, split into independent pieces, prove each with the checks that cover it.", mode: "shared", hands: [presetHand("api", "claude", "claude-sonnet-5-5", true), presetHand("web", "codex", "gpt-5.6", true), presetHand("builder", "omp", "@task")] }),
         card("review", { goal: "A scout reads, reviewers try to break the change; only proven findings are kept.", foreman: { agent: "omp", model: "@plan", effort: "high" }, hands: [presetHand("scout", "omp", "@smol"), presetHand("lens", "gemini", "gemini-3-pro")] }),
-        card("debug", { goal: "Hypotheses written down and tested directly.", foreman: { agent: "omp", model: "@slow", effort: null }, hands: [presetHand("racer", "omp", "@task")], problems: ["roles[0].folders: the folder web/ is not in this project"] }),
+        card("debug", { goal: "Hypotheses written down and tested directly.", foreman: { agent: "omp", model: "@slow", effort: null }, hands: [presetHand("racer", "omp", "@task")], problems: ["roles.0.folders: Invalid input: expected array, received string"] }),
         ...(unreadable ? [{ ...card("future", { hands: [], foreman: { agent: "", model: null, effort: null }, problems: ["This version of Atelier can't read this stored preset (team.version: Invalid literal value, expected 1). It is kept as it is: update Atelier, or delete it."] }), unreadable: true }] : []),
         { ...card("web team", { mode: "auto", hands: [presetHand("ui", "claude", "claude-opus-5-5", true)] }), key: "file:acme-web:.agents/teams/web.team.json", kind: "project", project: "acme-web", file: ".agents/teams/web.team.json", id: null },
       ],
@@ -411,7 +411,7 @@
   const api = {
     presetCards,
     // A request mentioning "fail" is refused, to show how the screen says why.
-    commission: ({ request }) => (String(request).includes("fail") ? { ok: false, error: "The preset debug can't start: roles[0].folders: the folder web/ is not in this project." } : { ok: true, leadId: "lead-team-1" }),
+    commission: ({ request }) => (String(request).includes("fail") ? { ok: false, error: "The preset \"debug\" can't start as it is: roles.0.folders: Invalid input: expected array, received string" } : { ok: true, leadId: "lead-team-1" }),
     state: appState,
     start: () => ({ terminalId: "lead-team-1", workspaceId: null, path: "/work/acme-web", team: "the preset \"fix\"" }),
     adopt: () => ({ ok: true }),

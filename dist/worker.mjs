@@ -10985,7 +10985,7 @@ function recognizePrompt(agent, lines) {
   const truncated = prompt.details.length > room;
   const kept = truncated ? prompt.details.slice(0, Math.max(0, room - 1)) : prompt.details;
   const details = truncated ? [...kept, `… ${prompt.details.length - kept.length} more rows`] : kept;
-  return { lines: [prompt.header, ...details, ...options].map((line) => maskSecrets(redactPaths(line.trimEnd()))), truncated };
+  return { lines: [prompt.header, ...details, ...options].map((line) => maskSecrets(redactPaths(line.trimEnd()))), truncated, options: options.length };
 }
 function answerKeys(agent, choice) {
   if (agent.trim().toLowerCase() !== "omp") return null;

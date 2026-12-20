@@ -9,7 +9,7 @@ import { plannerPrompt } from "../shared/planner";
 import { teamFileName, TEAMS_DIR } from "../shared/team";
 import { blankTeam, checkTeam, newPresetId, teamTitle, type Preset, type Team } from "../shared/team";
 import type { AppState, LeadView, MemberWorktreeView, PendingBriefView, ProjectView, RunDetail, RunView, StartInput } from "../shared/views";
-import { ledgerViewOf, handsAtWork, lanesOf, metricsOf, readySinceOf, redactPaths, revertedBy, waitingItems, type BoardLead, type BoardMetrics, type BoardView, type LedgerEntry } from "../shared/board";
+import { ledgerViewOf, handsAtWork, lanesOf, metricsOf, readySinceOf, redactPaths, revertedBy, waitingItems, type BoardLead, type BoardMetrics, type BoardView, type LedgerEntry, type PromptLines } from "../shared/board";
 import type { LedgerView } from "../shared/ledger-view";
 import { prCiView } from "../shared/ci";
 import { lifecycleOf, stampOf } from "../shared/lifecycle";
@@ -754,7 +754,7 @@ export function createApi(deps: ApiDeps) {
    * "unreadable" when the screen could not be read (the first failure per terminal is logged). The counter shows an
    * unreadable screen as no prompt and offers "Open terminal"; typing to the foreman refuses it.
    */
-  async function promptOf(terminalId: string): Promise<{ lines: string[]; truncated: boolean } | null | "unreadable"> {
+  async function promptOf(terminalId: string): Promise<PromptLines | null | "unreadable"> {
     const agent = agentOf(terminalId);
     // An agent whose keys are unknown never gets a button, so its screen is not read; a chat has no screen prompt (it
     // takes words as a message), so it has none to read either.
@@ -953,7 +953,7 @@ export function createApi(deps: ApiDeps) {
       const readySince = readySinceOf(ledger);
       // Each agent stopped on a permission is read once, in parallel; a failed read is no prompt (the counter then offers
       // "Open terminal").
-      const prompts = new Map<string, { lines: string[]; truncated: boolean }>();
+      const prompts = new Map<string, PromptLines>();
       const stoppedSince = new Map<string, string>();
       await Promise.all(waitingItems(leads, readySince).filter((item) => item.kind === "permission").map(async (item) => {
         const agent = adapter.agents.get(item.terminalId);

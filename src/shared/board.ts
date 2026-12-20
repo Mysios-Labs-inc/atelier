@@ -37,6 +37,13 @@ export type LedgerEntry =
 export type WaitKind = "permission" | "question" | "brief" | "ci" | "merge";
 const WAIT_ORDER: Record<WaitKind, number> = { permission: 0, question: 1, brief: 2, ci: 3, merge: 4 };
 
+/**
+ * A permission prompt as the worker read it: the header, the call's details and the agent's own menu, `options` being
+ * how many of the last lines are that menu ("❯ Approve" … "Deny"). The card leaves the menu out, since its buttons are
+ * the answers; an answer still names every line, so the worker answers only the prompt it showed.
+ */
+export type PromptLines = { lines: string[]; truncated: boolean; options: number };
+
 export interface WaitItem {
   kind: WaitKind;
   /** The lead of the commission it belongs to. */
@@ -63,7 +70,7 @@ export interface WaitItem {
    *  home paths. That is acceptable because the browser counter is this user's own: token-guarded and on 127.0.0.1 only.
    *  `truncated`: the lines end the details with "… N more rows", so the master has not seen the whole call and Allow is
    *  refused. */
-  prompt: { lines: string[]; truncated: boolean } | null;
+  prompt: PromptLines | null;
   /** For "question": what the foreman asked with `atelier-team ask`. Agent-written text like `prompt`, masked of secrets
    *  by the worker before it gets here. Null for every other kind. */
   question: Question | null;
@@ -150,7 +157,7 @@ export function isOpenLead(view: LeadView): boolean {
  * gives when each PR first went green (`repo#number`), from the ledger. `prompts` holds the recognized permission prompts by
  * terminal; a permission item without one has `prompt: null`.
  */
-export function waitingItems(leads: readonly BoardLead[], readySince: ReadonlyMap<string, string> = new Map(), prompts: ReadonlyMap<string, { lines: string[]; truncated: boolean }> = new Map(), stoppedSince: ReadonlyMap<string, string> = new Map()): WaitItem[] {
+export function waitingItems(leads: readonly BoardLead[], readySince: ReadonlyMap<string, string> = new Map(), prompts: ReadonlyMap<string, PromptLines> = new Map(), stoppedSince: ReadonlyMap<string, string> = new Map()): WaitItem[] {
   const items: WaitItem[] = [];
   for (const { view, project, question } of leads) {
     if (view.ended) continue;

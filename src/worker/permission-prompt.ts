@@ -17,7 +17,7 @@
 //
 // Enter takes the highlighted option and Esc denies. The first option is "Approve" (or "Approve Once" when the prompt
 // also offers to remember a folder or target), and Enter on anything else would grant more than this one call.
-import { redactPaths } from "../shared/board";
+import { redactPaths, type PromptLines } from "../shared/board";
 import type { Question } from "../shared/ticket";
 
 /** How many rows from the bottom of the screen are looked at: the prompt is always at the bottom. */
@@ -106,7 +106,7 @@ const APPROVE_ONCE = /^Approve( Once)?$/;
  * A block too long for 8 rows keeps its first rows and ends the details with one "… N more rows" row; `truncated` is
  * then true, because the master has not seen all of what Enter would allow. An agent other than omp gives null.
  */
-export function recognizePrompt(agent: string, lines: string[]): { lines: string[]; truncated: boolean } | null {
+export function recognizePrompt(agent: string, lines: string[]): PromptLines | null {
   if (agent.trim().toLowerCase() !== "omp") return null;
   const prompt = ompPrompt(lines);
   if (!prompt) return null;
@@ -120,7 +120,7 @@ export function recognizePrompt(agent: string, lines: string[]): { lines: string
   const truncated = prompt.details.length > room;
   const kept = truncated ? prompt.details.slice(0, Math.max(0, room - 1)) : prompt.details;
   const details = truncated ? [...kept, `… ${prompt.details.length - kept.length} more rows`] : kept;
-  return { lines: [prompt.header, ...details, ...options].map((line) => maskSecrets(redactPaths(line.trimEnd()))), truncated };
+  return { lines: [prompt.header, ...details, ...options].map((line) => maskSecrets(redactPaths(line.trimEnd()))), truncated, options: options.length };
 }
 
 /**

@@ -98,9 +98,161 @@
     };
   }
 
+  function fullFloor() {
+    const agent = (terminalId, leadId, role, title, cli, model, pose, commission) => ({ terminalId, leadId, role, title, agent: cli, model, pose, commission });
+    const apiCommission = "Rate-limit the export endpoint";
+    const webCommission = "Fix the checkout totals";
+    return {
+      rooms: [
+        {
+          project: "acme-api",
+          agents: [
+            agent("t-api-lead", "lead-api-1", "foreman", "feature", "omp", "claude-opus-5-5", "working", apiCommission),
+            agent("t-api1", "lead-api-1", "hand", "api#1", "omp", "claude-haiku-5-5", "working", apiCommission),
+            agent("t-api2", "lead-api-1", "hand", "api#2", "claude", "claude-sonnet-5-5", "waits", apiCommission),
+          ],
+          commissions: 1,
+        },
+        {
+          project: "acme-web",
+          agents: [
+            agent("t-web-lead", "lead-web-1", "foreman", "fix", "omp", "claude-opus-5-5", "working", webCommission),
+            agent("t-web1", "lead-web-1", "hand", "builder#1", "claude", "claude-haiku-5-5", "working", webCommission),
+            agent("t-web3", "lead-web-1", "hand", "builder#3", "codex", "gpt-5.5", "idle", webCommission),
+            agent("t-web4", "lead-web-1", "hand", "builder#4", "gemini", "gemini-2.5-pro", "waits", webCommission),
+            agent("t-search4", "lead-web-1", "hand", "search#4", "omp", "claude-haiku-5-5", "failed", webCommission),
+          ],
+          commissions: 1,
+        },
+      ],
+      cap: { inUse: 3, max: 4 },
+      at: new Date().toISOString(),
+    };
+  }
+
+  function emptyFloor() {
+    return { rooms: [], cap: { inUse: 0, max: 4 }, at: new Date().toISOString() };
+  }
+
+  function fullDock() {
+    const apiTicket = { leadId: "lead-api-1", title: "Rate-limit the export endpoint" };
+    const webTicket = { leadId: "lead-web-1", title: "Fix the checkout totals" };
+    const webPr = (number, title, draft, checks, reviewRequested, ticket) => ({
+      number, title, url: `https://github.com/acme/web/pull/${number}`, author: "builder-bot", draft, branch: `fix/pr-${number}`, ticket, checks, reviewRequested,
+    });
+    return {
+      lanes: [
+        {
+          project: "acme-api",
+          repo: "acme/api",
+          problem: null,
+          issues: [
+            { number: 128, title: "Export endpoint returns 500 on an empty range", url: "https://github.com/acme/api/issues/128", labels: ["bug"], createdAt: ago(3 * 24 * 60), ticket: apiTicket },
+            { number: 131, title: "Document the CSV export", url: "https://github.com/acme/api/issues/131", labels: ["docs"], createdAt: ago(2 * 24 * 60), ticket: null },
+          ],
+          prs: [
+            { number: 412, title: "Rate-limit the export endpoint", url: "https://github.com/acme/api/pull/412", author: "builder-bot", draft: false, branch: "feat/rate-limit-export", ticket: apiTicket, checks: "pending", reviewRequested: false },
+          ],
+          runs: [
+            { id: 9001, branch: "feat/rate-limit-export", sha: "3f9a1c2", workflow: "CI", status: "in_progress", conclusion: null, url: "https://github.com/acme/api/actions/runs/9001", createdAt: ago(4), rerun: null },
+            { id: 8998, branch: "main", sha: "a1b2c3d", workflow: "CI", status: "completed", conclusion: "success", url: "https://github.com/acme/api/actions/runs/8998", createdAt: ago(60), rerun: null },
+          ],
+          checkedAt: ago(2),
+        },
+        {
+          project: "acme-web",
+          repo: "acme/web",
+          problem: null,
+          issues: [],
+          prs: [
+            webPr(413, "Fix checkout totals rounding", false, "pass", true, webTicket),
+            webPr(414, "Update the footer links", false, "none", false, null),
+            webPr(415, "Checkout copy", true, "fail", false, null),
+          ],
+          runs: [
+            { id: 9010, branch: "fix/checkout-totals", sha: "d4e5f6a", workflow: "CI", status: "completed", conclusion: "failure", url: "https://github.com/acme/web/actions/runs/9010", createdAt: ago(30), rerun: { offered: true, reason: null } },
+            { id: 9008, branch: "main", sha: "7b8c9d0", workflow: "CI", status: "completed", conclusion: "success", url: "https://github.com/acme/web/actions/runs/9008", createdAt: ago(120), rerun: null },
+          ],
+          checkedAt: ago(2),
+        },
+        {
+          project: "atelier-sandbox",
+          repo: null,
+          problem: "No GitHub remote: origin is not set.",
+          issues: [],
+          prs: [],
+          runs: [],
+          checkedAt: null,
+        },
+      ],
+      at: new Date().toISOString(),
+    };
+  }
+
+  function emptyDock() {
+    return { lanes: [], at: new Date().toISOString() };
+  }
+
+  // The Monday (UTC) of the week that is `weeksAgo` weeks before this one.
+  const mondayOf = (weeksAgo) => {
+    const day = new Date();
+    day.setUTCHours(0, 0, 0, 0);
+    day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7) - 7 * weeksAgo);
+    return day.toISOString().slice(0, 10);
+  };
+
+  function fullLedger() {
+    return {
+      weeks: [
+        { start: mondayOf(3), accepted: 3, ciFinished: 8, ciFailed: 1 },
+        { start: mondayOf(2), accepted: 5, ciFinished: 12, ciFailed: 3 },
+        { start: mondayOf(1), accepted: 4, ciFinished: 10, ciFailed: 2 },
+        { start: mondayOf(0), accepted: 2, ciFinished: 6, ciFailed: 1 },
+      ],
+      totals: {
+        accepted: 14,
+        readyMedianMinutes: 47,
+        ci: { finished: 36, failed: 7, infra: 1 },
+        reverts: 0,
+        tokensPerAccepted: 193386,
+        costPerAccepted: 1.59,
+      },
+      topSteps: [
+        { step: "test · Integration (pg17)", count: 3 },
+        { step: "lint · Typecheck", count: 2 },
+        { step: "test · Unit", count: 1 },
+      ],
+      since: null,
+      at: new Date().toISOString(),
+    };
+  }
+
+  function emptyLedger() {
+    return {
+      weeks: [3, 2, 1, 0].map((weeksAgo) => ({ start: mondayOf(weeksAgo), accepted: 0, ciFinished: 0, ciFailed: 0 })),
+      totals: {
+        accepted: 0,
+        readyMedianMinutes: null,
+        ci: { finished: 0, failed: 0, infra: 0 },
+        reverts: null,
+        tokensPerAccepted: null,
+        costPerAccepted: null,
+      },
+      topSteps: [],
+      since: null,
+      at: new Date().toISOString(),
+    };
+  }
+
   // Each answer the app can get from the plugin, keyed by the name without its "api." prefix.
   const api = {
     board: () => (empty ? emptyBoard() : fullBoard()),
+    floor: () => (empty ? emptyFloor() : fullFloor()),
+    dock: () => (empty ? emptyDock() : fullDock()),
+    ledger: () => (empty ? emptyLedger() : fullLedger()),
+    // Dock actions: a fixed foreman id for a new commission, and a plain success for a rerun.
+    commissionIssue: () => ({ ok: true, leadId: "lead-team-1" }),
+    rerunOnce: () => ({ ok: true }),
     // A terminal the fake treats as gone: the app should show that the card can no longer be answered.
     answer: (input) => (input.terminalId === "t-stale" ? { ok: false, reason: "not-recognized" } : { ok: true }),
     openFullScreen: () => ({ ok: false, error: "No Orca window in the harness." }),

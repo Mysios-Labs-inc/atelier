@@ -108,7 +108,8 @@ export interface ProjectView {
   path: string;
   kind: "git" | "folder";
   hostId: string;
-  teams: { file: string; title: string; errors: string[]; mode: TeamMode | null }[];
+  /** `presetId`: the stored preset a project preset was copied from ("Copy to project"), if any. */
+  teams: { file: string; title: string; errors: string[]; mode: TeamMode | null; presetId?: string }[];
 }
 
 export interface WorkspaceAgentView {

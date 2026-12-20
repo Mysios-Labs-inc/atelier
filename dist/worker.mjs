@@ -14131,7 +14131,7 @@ function createApi(deps) {
     for (const project of list.filter((entry) => !entry.hidden && entry.hostId === "local")) {
       const root = workspaces.find((workspace) => workspace.projectId === project.id && workspace.path === project.path)?.path ?? project.path;
       const files = await teamFiles(root);
-      views.push({ id: project.id, name: project.name, path: project.path, kind: project.kind, hostId: project.hostId, teams: files.map((file) => ({ file: file.file, title: file.title, errors: file.errors, mode: file.team?.mode ?? null })) });
+      views.push({ id: project.id, name: project.name, path: project.path, kind: project.kind, hostId: project.hostId, teams: files.map((file) => ({ file: file.file, title: file.title, errors: file.errors, mode: file.team?.mode ?? null, ...file.team?.preset ? { presetId: file.team.preset.id } : {} })) });
     }
     return views;
   }
@@ -14900,8 +14900,9 @@ var CLIENT_HELP = `${CLIENT_BIN}: start and follow Atelier commissions in Orca, 
   ${CLIENT_BIN} start <path> [options] <request> Start a commission on the request; prints the foreman's id
       --preset <name|id|file>     the preset to start from. Looked up in this order: a project preset of the
                                   project (its name or its .agents/teams/… path), then a stored preset (its id,
-                                  its name, or a name only it starts with). Default: the project's only project
-                                  preset, else the "Default preset" setting
+                                  its name, or a name only it starts with). A name that is both a project preset
+                                  and an unrelated stored preset is refused: give the file or the id. Default: the
+                                  project's only project preset, else the "Default preset" setting
       --mode auto|shared|solo|none   this commission's mode (default: the preset's): hands share one bench
                                   (shared), or work solo and report to the foreman (solo)
       --language zh|en            the agents' language (default: the preset's, else Orca's)
@@ -15223,8 +15224,8 @@ async function handleClient(request, deps) {
         if (!chosen) return fail2(`${project.name} has ${project.teams.length ? `${project.teams.length} project presets` : "no project preset"}: name one with --preset (project presets: ${project.teams.map((team2) => team2.title).join(", ") || "none"}; presets: ${storedNames}).`);
         const key2 = chosen.toLowerCase();
         file = project.teams.find((team2) => team2.file === chosen || team2.title.toLowerCase() === key2 || team2.file.toLowerCase().endsWith(`/${key2}.team.json`));
-        const twin = wanted && file && !chosen.includes("/") ? state.presets.find((entry) => entry.id === chosen || teamTitle(entry.team).toLowerCase() === key2) : void 0;
-        if (file && twin) return fail2(`"${chosen}" is both a project preset (${file.file}) and a stored preset (${twin.id}): name the project preset by its file, or the stored one by its id.`);
+        const twin = file && text(flags.preset) && !chosen.includes("/") ? state.presets.find((entry) => entry.id === chosen || teamTitle(entry.team).toLowerCase() === key2) : void 0;
+        if (file && twin && file.presetId !== twin.id) return fail2(`"${chosen}" is both a project preset (${file.file}) and a stored preset (${twin.id}): name the project preset by its file, or the stored one by its id.`);
         let picked;
         if (!file) {
           picked = pickPreset(state.presets, chosen);

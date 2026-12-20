@@ -79,8 +79,9 @@ export const CLIENT_HELP = `${CLIENT_BIN}: start and follow Atelier commissions 
   ${CLIENT_BIN} start <path> [options] <request> Start a commission on the request; prints the foreman's id
       --preset <name|id|file>     the preset to start from. Looked up in this order: a project preset of the
                                   project (its name or its .agents/teams/… path), then a stored preset (its id,
-                                  its name, or a name only it starts with). Default: the project's only project
-                                  preset, else the "Default preset" setting
+                                  its name, or a name only it starts with). A name that is both a project preset
+                                  and an unrelated stored preset is refused: give the file or the id. Default: the
+                                  project's only project preset, else the "Default preset" setting
       --mode auto|shared|solo|none   this commission's mode (default: the preset's): hands share one bench
                                   (shared), or work solo and report to the foreman (solo)
       --language zh|en            the agents' language (default: the preset's, else Orca's)
@@ -461,9 +462,11 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
         if (!chosen) return fail(`${project.name} has ${project.teams.length ? `${project.teams.length} project presets` : "no project preset"}: name one with --preset (project presets: ${project.teams.map((team) => team.title).join(", ") || "none"}; presets: ${storedNames}).`);
         const key = chosen.toLowerCase();
         file = project.teams.find((team) => team.file === chosen || team.title.toLowerCase() === key || team.file.toLowerCase().endsWith(`/${key}.team.json`));
-        // In 1.0 --preset meant a stored preset only: a name both kinds have is asked again, not decided by the order.
-        const twin = wanted && file && !chosen.includes("/") ? state.presets.find((entry) => entry.id === chosen || teamTitle(entry.team).toLowerCase() === key) : undefined;
-        if (file && twin) return fail(`"${chosen}" is both a project preset (${file.file}) and a stored preset (${twin.id}): name the project preset by its file, or the stored one by its id.`);
+        // Before 1.0, --preset named a stored preset only: a --preset name that is also an unrelated stored preset is
+        // asked again, not decided by the order. A project preset copied from that stored preset is the project's
+        // version of it, and --team always meant the project's file.
+        const twin = file && text(flags.preset) && !chosen.includes("/") ? state.presets.find((entry) => entry.id === chosen || teamTitle(entry.team).toLowerCase() === key) : undefined;
+        if (file && twin && file.presetId !== twin.id) return fail(`"${chosen}" is both a project preset (${file.file}) and a stored preset (${twin.id}): name the project preset by its file, or the stored one by its id.`);
         let picked: (typeof state.presets)[number] | string | undefined;
         if (!file) {
           picked = pickPreset(state.presets, chosen);

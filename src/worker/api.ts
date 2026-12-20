@@ -207,7 +207,7 @@ export function createApi(deps: ApiDeps) {
       // Team files come from the project's main checkout.
       const root = workspaces.find((workspace) => workspace.projectId === project.id && workspace.path === project.path)?.path ?? project.path;
       const files = await teamFiles(root);
-      views.push({ id: project.id, name: project.name, path: project.path, kind: project.kind, hostId: project.hostId, teams: files.map((file) => ({ file: file.file, title: file.title, errors: file.errors, mode: file.team?.mode ?? null })) });
+      views.push({ id: project.id, name: project.name, path: project.path, kind: project.kind, hostId: project.hostId, teams: files.map((file) => ({ file: file.file, title: file.title, errors: file.errors, mode: file.team?.mode ?? null, ...(file.team?.preset ? { presetId: file.team.preset.id } : {}) })) });
     }
     return views;
   }

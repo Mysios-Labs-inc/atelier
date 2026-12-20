@@ -129,6 +129,15 @@ describe("starting a commission", () => {
     expect(started.map((input) => input.team)).toEqual([{ kind: "file", file: ".agents/teams/web.team.json", root: "/code/app" }, { kind: "preset", presetId: "p-5" }]);
   });
 
+  it("takes the project's copy of a stored preset by their shared name, and --team the project's file as before", async () => {
+    expect((await harness().run("start", "/code/app", "--team", "web", "Do it")).isError).toBe(false);
+    // "Copy to project" made the project's web from the stored web (p-5).
+    const copied: ProjectView = { ...project, teams: project.teams.map((entry) => (entry.title === "web" ? { ...entry, presetId: "p-5" } : entry)) };
+    const { run, started } = harness({ projects: [copied] });
+    expect((await run("start", "/code/app", "--preset", "web", "Do it")).isError).toBe(false);
+    expect(started.map((input) => input.team)).toEqual([{ kind: "file", file: ".agents/teams/web.team.json", root: "/code/app" }]);
+  });
+
   it("refuses a flag given without its value, and a name that matches several presets on a new bench", async () => {
     const { run, started } = harness();
     expect((await run("start", "/code/app", "--preset", "docs", "--worktree", "--wait", "Do it")).text).toContain("--worktree takes a value.");

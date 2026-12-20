@@ -532,6 +532,37 @@ describe("the 1.0 command names", () => {
   });
 });
 
+describe("whether a terminal is alive", () => {
+  it("reads Orca's terminal record: closed with its removed worktree is gone; in no pane or disconnected while its worktree stands is not", async () => {
+    const probe = new OrcaAdapter(worker);
+    const answer = (terminal: object) => {
+      probe.runCli = async <T,>() => ({ terminal }) as T;
+    };
+    // As Orca 1.x answers: no status field at all.
+    answer({ status: null, connected: true });
+    expect(await probe.terminalAlive("term_a")).toBe(true);
+    answer({ connected: false });
+    expect(await probe.terminalAlive("term_a")).toBe(true);
+    // In no pane and disconnected for a moment, while Orca restarts: its worktree stands, so it still runs.
+    answer({ connected: true, orphaned: true, worktreePath: root });
+    expect(await probe.terminalAlive("term_a")).toBe(true);
+    answer({ connected: false, orphaned: true, worktreePath: root });
+    expect(await probe.terminalAlive("term_a")).toBe(true);
+    // An empty path alone says nothing: the folder can't be checked.
+    answer({ connected: false, orphaned: true, worktreePath: "" });
+    expect(await probe.terminalAlive("term_a")).toBe(true);
+    // As Orca shows a terminal it closed with its removed worktree: an empty path, and an id naming a folder that is gone.
+    answer({ connected: false, orphaned: true, worktreePath: "", worktreeId: `repo-1::${join(root, "removed")}` });
+    expect(await probe.terminalAlive("term_a")).toBe(false);
+    answer({ connected: false, orphaned: true, worktreePath: "", worktreeId: `repo-1::${root}` });
+    expect(await probe.terminalAlive("term_a")).toBe(true);
+    answer({ connected: false, orphaned: true, worktreePath: join(root, "removed") });
+    expect(await probe.terminalAlive("term_a")).toBe(false);
+    answer({ status: "exited" });
+    expect(await probe.terminalAlive("term_a")).toBe(false);
+  });
+});
+
 describe("Orca status", () => {
   it("doesn't end a member's turn on the idle status it reports while starting", async () => {
     await store.setLead(lead("delegation"));

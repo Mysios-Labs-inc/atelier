@@ -724,7 +724,10 @@ var OrcaAdapter = class _OrcaAdapter {
     if (isChatHandle(terminalId)) return this.chatAlive(terminalId);
     try {
       const result = await this.runCli(["terminal", "show", "--terminal", terminalId], 15e3);
-      return result.terminal.status !== "exited";
+      const { status, orphaned, connected, worktreePath, worktreeId } = result.terminal;
+      const folder = worktreePath || worktreeId?.split("::")[1] || "";
+      const closedWithWorktree = orphaned === true && connected === false && folder !== "" && !existsSync(folder);
+      return status !== "exited" && !closedWithWorktree;
     } catch (error2) {
       return !/not.found|unknown|no terminal|exited/i.test(String(error2.message));
     }

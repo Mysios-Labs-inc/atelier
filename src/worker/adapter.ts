@@ -404,8 +404,15 @@ export class OrcaAdapter {
   async terminalAlive(terminalId: string): Promise<boolean> {
     if (isChatHandle(terminalId)) return this.chatAlive(terminalId);
     try {
-      const result = await this.runCli<{ terminal: { status: string } }>(["terminal", "show", "--terminal", terminalId], 15_000);
-      return result.terminal.status !== "exited";
+      // Orca gives no status (null even when live). `orphaned` (in no pane) and `connected: false` can each be a live
+      // terminal, for example while Orca restarts. A terminal Orca closed with its removed worktree (seen live, seconds
+      // after a PR merged) is both, and its worktree's folder is gone too; Orca still lists it. Its `worktreePath` is
+      // then empty (as it can be briefly for a live one), so the folder is read from `worktreeId` ("<repo>::<path>").
+      const result = await this.runCli<{ terminal: { status?: string | null; orphaned?: boolean; connected?: boolean; worktreePath?: string; worktreeId?: string } }>(["terminal", "show", "--terminal", terminalId], 15_000);
+      const { status, orphaned, connected, worktreePath, worktreeId } = result.terminal;
+      const folder = worktreePath || worktreeId?.split("::")[1] || "";
+      const closedWithWorktree = orphaned === true && connected === false && folder !== "" && !existsSync(folder);
+      return status !== "exited" && !closedWithWorktree;
     } catch (error) {
       return !/not.found|unknown|no terminal|exited/i.test(String((error as Error).message));
     }

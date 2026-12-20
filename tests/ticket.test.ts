@@ -220,7 +220,7 @@ describe("api.openTicket", () => {
   it("says so, and opens nothing, for a session that is gone", async () => {
     const calls: string[][] = [];
     Object.assign(adapter, { runCli: async (args: string[]) => (calls.push(args), {}) });
-    expect(await api({ url: () => "http://127.0.0.1:9/token/c/x" }).openTicket({ leadId: "gone" })).toEqual({ ok: false, error: "That session is gone." });
+    expect(await api({ url: () => "http://127.0.0.1:9/token/c/x" }).openTicket({ leadId: "gone" })).toEqual({ ok: false, error: "That commission is gone." });
     expect(calls).toEqual([]);
   });
 

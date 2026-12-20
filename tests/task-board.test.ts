@@ -33,7 +33,7 @@ describe("adding tasks", () => {
 
   it("refuses a dependency on a later or unknown task, so the board has no cycles", () => {
     const run = createRun({ id: "R", leadAgentId: "l", workspaceId: "w", mode: "team", title: "t", now: T });
-    expect(addTasks(run, [{ title: "A", after: ["2"] }, { title: "B" }], "lead", T).errors[0]).toMatch(/"2" is not an earlier task/);
+    expect(addTasks(run, [{ title: "A", after: ["2"] }, { title: "B" }], "lead", T).errors[0]).toMatch(/"2" is not an earlier piece/);
     expect(addTasks(run, [{ title: "A", after: ["T9"] }], "lead", T).errors).toHaveLength(1);
     expect(addTasks(run, [{ title: "A", after: ["2"] }, { title: "B" }], "lead", T).run).toBe(run);
   });
@@ -158,7 +158,7 @@ describe("plan approval", () => {
 describe("sending tasks back", () => {
   it("reopens a done task for its role with the reason, which the next owner reads", () => {
     let run = completeTask(claimTask(team(), "a", "T1", T).run, "a", "T1", "first try", T).run;
-    expect(rejectTask(run, "T2", "x", T).error).toMatch(/only a done task/);
+    expect(rejectTask(run, "T2", "x", T).error).toMatch(/only a done piece/);
     expect(rejectTask(run, "T1", " ", T).error).toMatch(/what is wrong/);
     run = rejectTask(run, "T1", "missing the email field", T).run;
     expect(taskOf(run, "T1")).toMatchObject({ state: "todo", owner: null, role: "api", feedback: "missing the email field", result: "previous attempt: first try" });
@@ -171,8 +171,8 @@ describe("sending tasks back", () => {
     expect(taskOf(run, "T4")).toMatchObject({ role: "api", state: "todo", owner: null, feedback: "api knows the endpoints" });
     run = updateTasks(run, [{ id: "T3", state: "dropped" }], T).run;
     expect(taskOf(run, "T3")!.state).toBe("dropped");
-    expect(updateTasks(run, [{ id: "T1", after: ["T3"] }], T).errors[0]).toMatch(/only wait for earlier tasks/);
-    expect(updateTasks(run, [{ id: "T9", title: "x" }], T).errors).toEqual(["There is no task T9."]);
+    expect(updateTasks(run, [{ id: "T1", after: ["T3"] }], T).errors[0]).toMatch(/only wait for earlier pieces/);
+    expect(updateTasks(run, [{ id: "T9", title: "x" }], T).errors).toEqual(["There is no piece T9."]);
   });
 });
 
@@ -450,9 +450,9 @@ describe("reading a task in full", () => {
     expect(taskOf(run, "T1")?.result).toBe(long.trim());
     const board = taskBoardText(run, "en", `atelier-team board '{"task":"T1"}'`);
     expect(board).toContain("…");
-    expect(board).toContain(`Read one task in full: atelier-team board '{"task":"T1"}'`);
-    expect(taskBoardText(run, "en")).not.toContain("Read one task in full");
-    expect(taskBoardText(team(), "en", "x")).not.toContain("Read one task in full");
+    expect(board).toContain(`Read one piece in full: atelier-team board '{"task":"T1"}'`);
+    expect(taskBoardText(run, "en")).not.toContain("Read one piece in full");
+    expect(taskBoardText(team(), "en", "x")).not.toContain("Read one piece in full");
     const detail = taskDetail(run, taskOf(run, "T1")!, "en");
     expect(detail).toContain(long.trim());
     expect(detail.split("\n").slice(0, 2)).toEqual(["T1 [done] Schema", `Role: api · Owner: api#1 · files: src/api/schema.ts · Added by: lead · Updated: ${T}`]);
@@ -468,7 +468,7 @@ describe("task dependencies by position or id", () => {
     const run = updateTasks(team(), [{ id: "T4", after: [2, "t3"] }], T);
     expect(run.errors).toEqual([]);
     expect(taskOf(run.run, "T4")?.deps).toEqual(["T2", "T3"]);
-    expect(updateTasks(team(), [{ id: "T2", after: [3] }], T).errors[0]).toContain("can only wait for earlier tasks, not T3");
+    expect(updateTasks(team(), [{ id: "T2", after: [3] }], T).errors[0]).toContain("can only wait for earlier pieces, not T3");
   });
 
   it("reads a bare number that is no earlier position in the list as a task id, and still refuses a later task", () => {
@@ -479,6 +479,6 @@ describe("task dependencies by position or id", () => {
     const two = addTasks(team(), [{ title: "A" }, { title: "B", after: [1] }], "lead", T);
     expect(two.added.map((task) => task.deps)).toEqual([[], ["T5"]]);
     const later = addTasks(createRun({ id: "R", leadAgentId: "l", workspaceId: "w", mode: "team", title: "t", now: T }), [{ title: "A", after: [2] }, { title: "B" }], "lead", T);
-    expect(later.errors[0]).toContain('"2" is not an earlier task (use a task id such as T2, or the position of an earlier task in this list, counted from 1)');
+    expect(later.errors[0]).toContain('"2" is not an earlier piece (use a piece id such as T2, or the position of an earlier piece in this list, counted from 1)');
   });
 });

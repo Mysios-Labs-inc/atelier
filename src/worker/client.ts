@@ -1,13 +1,16 @@
-// `atelier`: how an agent or a person outside Orca's team terminals drives the plugin. It reaches the worker over
-// the same socket as `atelier-team`, without a terminal of its own: it lists projects and teams, starts a team session
-// with a request, waits for the lead, confirms a brief, talks to the lead and reads the run. The panel's own actions
-// do the work, so a session started here is the same as one started in the panel.
+// `atelier`: how an agent or a person outside Orca's agent terminals drives the plugin. It reaches the worker over
+// the same socket as `atelier-team`, without a terminal of its own: it lists projects and presets, starts a commission
+// with a request, waits for the foreman, confirms a brief, talks to the foreman and reads the ticket. Atelier's own
+// actions do the work, so a commission started here is the same as one started in Orca.
+//
+// Old names (`sessions`, `board`, `report`, `--team`) still work as hidden aliases through 1.0; 1.1 removes them.
 import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { DECIDE_NOW, waitTitle, type BoardView } from "../shared/board";
 import type { ShimRequest, ShimResponse } from "../shared/ipc";
-import { isPromptLanguage, isTeamMode, TEAM_MODES, type TeamMode } from "../shared/modes";
+import { isPromptLanguage, isTeamMode, type TeamMode } from "../shared/modes";
+import { modeOfWord, modeWord } from "../shared/presets-view";
 import { parseTeam, teamTitle } from "../shared/team";
 import type { LeadView, ProjectView, RunDetail, StartInput } from "../shared/views";
 import type { Api } from "./api";
@@ -15,7 +18,7 @@ import { prText } from "./pr-lines";
 
 export const CLIENT_BIN = "atelier";
 
-/** What the client handler needs: the panel API, the lead's last words, and a way to type into its terminal. */
+/** What the client handler needs: the panel API, the foreman's last words, and a way to type into its terminal. */
 export interface ClientDeps {
   api: Api;
   lastReply(terminalId: string): Promise<string | null>;
@@ -29,7 +32,7 @@ export interface ClientDeps {
 
 type Args = { words: string[]; flags: Record<string, string | true> };
 
-/** Flags that take a value: `--team web`. The rest (`--open`, `--all`, `--wait`, `--no-roles`) are switches. */
+/** Flags that take a value: `--preset web`. The rest (`--open`, `--all`, `--wait`, `--no-roles`) are switches. */
 const VALUED: ReadonlySet<string> = new Set(["team", "preset", "mode", "language", "worktree", "timeout", "name"]);
 
 /** The command line after the command: `--name value`, `--name=value`, `--flag`, and the rest as words. */
@@ -63,47 +66,52 @@ const text = (value: string | true | undefined): string | undefined => (typeof v
 const ok = (lines: (string | null | false | undefined)[], data: unknown): ShimResponse => ({ isError: false, text: lines.filter((line): line is string => typeof line === "string").join("\n"), data });
 const fail = (message: string): ShimResponse => ({ isError: true, text: message, data: { error: message } });
 
-export const CLIENT_HELP = `${CLIENT_BIN}: run tasks with an Atelier agent team in Orca, from any shell.
+export const CLIENT_HELP = `${CLIENT_BIN}: start and follow Atelier commissions in Orca, from any shell.
 
-  ${CLIENT_BIN} projects                         Orca's projects, their team files, and the presets
-  ${CLIENT_BIN} presets                          The preset teams: lead, roles, candidates, mode
-  ${CLIENT_BIN} presets save <team file> [--name <name>] [--no-roles]
-                                                 Save a .team.json as a preset, checked like a
-                                                 preset edit; a preset of that name is updated. --no-roles leaves out the
-                                                 fixed roles (their folders belong to one project)
-  ${CLIENT_BIN} presets rm <name|id>             Delete a preset, named in full or by id
-  ${CLIENT_BIN} start <path> [options] <request> Start a team session on the request; prints the lead's id
-      --preset <name|id>          a preset team (from \`presets\`), in this project or any other
-      --team <name|file>          a team file of the project (name or .agents/teams/… path); a preset name works
-                                  too when no team file has it. Default: the project's only team, else the
-                                  "Default team" setting
-      --mode auto|team|delegation|none   this session's mode (default: the team's)
-      --language zh|en            the agents' language (default: the team's, else Orca's)
-      --worktree <name>           run in a new worktree of the project instead of <path> itself
+  ${CLIENT_BIN} projects                         Orca's projects, their project presets, and the stored presets
+  ${CLIENT_BIN} presets                          The stored presets: foreman, roles, candidates, mode
+  ${CLIENT_BIN} presets save <project preset> [--name <name>] [--no-roles]
+                                                 Save a project preset (a .team.json file) as a stored preset,
+                                                 checked as the Presets screen checks it; a preset of that name is
+                                                 updated. --no-roles leaves out the fixed roles (their folders
+                                                 belong to one project)
+  ${CLIENT_BIN} presets rm <name|id>             Delete a stored preset, named in full or by id
+  ${CLIENT_BIN} start <path> [options] <request> Start a commission on the request; prints the foreman's id
+      --preset <name|id|file>     the preset to start from. Looked up in this order: a project preset of the
+                                  project (its name or its .agents/teams/… path), then a stored preset (its id,
+                                  its name, or a name only it starts with). Default: the project's only project
+                                  preset, else the "Default preset" setting
+      --mode auto|shared|solo|none   this commission's mode (default: the preset's): hands share one bench
+                                  (shared), or work solo and report to the foreman (solo)
+      --language zh|en            the agents' language (default: the preset's, else Orca's)
+      --worktree <name>           work on a new bench (a worktree) of the project instead of <path> itself
       --wait [seconds]            then wait as \`wait\` does
-  ${CLIENT_BIN} board [--browser]                What waits on you across every commission (five first), the hands at
+  ${CLIENT_BIN} counter [--browser]              What waits on you across every commission (five first), the hands at
                                                  work, the commissions by project and the measures; --browser opens
                                                  the counter, live, in a tab of your default browser
-  ${CLIENT_BIN} sessions [--browser]             Team sessions and their state; --browser opens the board
-  ${CLIENT_BIN} status <lead>                    A session: mode, run, members, pending brief, the lead's last reply
-  ${CLIENT_BIN} wait <lead> [--timeout seconds]  Wait until the lead stops working (default 540 s): it replied,
-                                                 a brief waits for confirmation, or it needs a permission
-  ${CLIENT_BIN} say <lead> <message>             Send the lead a message, as the person it works for
-  ${CLIENT_BIN} confirm <lead>                   Confirm the brief and task plan waiting in team mode (as the panel's Confirm)
-  ${CLIENT_BIN} mode <lead> <auto|team|delegation|none>   Switch the session's mode (until auto has chosen)
-  ${CLIENT_BIN} report <lead|run> [--open] [--browser]   The run: brief, tasks, members and their results; --open shows it
-                                                 in Orca, --browser in a tab of your default browser (live)
-  ${CLIENT_BIN} end <lead>                       End the session (its agents keep running in Orca)
+  ${CLIENT_BIN} commissions [--all] [--browser]  The commissions and their state (--all: ended ones too);
+                                                 --browser opens the counter
+  ${CLIENT_BIN} status <foreman>                 A commission: mode, hands, pending brief, the foreman's last reply
+  ${CLIENT_BIN} wait <foreman> [--timeout seconds]  Wait until the foreman stops working (default 540 s): it
+                                                 replied, a brief waits for confirmation, or it needs a permission
+  ${CLIENT_BIN} say <foreman> <message>          Send the foreman a message, as the person it works for
+  ${CLIENT_BIN} confirm <foreman>                Confirm the brief and piece plan waiting on a shared bench (as
+                                                 Confirm in Atelier does)
+  ${CLIENT_BIN} mode <foreman> <auto|shared|solo|none>   Switch the commission's mode (until auto has chosen)
+  ${CLIENT_BIN} ticket <foreman|commission> [--open] [--browser]   The commission's ticket: brief, pieces, hands and
+                                                 their results; --open shows it in Orca, --browser in a tab of your
+                                                 default browser (live)
+  ${CLIENT_BIN} end <foreman>                    End the commission (its agents keep running in Orca)
 
-  Add --json to any command for JSON. <path> is a project or workspace folder Orca knows; <lead> is the id \`start\`
+  Add --json to any command for JSON. <path> is a project or workspace folder Orca knows; <foreman> is the id \`start\`
   printed (a prefix is enough).
 
-A typical run, for an agent driving it:
-  ${CLIENT_BIN} start ~/code/app --team web "Add a dark mode toggle to the settings page" --wait
+A typical commission, for an agent driving it:
+  ${CLIENT_BIN} start ~/code/app --preset web "Add a dark mode toggle to the settings page" --wait
   ${CLIENT_BIN} start ~/code/app --preset "Fast pair" "Fix the flaky login test"
-  # team mode: the lead first asks questions and records a brief; answer with \`say\`, confirm with \`confirm\`
-  ${CLIENT_BIN} wait <lead>        # until the lead reports
-  ${CLIENT_BIN} report <lead>      # what each member did`;
+  # shared bench: the foreman first asks questions and records a brief; answer with \`say\`, confirm with \`confirm\`
+  ${CLIENT_BIN} wait <foreman>        # until the foreman reports
+  ${CLIENT_BIN} ticket <foreman>      # what each hand did`;
 
 type PresetEntry = { id: string; team: { name?: string; mode: string; lead: { agent: string; model?: string }; roles: unknown[]; candidates: { agent: string; model?: string }[] } };
 
@@ -114,24 +122,24 @@ function pickPreset<P extends PresetEntry>(presets: P[], given: string): P | str
   if (exact) return exact;
   const starts = presets.filter((entry) => teamTitle(entry.team as never).toLowerCase().startsWith(key));
   if (starts.length === 1) return starts[0]!;
-  const names = presets.map((entry) => `"${teamTitle(entry.team as never)}"`).join(", ") || `none yet (save one with \`${CLIENT_BIN} presets save\`)`;
+  const names = presets.map((entry) => `"${teamTitle(entry.team as never)}"`).join(", ") || `none yet (save one from the Presets screen, or with \`${CLIENT_BIN} presets save\`)`;
   return starts.length ? `"${given}" matches ${starts.length} presets: ${starts.map((entry) => `"${teamTitle(entry.team as never)}"`).join(", ")}.` : `No preset "${given}". Presets: ${names}.`;
 }
 
 const presetLine = (preset: PresetEntry) => {
   const team = preset.team;
   const runtime = (entry: { agent: string; model?: string }) => `${entry.agent}${entry.model ? `/${entry.model}` : ""}`;
-  return `${teamTitle(team as never)} (${preset.id}) · ${team.mode} · lead ${runtime(team.lead)} · ${team.roles.length} roles · ${team.candidates.length ? `candidates ${team.candidates.map(runtime).join(", ")}` : "no candidates"}`;
+  return `${teamTitle(team as never)} (${preset.id}) · ${modeWord(team.mode as TeamMode)} · foreman ${runtime(team.lead)} · ${team.roles.length} roles · ${team.candidates.length ? `candidates ${team.candidates.map(runtime).join(", ")}` : "no candidates"}`;
 };
 
-/** The session a lead id (or a unique prefix of one) names, among the plugin's sessions. */
+/** The commission a foreman's id (or a unique prefix of one) names. */
 function pickLead(leads: LeadView[], given: string | undefined): LeadView | string {
-  if (!given) return leads.filter((lead) => !lead.ended).length === 1 ? leads.find((lead) => !lead.ended)! : "Name the session: its lead id, from `atelier sessions`.";
+  if (!given) return leads.filter((lead) => !lead.ended).length === 1 ? leads.find((lead) => !lead.ended)! : "Name the commission: its foreman's id, from `atelier commissions`.";
   const exact = leads.find((lead) => lead.terminalId === given);
   if (exact) return exact;
   const matches = leads.filter((lead) => lead.terminalId.startsWith(given) || lead.terminalId.includes(given));
   if (matches.length === 1) return matches[0]!;
-  return matches.length ? `"${given}" matches ${matches.length} sessions: ${matches.map((lead) => lead.terminalId).join(", ")}.` : `No session "${given}". \`atelier sessions\` lists them.`;
+  return matches.length ? `"${given}" matches ${matches.length} commissions: ${matches.map((lead) => lead.terminalId).join(", ")}.` : `No commission "${given}". \`atelier commissions\` lists them.`;
 }
 
 const normalized = (path: string) => path.replace(/\/+$/, "");
@@ -164,7 +172,7 @@ function placeOf(projects: ProjectView[], workspaces: { path: string; projectId?
 
 const minutesText = (minutes: number) => (minutes < 90 ? `${Math.round(minutes)} min` : minutes < 48 * 60 ? `${(minutes / 60).toFixed(1)} h` : `${(minutes / 1440).toFixed(1)} days`);
 
-/** The board as text: what waits on you first, then who works, the lanes, and the measures of the last 28 days. */
+/** The counter as text: what waits on you first, then who works, the lanes, and the measures of the last 28 days. */
 export function boardLines(view: BoardView): string[] {
   const { waiting, hands, lanes, metrics } = view;
   const lines = [waiting.length ? `Waiting on you (${waiting.length}):` : "Nothing waits on you."];
@@ -179,7 +187,7 @@ export function boardLines(view: BoardView): string[] {
     for (const commission of lane.commissions) {
       const total = commission.tasks.todo + commission.tasks.doing + commission.tasks.done;
       const prs = commission.prs.map((pr) => `#${pr.number} ${pr.state === "open" ? pr.verdict : pr.state}`).join(", ");
-      lines.push(`- ${commission.title} · ${commission.state} · ${commission.tasks.done}/${total} tasks${prs ? ` · PRs ${prs}` : ""}${commission.waiting ? ` · ${commission.waiting} waiting on you` : ""} · lead ${commission.leadId}`);
+      lines.push(`- ${commission.title} · ${commission.state} · ${commission.tasks.done}/${total} pieces${prs ? ` · PRs ${prs}` : ""}${commission.waiting ? ` · ${commission.waiting} waiting on you` : ""} · foreman ${commission.leadId}`);
     }
   }
   const { accepted, readyToMerge, ci, reverts } = metrics;
@@ -198,8 +206,8 @@ export function boardLines(view: BoardView): string[] {
 function sessionLines(lead: LeadView): string[] {
   const run = lead.run;
   return [
-    `${lead.terminalId}  ${lead.teamTitle} · ${lead.effective}${lead.locked ? " (locked)" : ""} · ${lead.ended ? "ended" : lead.state} · ${lead.path}`,
-    run ? `  run ${run.id}: ${run.title} · ${run.mode} · ${run.status} · round ${run.round}/${run.rounds}` : "  no run yet",
+    `${lead.terminalId}  ${lead.teamTitle} · ${modeWord(lead.effective)}${lead.locked ? " (locked)" : ""} · ${lead.ended ? "ended" : lead.state} · ${lead.path}`,
+    run ? `  commission ${run.id}: ${run.title} · ${modeWord(run.mode)} · ${run.status} · round ${run.round}/${run.rounds}` : "  no work started yet",
     lead.pendingBrief && !lead.pendingBrief.confirmed ? `  a brief waits for confirmation: ${lead.pendingBrief.brief.title}` : null,
   ].filter((line): line is string => !!line);
 }
@@ -216,7 +224,7 @@ function briefLines(lead: LeadView): string[] {
     ...list("Acceptance:", brief.acceptance),
     ...list("Constraints:", brief.constraints),
     ...list("Out of scope:", brief.outOfScope),
-    ...list("Task plan:", pending.tasks.map((task) => `${task.title}${task.role ? ` (${task.role})` : ""}${task.after.length ? ` after ${task.after.join(", ")}` : ""}`)),
+    ...list("Piece plan:", pending.tasks.map((task) => `${task.title}${task.role ? ` (${task.role})` : ""}${task.after.length ? ` after ${task.after.join(", ")}` : ""}`)),
     `Roles: ${pending.roles.join(", ") || "-"} · rounds: ${pending.rounds}${pending.planApproval ? " · plans need approval" : ""}`,
   ];
 }
@@ -224,22 +232,22 @@ function briefLines(lead: LeadView): string[] {
 function statusLines(lead: LeadView, reply: string | null): string[] {
   return [
     ...sessionLines(lead),
-    lead.members.length ? `Members: ${lead.members.map((member) => `${member.title} (${member.agent}${member.model ? `/${member.model}` : ""}, ${member.state})`).join("; ")}` : "Members: none started yet",
+    lead.members.length ? `Hands: ${lead.members.map((member) => `${member.title} (${member.agent}${member.model ? `/${member.model}` : ""}, ${member.state})`).join("; ")}` : "Hands: none started yet",
     ...briefLines(lead),
-    reply ? `\nThe lead's last reply:\n${reply}` : null,
+    reply ? `\nThe foreman's last reply:\n${reply}` : null,
   ].filter((line): line is string => typeof line === "string");
 }
 
 function reportLines(run: RunDetail): string[] {
-  const lines = [`Run ${run.id}: ${run.title} · ${run.mode} · ${run.status} · round ${run.round}/${run.rounds}`];
+  const lines = [`Commission ${run.id}: ${run.title} · ${modeWord(run.mode)} · ${run.status} · round ${run.round}/${run.rounds}`];
   if (run.reason) lines.push(`Why this mode: ${run.reason}`);
   if (run.brief) lines.push(`Brief: ${run.brief.goal}`, ...run.brief.acceptance.map((item) => `  ✓ ${item}`));
   for (const batch of run.batches) if (batch.summary) lines.push(`Summary (batch ${batch.round}): ${batch.summary}`);
   if (run.tasks.length) {
-    lines.push("Tasks:");
+    lines.push("Pieces:");
     for (const task of run.tasks) lines.push(`  ${task.id} [${task.state}] ${task.title}${task.ownerTitle ? ` — ${task.ownerTitle}` : task.role ? ` (${task.role})` : ""}${task.result ? `: ${task.result}` : ""}`);
   }
-  lines.push("Members:");
+  lines.push("Hands:");
   for (const member of run.members) {
     lines.push(`  ${member.title} (${member.role}, ${member.agent ?? "?"}${member.model ? `/${member.model}` : ""}) ${member.state}${member.result ? `\n    ${member.result.replace(/\n/g, "\n    ")}` : ""}`);
     if (member.pr) lines.push(`    PR ${prText(member.pr, false)}`);
@@ -253,13 +261,16 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
   const { api } = deps;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const now = deps.now ?? Date.now;
-  const command = request.command.trim().toLowerCase();
+  // The 1.0 names of three commands; hidden from help, and 1.1 removes them.
+  const OLD_COMMANDS: Record<string, string> = { sessions: "commissions", board: "counter", report: "ticket" };
+  const typed = request.command.trim().toLowerCase();
+  const command = OLD_COMMANDS[typed] ?? typed;
   const { words, flags } = parseArgs(request.input);
 
   const leads = async () => (await api.state()).leads;
   const lead = async (given: string | undefined) => pickLead(await leads(), given);
 
-  /** Waits until the lead stops working: it replied, a brief waits, or it is blocked; or the time runs out. */
+  /** Waits until the foreman stops working: it replied, a brief waits, or it is blocked; or the time runs out. */
   const waitFor = async (terminalId: string, seconds: number) => {
     const deadline = now() + seconds * 1000;
     const started = now();
@@ -267,11 +278,11 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
     let idleSince: number | null = null;
     for (;;) {
       const view = await api.session({ terminalId });
-      if (!view) return fail(`The session ${terminalId} is gone.`);
+      if (!view) return fail(`The commission ${terminalId} is gone.`);
       const state = deps.state(terminalId) ?? view.state;
       const leadWorking = state === "working";
-      // The lead doesn't wait for its members: it ends its turn while they work and is woken when they report. So the
-      // session is still busy while a member works, and while results wait for the lead's next turn.
+      // The foreman doesn't wait for its hands: it ends its turn while they work and is woken when they report. So the
+      // commission is still busy while a hand works, and while results wait for the foreman's next turn.
       const detail = !leadWorking && view.run?.status === "active" ? await api.runDetail({ runId: view.run.id }).catch(() => null) : null;
       const members = (detail?.members ?? []).filter((member) => !member.retired);
       const membersWorking = members.filter((member) => member.state === "working").length;
@@ -284,7 +295,7 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       } else if (idleSince === null) idleSince = now();
       const briefWaits = !!view.pendingBrief && !view.pendingBrief.confirmed;
       const idleFor = idleSince === null ? 0 : now() - idleSince;
-      // Results the lead hasn't collected: give it time to start its integration turn.
+      // Results the foreman hasn't collected: give it time to start its integration turn.
       const settle = uncollected > 0 ? 90_000 : 4000;
       const outcome =
         view.ended ? "ended"
@@ -298,12 +309,12 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       if (outcome) {
         const reply = await deps.lastReply(terminalId).catch(() => null);
         const head = {
-          ended: "The session has ended.",
-          blocked: "The lead is waiting for a permission in Orca: allow or deny it there, then wait again.",
-          member: `A member waits for a person in Orca (a permission prompt in its terminal or chat): ${membersBlocked.map((member) => member.title).join(", ")}. Answer it there, then wait again.`,
-          brief: "The lead recorded a brief and waits for confirmation: `confirm` it, or `say` what to change.",
-          replied: "The lead finished its turn.",
-          timeout: `Still working after ${seconds} s (the lead or its members): wait again.`,
+          ended: "The commission has ended.",
+          blocked: "The foreman is waiting for a permission in Orca: allow or deny it there, then wait again.",
+          member: `A hand waits for a person in Orca (a permission prompt in its terminal or chat): ${membersBlocked.map((member) => member.title).join(", ")}. Answer it there, then wait again.`,
+          brief: "The foreman recorded a brief and waits for confirmation: `confirm` it, or `say` what to change.",
+          replied: "The foreman finished its turn.",
+          timeout: `Still working after ${seconds} s (the foreman or its hands): wait again.`,
         }[outcome];
         return ok([head, "", ...statusLines(view, reply)], { outcome, session: view, lastReply: reply });
       }
@@ -311,9 +322,9 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
     }
   };
 
-  /** `presets save`: a team file, checked like a preset edit, kept as a preset; the preset of its name is updated. */
+  /** `presets save`: a project preset, checked as the Presets screen checks it, kept as a stored preset; the preset of its name is updated. */
   const savePresetFile = async (given: string) => {
-    if (!given) return fail(`Usage: ${CLIENT_BIN} presets save <team file> [--name <name>] [--no-roles]`);
+    if (!given) return fail(`Usage: ${CLIENT_BIN} presets save <project preset> [--name <name>] [--no-roles]`);
     if (flags.name !== undefined && !text(flags.name)) return fail("--name takes the preset's name.");
     // Read by the worker, relative to the folder the command ran in.
     const file = resolve(request.cwd, expand(given));
@@ -321,11 +332,11 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
     try {
       source = await readFile(file, "utf8");
     } catch (error) {
-      return fail(`Can't read the team file ${file}: ${(error as Error).message}`);
+      return fail(`Can't read the project preset ${file}: ${(error as Error).message}`);
     }
     const parsed = parseTeam(source);
-    if (!parsed.ok) return fail([`${file} is not a valid team file:`, ...parsed.errors.map((error) => `  - ${error}`)].join("\n"));
-    // As the editor's "Save as preset": without the preset the file was made from.
+    if (!parsed.ok) return fail([`${file} is not a valid project preset:`, ...parsed.errors.map((error) => `  - ${error}`)].join("\n"));
+    // As "Save as preset" in Atelier: without the preset the file was made from.
     const { preset: _origin, ...team } = parsed.team;
     const name = text(flags.name) ?? teamTitle(parsed.team, file);
     const dropped = flags["no-roles"] ? team.roles.length : 0;
@@ -342,7 +353,7 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
     );
   };
 
-  /** `presets rm`: deletes the preset named in full or by id; sessions started from it keep their copy of the team. */
+  /** `presets rm`: deletes the preset named in full or by id; commissions started from it keep their copy of it. */
   const removePreset = async (given: string) => {
     if (!given) return fail(`Usage: ${CLIENT_BIN} presets rm <name|id>`);
     const presets = await api.presets();
@@ -350,7 +361,7 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
     if (!found) return fail(`No preset "${given}" (name it in full, or by id). Presets: ${presets.map((entry) => `"${teamTitle(entry.team)}" (${entry.id})`).join(", ") || "none"}.`);
     await api.deletePreset({ id: found.id });
     const name = teamTitle(found.team);
-    return ok([`Deleted the preset "${name}" (${found.id}). Sessions started from it keep their copy of the team.`], { deleted: { id: found.id, name } });
+    return ok([`Deleted the preset "${name}" (${found.id}). Commissions started from it keep their copy of it.`], { deleted: { id: found.id, name } });
   };
 
   switch (command) {
@@ -365,42 +376,42 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       const lines: string[] = [];
       for (const project of state.projects) {
         lines.push(`${project.name}  ${project.path}`);
-        for (const team of project.teams) lines.push(`  team ${team.title} (${team.file})${team.mode ? ` · ${team.mode}` : ""}${team.errors.length ? ` · problems: ${team.errors.join("; ")}` : ""}`);
-        if (!project.teams.length) lines.push("  no team file yet");
+        for (const team of project.teams) lines.push(`  project preset ${team.title} (${team.file})${team.mode ? ` · ${modeWord(team.mode as TeamMode)}` : ""}${team.errors.length ? ` · problems: ${team.errors.join("; ")}` : ""}`);
+        if (!project.teams.length) lines.push("  no project preset yet");
       }
-      if (state.presets.length) lines.push("", "Presets:", ...state.presets.map((preset) => `  ${teamTitle(preset.team)} (${preset.id}) · ${preset.team.mode}`));
-      return ok(lines.length ? lines : ["Orca has no projects yet."], { projects: state.projects, presets: state.presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: preset.team.mode })) });
+      if (state.presets.length) lines.push("", "Presets:", ...state.presets.map((preset) => `  ${teamTitle(preset.team)} (${preset.id}) · ${modeWord(preset.team.mode)}`));
+      return ok(lines.length ? lines : ["Orca has no projects yet."], { projects: state.projects, presets: state.presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: modeWord(preset.team.mode) })) });
     }
 
     case "presets": {
       const [action, ...rest] = words;
       if (action === "save") return savePresetFile(rest.join(" ").trim());
       if (action === "rm") return removePreset(rest.join(" ").trim());
-      if (action) return fail(`Unknown presets command "${action}": use \`${CLIENT_BIN} presets\`, \`presets save <team file>\` or \`presets rm <name|id>\`.`);
+      if (action) return fail(`Unknown presets command "${action}": use \`${CLIENT_BIN} presets\`, \`presets save <project preset>\` or \`presets rm <name|id>\`.`);
       const { presets } = await api.state();
-      return ok(presets.length ? presets.map(presetLine) : [`No presets yet. Save a team as a preset with \`${CLIENT_BIN} presets save <team file>\`.`], {
-        presets: presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: preset.team.mode, lead: preset.team.lead, roles: preset.team.roles.map((role) => ({ name: role.name, agent: role.agent, model: role.model })), candidates: preset.team.candidates.map((entry) => ({ name: entry.name, agent: entry.agent, model: entry.model })) })),
+      return ok(presets.length ? presets.map(presetLine) : [`No presets yet. Save one from the Presets screen, or with \`${CLIENT_BIN} presets save <project preset>\`.`], {
+        presets: presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: modeWord(preset.team.mode), lead: preset.team.lead, roles: preset.team.roles.map((role) => ({ name: role.name, agent: role.agent, model: role.model })), candidates: preset.team.candidates.map((entry) => ({ name: entry.name, agent: entry.agent, model: entry.model })) })),
       });
     }
 
-    case "sessions": {
+    case "commissions": {
       const list = await leads();
       const shown = flags.all ? list : list.filter((entry) => !entry.ended);
-      const lines = shown.length ? shown.flatMap(sessionLines) : ["No team sessions. Start one with `atelier start <path> <request>`."];
+      const lines = shown.length ? shown.flatMap(sessionLines) : ["No commissions. Start one with `atelier start <path> <request>`."];
       if (flags.browser) {
         const opened = await api.openInBrowser({});
-        if (!opened.ok) return fail(opened.error ?? "The board could not be opened in the browser.");
+        if (!opened.ok) return fail(opened.error ?? "The counter could not be opened in the browser.");
         return ok([...lines, "", `Opened in the browser: ${opened.url}`], { sessions: shown, url: opened.url });
       }
       return ok(lines, { sessions: shown });
     }
 
-    case "board": {
+    case "counter": {
       const view = await api.board();
       const lines = boardLines(view);
       if (flags.browser) {
         const opened = await api.openInBrowser({});
-        if (!opened.ok) return fail(opened.error ?? "The board could not be opened in the browser.");
+        if (!opened.ok) return fail(opened.error ?? "The counter could not be opened in the browser.");
         return ok([...lines, "", `Opened in the browser: ${opened.url}`], { board: view, url: opened.url });
       }
       return ok(lines, { board: view });
@@ -409,57 +420,60 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
     case "start": {
       const [where, ...rest] = words;
       const requestText = rest.join(" ").trim();
-      if (!where || !requestText) return fail(`Usage: ${CLIENT_BIN} start <project or workspace path> [--team <name>] [--mode <mode>] <request>`);
+      if (!where || !requestText) return fail(`Usage: ${CLIENT_BIN} start <project or workspace path> [--preset <name>] [--mode <mode>] <request>`);
       const state = await api.state();
       const place = placeOf(state.projects, await deps.workspaces().catch(() => []), where);
       if (!place) return fail(`Orca has no project at ${where}. Add the folder to Orca first; \`atelier projects\` lists them.`);
       const { project, path } = place;
       const mode = text(flags.mode);
-      if (mode && !isTeamMode(mode)) return fail(`--mode takes ${TEAM_MODES.join(", ")}.`);
+      // The words are shared and solo; the stored names team and delegation still work (1.1 stops accepting them).
+      const chosenMode = mode ? modeOfWord(mode) ?? (isTeamMode(mode) ? mode : null) : null;
+      if (mode && !chosenMode) return fail("--mode takes auto, shared, solo or none.");
       const language = text(flags.language);
       if (language && !isPromptLanguage(language)) return fail("--language takes zh or en.");
-      // The team: a preset (--preset), a team file of the project (by name or path), a preset by name, the project's
-      // only team, or the "Default team" setting. For a new worktree the worker resolves it once the worktree exists,
-      // so a team file merged on the remote but not pulled into the project's checkout is found in the worktree.
-      const presetWanted = text(flags.preset);
-      if (flags.preset !== undefined && !presetWanted) return fail("--preset takes a preset's name or id (`atelier presets` lists them).");
-      if (presetWanted && flags.team !== undefined) return fail("Give --team or --preset, not both.");
+      // --team is the 1.0 name of --preset (it took only project presets and then stored ones, as --preset does now); 1.1 removes it.
+      if (flags.preset !== undefined && flags.team !== undefined) return fail("Give --preset once (--team is its old name).");
+      const given = flags.preset ?? flags.team;
+      const wanted = text(given);
+      if (given !== undefined && !wanted) return fail("--preset takes a preset's name or id (`atelier projects` and `atelier presets` list them).");
+      // The preset, in this order: a project preset of the project (by name or path), a stored preset (by id, name or
+      // a name only it starts with), else the project's only project preset, else the "Default preset" setting. For a
+      // new bench (worktree) the worker resolves it once the worktree exists, so a project preset merged on the remote
+      // but not pulled into the project's checkout is found there.
       const worktree = text(flags.worktree);
       let file: ProjectView["teams"][number] | undefined;
       let preset: (typeof state.presets)[number] | undefined;
       let team: StartInput["team"];
-      if (presetWanted) {
-        const picked = pickPreset(state.presets, presetWanted);
-        if (typeof picked === "string") return fail(picked);
-        preset = picked;
-        team = { kind: "preset", presetId: preset.id };
-      } else if (worktree) {
-        const named = text(flags.team) ?? null;
+      if (worktree) {
+        const named = wanted ?? null;
         const fallback = named ?? (state.settings.defaultTeam || null);
         const picked = fallback ? pickPreset(state.presets, fallback) : undefined;
         team = { kind: "named", name: named, root: project.path, ...(picked && typeof picked !== "string" ? { presetId: picked.id } : {}) };
       } else {
-        const wanted = text(flags.team) ?? (project.teams.length === 1 ? project.teams[0]!.file : state.settings.defaultTeam || undefined);
-        if (!wanted) return fail(`${project.name} has ${project.teams.length ? `${project.teams.length} teams` : "no team file"}: name one with --team (${project.teams.map((team) => team.title).join(", ") || "none"}) or a preset with --preset (${state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none"}).`);
-        const key = wanted.toLowerCase();
-        file = project.teams.find((team) => team.file === wanted || team.title.toLowerCase() === key || team.file.toLowerCase().endsWith(`/${key}.team.json`));
+        const chosen = wanted ?? (project.teams.length === 1 ? project.teams[0]!.file : state.settings.defaultTeam || undefined);
+        const storedNames = state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none";
+        if (!chosen) return fail(`${project.name} has ${project.teams.length ? `${project.teams.length} project presets` : "no project preset"}: name one with --preset (project presets: ${project.teams.map((team) => team.title).join(", ") || "none"}; presets: ${storedNames}).`);
+        const key = chosen.toLowerCase();
+        file = project.teams.find((team) => team.file === chosen || team.title.toLowerCase() === key || team.file.toLowerCase().endsWith(`/${key}.team.json`));
+        let picked: (typeof state.presets)[number] | string | undefined;
         if (!file) {
-          const picked = pickPreset(state.presets, wanted);
+          picked = pickPreset(state.presets, chosen);
           preset = typeof picked === "string" ? undefined : picked;
         }
-        if (!file && !preset) return fail(`No team or preset "${wanted}" for ${project.name}. Teams: ${project.teams.map((team) => team.title).join(", ") || "none"}; presets: ${state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none"}.`);
-        if (file?.errors.length) return fail(`The team file ${file.file} has problems: ${file.errors.join("; ")}`);
+        // An ambiguous name says which presets it matches; no match at all says where it looked.
+        if (!file && !preset) return fail(typeof picked === "string" && picked.includes(" matches ") ? picked : `No preset "${chosen}" for ${project.name}. Project presets: ${project.teams.map((team) => team.title).join(", ") || "none"}; presets: ${storedNames}.`);
+        if (file?.errors.length) return fail(`The project preset ${file.file} has problems: ${file.errors.join("; ")}`);
         team = file ? { kind: "file", file: file.file, root: project.path } : { kind: "preset", presetId: preset!.id };
       }
       const input: StartInput = {
         ...(worktree ? { projectPath: project.path, newWorkspace: { name: worktree } } : { workspacePath: path }),
         team,
         request: requestText,
-        ...(mode ? { mode: mode as TeamMode } : {}),
+        ...(chosenMode ? { mode: chosenMode as TeamMode } : {}),
         ...(language ? { language: language as "zh" | "en" } : {}),
       };
       const started = await api.start(input);
-      const head = [`Started ${file ? `the team ${file.title}` : preset ? `the preset ${teamTitle(preset.team)}` : started.team} in ${started.path}.`, `Lead: ${started.terminalId}`];
+      const head = [`Started ${file ? `the project preset ${file.title}` : preset ? `the preset ${teamTitle(preset.team)}` : started.team} in ${started.path}.`, `Foreman: ${started.terminalId}`];
       if (flags.wait) {
         const waited = await waitFor(started.terminalId, Number(text(flags.wait) ?? 540) || 540);
         return { ...waited, text: [...head, "", waited.text].join("\n"), data: { started, ...(waited.data as object) } };
@@ -486,42 +500,44 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       const message = rest.join(" ").trim();
       const found = await lead(given);
       if (typeof found === "string") return fail(found);
-      if (!message) return fail(`Usage: ${CLIENT_BIN} say <lead> <message>`);
-      if (found.ended) return fail("That session has ended.");
+      if (!message) return fail(`Usage: ${CLIENT_BIN} say <foreman> <message>`);
+      if (found.ended) return fail("That commission has ended.");
       const sent = await deps.send(found.terminalId, message);
-      return sent ? ok([`Sent to ${found.terminalId}. \`${CLIENT_BIN} wait ${found.terminalId}\` waits for its answer.`], { sent: true }) : fail("Orca did not take the message: the lead's terminal may be gone.");
+      return sent ? ok([`Sent to ${found.terminalId}. \`${CLIENT_BIN} wait ${found.terminalId}\` waits for its answer.`], { sent: true }) : fail("Orca did not take the message: the foreman's terminal may be gone.");
     }
 
     case "confirm": {
       const found = await lead(words[0]);
       if (typeof found === "string") return fail(found);
-      if (!found.pendingBrief || found.pendingBrief.confirmed) return fail("No brief waits for confirmation in that session.");
+      if (!found.pendingBrief || found.pendingBrief.confirmed) return fail("No brief waits for confirmation in that commission.");
       const result = await api.confirmBrief({ terminalId: found.terminalId });
-      return result.ok ? ok([`Confirmed "${found.pendingBrief.brief.title}". The lead starts the team now.`], result) : fail(result.error ?? "The brief could not be confirmed.");
+      return result.ok ? ok([`Confirmed "${found.pendingBrief.brief.title}". The foreman starts the hands now.`], result) : fail(result.error ?? "The brief could not be confirmed.");
     }
 
     case "mode": {
       const [given, mode] = words;
       const found = await lead(given);
       if (typeof found === "string") return fail(found);
-      if (!mode || !isTeamMode(mode)) return fail(`Usage: ${CLIENT_BIN} mode <lead> <${TEAM_MODES.join("|")}>`);
-      const result = await api.setMode({ terminalId: found.terminalId, mode });
-      return result.ok ? ok([`The session runs in ${mode} mode now.`], result) : fail(result.error ?? "The mode could not be changed.");
+      // The words are shared and solo; the stored names team and delegation still work (1.1 stops accepting them).
+      const chosen = modeOfWord(mode) ?? (isTeamMode(mode) ? mode : null);
+      if (!chosen) return fail(`Usage: ${CLIENT_BIN} mode <foreman> <auto|shared|solo|none>`);
+      const result = await api.setMode({ terminalId: found.terminalId, mode: chosen });
+      return result.ok ? ok([`The commission runs in ${modeWord(chosen)} mode now.`], result) : fail(result.error ?? "The mode could not be changed.");
     }
 
-    case "report": {
+    case "ticket": {
       const given = words[0];
       const list = await leads();
       const found = given ? pickLead(list, given) : pickLead(list, undefined);
-      // --open shows the commission's ticket, which a session still at its brief has too.
+      // --open shows the commission's ticket, which a commission still at its brief has too.
       if (flags.open && typeof found !== "string" && !found.run) {
         const opened = await api.openTicket({ leadId: found.terminalId });
         return opened.ok ? ok(["Opened the commission's ticket in Orca."], opened) : fail(opened.error ?? "The ticket could not be opened.");
       }
       const runId = typeof found === "string" ? given : found.run?.id;
-      if (!runId) return fail(typeof found === "string" ? found : "That session has no run yet.");
+      if (!runId) return fail(typeof found === "string" ? found : "That commission has no work started yet.");
       const run = await api.runDetail({ runId });
-      if (!run) return fail(typeof found === "string" ? found : `No run ${runId}.`);
+      if (!run) return fail(typeof found === "string" ? found : `No commission ${runId}.`);
       if (flags.open) {
         const opened = await api.openTicket({ leadId: run.leadAgentId });
         if (!opened.ok) return fail(opened.error ?? "The ticket could not be opened.");
@@ -538,8 +554,8 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       const found = await lead(words[0]);
       if (typeof found === "string") return fail(found);
       const ended = await api.endSession({ terminalId: found.terminalId });
-      if (!ended.ok) return fail(ended.error ?? "The session could not be ended.");
-      return ok([`Ended the session ${found.terminalId} and closed its run. Its agents stay open in Orca.`], { ended: true });
+      if (!ended.ok) return fail(ended.error ?? "The commission could not be ended.");
+      return ok([`Ended the commission ${found.terminalId}. Its agents stay open in Orca.`], { ended: true });
     }
 
     default:

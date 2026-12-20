@@ -122,7 +122,7 @@ const lead = (language: "en" | "zh" = "en"): LeadSession => ({
 let fake: FakeOrca;
 let store: Store;
 
-const delegate = (tasks: unknown[]) => handleShim({ command: "delegate", input: { tasks, title: "Work" }, terminalId: "lead1", workspaceId: "w", userDataPath: null, cwd: LEAD_PATH });
+const delegate = (tasks: unknown[]) => handleShim({ command: "hand", input: { tasks, title: "Work" }, terminalId: "lead1", workspaceId: "w", userDataPath: null, cwd: LEAD_PATH });
 const report = (terminalId: string) => handleShim({ command: "report", input: { result: "done" }, terminalId, workspaceId: "w", userDataPath: null, cwd: LEAD_PATH });
 
 beforeEach(async () => {
@@ -144,8 +144,8 @@ describe("a task in its own worktree", () => {
     expect(fake.launched.map((entry) => entry.path)).toEqual(["/worktrees/auth-token"]);
     // The packet starts with where the member works and what it does with its commits.
     const packet = fake.launched[0]!.prompt;
-    const task = packet.slice(packet.indexOf("## Task"));
-    expect(task.startsWith("## Task\nYour worktree: `/worktrees/auth-token`\nBranch: `member/auth-token`\nIssue: " + ISSUE_URL + "\nCommit on this branch; don't push and don't open a PR.")).toBe(true);
+    const task = packet.slice(packet.indexOf("## Piece"));
+    expect(task.startsWith("## Piece\nYour bench (worktree): `/worktrees/auth-token`\nBranch: `member/auth-token`\nIssue: " + ISSUE_URL + "\nCommit on this branch; don't push and don't open a PR.")).toBe(true);
     expect(task).toContain("Add the token endpoint");
   });
 
@@ -261,7 +261,7 @@ describe("a task in its own worktree", () => {
     expect(reply.isError).toBe(false);
     const lines = reply.text.split("\n");
     expect(lines.filter((line) => line.includes("not started"))).toHaveLength(1);
-    expect(lines.find((line) => line.includes("not started"))).toMatch(/web \(worktree shared\): not started: another task of this call already uses that worktree name/);
+    expect(lines.find((line) => line.includes("not started"))).toMatch(/web \(worktree shared\): not started: another piece of this call already uses that bench name/);
     expect(fake.creates().map((args) => args[args.indexOf("--name") + 1])).toEqual(["shared", "other"]);
     expect(fake.launched.map((entry) => entry.path)).toEqual(["/worktrees/shared", "/worktrees/other", LEAD_PATH]);
   });
@@ -269,7 +269,7 @@ describe("a task in its own worktree", () => {
   it("refuses a worktree name a live member of the lead already works in", async () => {
     await delegate([{ role: "api", worktree: "auth-token", base: "fork/main", task: "One" }]);
     const reply = await delegate([{ role: "web", worktree: "auth-token", base: "fork/main", task: "Two" }, { role: "web", worktree: "login-form", base: "fork/main", task: "Three" }]);
-    expect(reply.text).toMatch(/web \(worktree auth-token\): not started: a member of yours already works in that worktree/);
+    expect(reply.text).toMatch(/web \(worktree auth-token\): not started: a hand of yours already works on that bench/);
     expect(fake.creates()).toHaveLength(2);
     expect(fake.launched.map((entry) => entry.path)).toEqual(["/worktrees/auth-token", "/worktrees/login-form"]);
   });
@@ -330,7 +330,7 @@ describe("a task in its own worktree", () => {
     await store.setLead(lead("zh"));
     await delegate([{ role: "api", worktree: "auth-token", base: "fork/main", issue: 12, task: "x" }]);
     const packet = fake.launched[0]!.prompt;
-    expect(packet).toContain("你的工作树：`/worktrees/auth-token`\n分支：`member/auth-token`\n议题（issue）：#12\n在这个分支上提交；不要推送，也不要创建 PR。");
+    expect(packet).toContain("你的工作台（worktree）：`/worktrees/auth-token`\n分支：`member/auth-token`\n议题（issue）：#12\n在这个分支上提交；不要推送，也不要创建 PR。");
   });
 });
 

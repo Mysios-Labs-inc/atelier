@@ -68,7 +68,7 @@ describe("starting a team in a new worktree", () => {
     const result = await started.start(named("console"));
     expect(calls).toEqual(["create story-lint"]);
     expect(launches.map((entry) => entry.path)).toEqual([worktree]);
-    expect(result).toMatchObject({ terminalId: "term_lead", workspaceId: "wt-1", path: worktree, team: "the team console" });
+    expect(result).toMatchObject({ terminalId: "term_lead", workspaceId: "wt-1", path: worktree, team: "the project preset console" });
     expect(store.lead("term_lead")).toMatchObject({ path: worktree, workspaceId: "wt-1", source: { kind: "file", file: `${TEAMS_DIR}/console.team.json` }, team: { goal: "the console team" } });
   });
 
@@ -83,15 +83,15 @@ describe("starting a team in a new worktree", () => {
   it("finds a team file only the checkout has, as one not committed yet", async () => {
     teamFile(checkout, "draft");
     const { api: started } = api();
-    await expect(started.start(named("draft"))).resolves.toMatchObject({ team: "the team draft" });
+    await expect(started.start(named("draft"))).resolves.toMatchObject({ team: "the project preset draft" });
     expect(launches.map((entry) => entry.path)).toEqual([worktree]);
   });
 
   it("takes the new worktree's only team when none is named, else the Default team setting", async () => {
     teamFile(worktree, "console");
-    await expect(api().api.start(named(null))).resolves.toMatchObject({ team: "the team console" });
+    await expect(api().api.start(named(null))).resolves.toMatchObject({ team: "the project preset console" });
     teamFile(worktree, "web");
-    await expect(api({ defaultTeam: "web" }).api.start(named(null))).resolves.toMatchObject({ team: "the team web" });
+    await expect(api({ defaultTeam: "web" }).api.start(named(null))).resolves.toMatchObject({ team: "the project preset web" });
   });
 
   it("uses the preset the name matches when no team file has it", async () => {
@@ -103,7 +103,7 @@ describe("starting a team in a new worktree", () => {
   it("refuses a team found nowhere with today's message, removes the worktree and starts nothing", async () => {
     teamFile(worktree, "console");
     const { api: started } = api({ presets: [{ id: "p-1", team: blankTeam("review"), updatedAt: "" }] });
-    await expect(started.start(named("ghost"))).rejects.toThrow('No team or preset "ghost" for app. Teams: console; presets: review.');
+    await expect(started.start(named("ghost"))).rejects.toThrow('No preset "ghost" for app. Project presets: console; presets: review.');
     expect(calls).toEqual(["create story-lint", "discard wt-1"]);
     expect(launches).toEqual([]);
   });
@@ -111,7 +111,7 @@ describe("starting a team in a new worktree", () => {
   it("asks for a team when the new worktree has several and no default is set", async () => {
     teamFile(worktree, "api");
     teamFile(worktree, "web");
-    await expect(api().api.start(named(null))).rejects.toThrow("app has 2 teams: name one with --team (api, web)");
+    await expect(api().api.start(named(null))).rejects.toThrow("app has 2 project presets: name one with --preset (project presets: api, web");
     expect(calls).toEqual(["create story-lint", "discard wt-1"]);
   });
 
@@ -134,7 +134,7 @@ describe("starting a team in a new worktree", () => {
 
   it("names the worktree it made when removing it fails too", async () => {
     const { api: started } = api({ discard: async () => Promise.reject(new Error("terminals still open")) });
-    await expect(started.start(named("ghost"))).rejects.toThrow(`No team or preset "ghost" for app. Teams: none; presets: none. The new worktree at ${worktree} could not be removed: terminals still open`);
+    await expect(started.start(named("ghost"))).rejects.toThrow(`No preset "ghost" for app. Project presets: none; presets: none. The new worktree at ${worktree} could not be removed: terminals still open`);
     expect(launches).toEqual([]);
   });
 

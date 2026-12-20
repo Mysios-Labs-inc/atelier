@@ -41,6 +41,7 @@ const project: ProjectView = { id: "p1", name: "app", path: "/code/app", kind: "
 function harness(options: { leads?: LeadView[]; projects?: ProjectView[]; states?: string[]; session?: (calls: number) => LeadView | null; members?: { state: string; collected: boolean }[][]; confirm?: { ok: boolean; notified?: boolean; error?: string }; end?: { ok: boolean; error?: string } } = {}) {
   const started: StartInput[] = [];
   const sent: [string, string][] = [];
+  const modes: unknown[] = [];
   let clock = 0;
   let stateCalls = 0;
   let sessionCalls = 0;
@@ -58,7 +59,8 @@ function harness(options: { leads?: LeadView[]; projects?: ProjectView[]; states
     },
     session: async () => (options.session ? options.session(sessionCalls++) : (options.leads ?? [])[0] ?? null),
     confirmBrief: async () => options.confirm ?? { ok: true, notified: true },
-    setMode: async () => ({ ok: true }),
+    setMode: async (input: unknown) => (modes.push(input), { ok: true }),
+    board: async () => ({ waiting: [], hands: { working: 0, cap: 4, byModel: [] }, lanes: [], metrics: { since: null, accepted: { week: 0, month: 0 }, costPerAccepted: null, tokensPerAccepted: null, readyToMerge: { medianMinutes: null, samples: 0 }, ci: { failed: 0, finished: 0, infra: 0, topSteps: [] }, reverts: null } }),
     runDetail: async () => (options.members ? { members: options.members[Math.min(detailCalls++, options.members.length - 1)]!.map((member, index) => ({ ...member, title: `m${index}`, retired: false })) } : null),
     openTicket: async () => ({ ok: true }),
     endSession: async () => options.end ?? { ok: true },
@@ -75,7 +77,7 @@ function harness(options: { leads?: LeadView[]; projects?: ProjectView[]; states
     now: () => clock,
   };
   const run = (command: string, ...args: string[]) => handleClient({ command, input: { args }, terminalId: null, workspaceId: null, userDataPath: null, cwd: "/", client: true }, deps);
-  return { run, started, sent };
+  return { run, started, sent, modes };
 }
 
 describe("atelier's arguments", () => {
@@ -86,42 +88,45 @@ describe("atelier's arguments", () => {
   });
 });
 
-describe("starting a team session", () => {
-  it("uses the named team file of the project the path is in, with the request", async () => {
+describe("starting a commission", () => {
+  it("uses the project preset of the project the path is in, with the request", async () => {
     const { run, started } = harness();
-    const answer = await run("start", "/code/app", "--team", "docs", "--mode", "delegation", "Write", "the", "docs");
+    const answer = await run("start", "/code/app", "--preset", "docs", "--mode", "solo", "Write", "the", "docs");
     expect(answer.isError).toBe(false);
-    expect(answer.text).toContain("Lead: term_new");
+    expect(answer.text).toContain("Foreman: term_new");
+    expect(answer.text).toContain("Started the project preset docs");
     expect(started).toEqual([{ workspacePath: "/code/app", team: { kind: "file", file: ".agents/teams/docs.team.json", root: "/code/app" }, request: "Write the docs", mode: "delegation" }]);
   });
 
-  it("runs in the worktree the path is in, takes a preset by name, or a new worktree", async () => {
+  it("runs on the bench the path is in, takes a stored preset by name, or a new bench", async () => {
     const { run, started } = harness();
-    await run("start", "/wt/feature/src", "--team", "fast pair", "Fix it");
+    await run("start", "/wt/feature/src", "--preset", "fast pair", "Fix it");
     expect(started[0]).toMatchObject({ workspacePath: "/wt/feature", team: { kind: "preset", presetId: "p-9" } });
-    await run("start", "/code/app", "--team", "web", "--worktree", "dark-mode", "Add it");
+    await run("start", "/code/app", "--preset", "web", "--worktree", "dark-mode", "Add it");
     expect(started[1]).toMatchObject({ projectPath: "/code/app", newWorkspace: { name: "dark-mode" }, team: { kind: "named", name: "web", root: "/code/app", presetId: "p-5" } });
   });
 
-  it("leaves a new worktree's team to the worker, which looks in the worktree first (#27)", async () => {
+  it("leaves a new bench's preset to the worker, which looks in the worktree first (#27)", async () => {
     const { run, started } = harness();
     // Not in the checkout's teams or the presets: the remote base may have it.
-    const answer = await run("start", "/code/app", "--team", "console", "--worktree", "lint", "Fix it");
+    const answer = await run("start", "/code/app", "--preset", "console", "--worktree", "lint", "Fix it");
     expect(answer.isError).toBe(false);
     expect(answer.text).toContain("Started the team named in the worktree in /wt/new.");
     expect(started[0]).toEqual({ projectPath: "/code/app", newWorkspace: { name: "lint" }, team: { kind: "named", name: "console", root: "/code/app" }, request: "Fix it" });
-    // No --team: the worker picks the worktree's only team, else the default.
+    // No --preset: the worker picks the worktree's only team, else the default.
     await run("start", "/code/app", "--worktree", "lint-2", "Fix it");
     expect(started[1]?.team).toEqual({ kind: "named", name: null, root: "/code/app" });
   });
 
-  it("asks which team when the project has several, and refuses unknown places, teams and modes", async () => {
+  it("asks which preset when the project has several, and refuses unknown places, presets and modes", async () => {
     const { run, started } = harness();
-    expect((await run("start", "/code/app", "Do it")).text).toContain("name one with --team (web, docs) or a preset with --preset (Fast pair, Fast review, web)");
+    expect((await run("start", "/code/app", "Do it")).text).toContain("app has 2 project presets: name one with --preset (project presets: web, docs; presets: Fast pair, Fast review, web)");
     expect((await run("start", "/elsewhere", "Do it")).text).toContain("Orca has no project at /elsewhere");
-    expect((await run("start", "/code/app", "--team", "nope", "Do it")).text).toContain('No team or preset "nope"');
-    expect((await run("start", "/code/app", "--team", "web", "--mode", "solo", "Do it")).isError).toBe(true);
-    expect((await run("start", "/code/app", "--team", "web")).text).toContain("Usage");
+    expect((await run("start", "/code/app", "--preset", "nope", "Do it")).text).toContain('No preset "nope" for app. Project presets: web, docs; presets: Fast pair, Fast review, web.');
+    const badMode = await run("start", "/code/app", "--preset", "web", "--mode", "everyone", "Do it");
+    expect(badMode).toMatchObject({ isError: true });
+    expect(badMode.text).toContain("--mode takes auto, shared, solo or none.");
+    expect((await run("start", "/code/app", "--preset", "web")).text).toContain("Usage");
     expect(started).toEqual([]);
   });
 });
@@ -135,35 +140,79 @@ describe("starting from a preset", () => {
     expect(started.map((input) => input.team)).toEqual([{ kind: "preset", presetId: "p-7" }, { kind: "preset", presetId: "p-9" }, { kind: "preset", presetId: "p-9" }]);
   });
 
-  it("uses the preset even when a team file has the same name, which --team would pick", async () => {
+  it("looks in the project's presets first, then in the stored ones, and --team is the old name of --preset", async () => {
     const { run, started } = harness();
+    // A project preset and a stored preset are both called "web": the project's wins, as it did for --team.
     await run("start", "/code/app", "--preset", "web", "Do it");
     await run("start", "/code/app", "--team", "web", "Do it");
-    expect(started.map((input) => input.team)).toEqual([{ kind: "preset", presetId: "p-5" }, { kind: "file", file: ".agents/teams/web.team.json", root: "/code/app" }]);
+    await run("start", "/code/app", "--preset", "p-5", "Do it");
+    expect(started.map((input) => input.team)).toEqual([{ kind: "file", file: ".agents/teams/web.team.json", root: "/code/app" }, { kind: "file", file: ".agents/teams/web.team.json", root: "/code/app" }, { kind: "preset", presetId: "p-5" }]);
   });
 
   it("refuses an ambiguous or unknown preset, both flags, and an empty --preset", async () => {
     const { run, started } = harness();
     expect((await run("start", "/code/app", "--preset", "fast", "Do it")).text).toContain('"fast" matches 2 presets');
-    expect((await run("start", "/code/app", "--preset", "nope", "Do it")).text).toContain('No preset "nope". Presets: "Fast pair", "Fast review", "web"');
-    expect((await run("start", "/code/app", "--preset", "p-9", "--team", "web", "Do it")).text).toContain("not both");
+    expect((await run("start", "/code/app", "--preset", "nope", "Do it")).text).toContain('No preset "nope" for app.');
+    expect((await run("start", "/code/app", "--preset", "p-9", "--team", "web", "Do it")).text).toContain("--team is its old name");
     expect((await run("start", "/code/app", "Do it", "--preset")).isError).toBe(true);
     expect(started).toEqual([]);
   });
 
-  it("lists the presets with their lead, roles and candidates", async () => {
+  it("lists the presets with their foreman, roles and candidates", async () => {
     const { run } = harness();
     const answer = await run("presets");
-    expect(answer.text).toContain("Fast pair (p-9) · auto · lead claude · 0 roles · candidates codex/gpt-5.5");
+    expect(answer.text).toContain("Fast pair (p-9) · auto · foreman claude · 0 roles · candidates codex/gpt-5.5");
     expect((answer.data as { presets: { id: string }[] }).presets.map((preset) => preset.id)).toEqual(["p-9", "p-7", "p-5"]);
   });
 });
 
-describe("waiting for the lead", () => {
-  it("returns once the lead stopped working after it worked, with its last reply", async () => {
+describe("the old names", () => {
+  it("still work as hidden aliases: sessions, board, report and --team", async () => {
+    const { run, started } = harness({ leads: [lead()] });
+    expect((await run("sessions")).text).toBe((await run("commissions")).text);
+    expect((await run("board")).text).toBe((await run("counter")).text);
+    expect((await run("counter")).text).toContain("Nothing waits on you.");
+    // A commission still at its brief has a ticket to open, under either name.
+    expect((await run("report", "term_abc", "--open")).text).toBe((await run("ticket", "term_abc", "--open")).text);
+    expect((await run("report", "term_abc", "--open")).text).toContain("Opened the commission's ticket in Orca.");
+    await run("start", "/code/app", "--team", "docs", "Write the docs");
+    await run("start", "/code/app", "--preset", "docs", "Write the docs");
+    expect(started[0]!.team).toEqual(started[1]!.team);
+  });
+
+  it("are not in the help, which names the commission words instead", async () => {
+    const { run } = harness();
+    const help = (await run("help")).text;
+    for (const old of ["atelier sessions", "atelier board", "atelier report", "--team", "--mode auto|team|delegation"]) expect(help, old).not.toContain(old);
+    for (const word of ["atelier commissions", "atelier counter", "atelier ticket", "--preset <name|id|file>", "--mode auto|shared|solo|none", "foreman"]) expect(help, word).toContain(word);
+    expect(help).not.toMatch(/\b(lead|members?|tasks?|team session|team file)\b/i);
+    // The order a preset name is looked up in is stated.
+    expect(help).toMatch(/project preset of the\s+project[\s\S]*then a stored preset/);
+  });
+});
+
+describe("the mode words", () => {
+  it("map --mode shared and solo to the stored team and delegation, and still take the old words", async () => {
+    const { run, started } = harness();
+    for (const mode of ["shared", "solo", "team", "delegation", "auto", "none"]) await run("start", "/code/app", "--preset", "web", "--mode", mode, "Do it");
+    expect(started.map((input) => input.mode)).toEqual(["team", "delegation", "team", "delegation", "auto", "none"]);
+  });
+
+  it("switches a commission's mode by the same words, and says which it is in", async () => {
+    const { run, modes } = harness({ leads: [lead()] });
+    expect((await run("mode", "term_abc", "solo")).text).toContain("The commission runs in solo mode now.");
+    expect((await run("mode", "term_abc", "shared")).text).toContain("shared mode");
+    expect((await run("mode", "term_abc", "delegation")).text).toContain("solo mode");
+    expect(modes.map((input) => (input as { mode: string }).mode)).toEqual(["delegation", "team", "delegation"]);
+    expect((await run("mode", "term_abc", "everyone")).text).toContain("<auto|shared|solo|none>");
+  });
+});
+
+describe("waiting for the foreman", () => {
+  it("returns once the foreman stopped working after it worked, with its last reply", async () => {
     const { run } = harness({ leads: [lead()], states: ["working", "working", "done"] });
     const answer = await run("wait", "term_abc");
-    expect(answer.text).toContain("The lead finished its turn.");
+    expect(answer.text).toContain("The foreman finished its turn.");
     expect(answer.text).toContain("Done: added the toggle.");
     expect((answer.data as { outcome: string }).outcome).toBe("replied");
   });
@@ -189,9 +238,9 @@ describe("waiting for the lead", () => {
   });
 });
 
-describe("waiting while the lead is idle and its members work", () => {
+describe("waiting while the foreman is idle and its hands work", () => {
   const active = { id: "R1", status: "active" } as LeadView["run"];
-  it("keeps waiting until the members reported and the lead took their results", async () => {
+  it("keeps waiting until the hands reported and the foreman took their results", async () => {
     const { run } = harness({
       leads: [lead({ run: active })],
       states: ["working", "done", "done", "done", "working", "done"],
@@ -205,28 +254,28 @@ describe("waiting while the lead is idle and its members work", () => {
     const { run } = harness({ leads: [lead({ run: active })], states: ["done"], members: [[{ state: "attention", collected: false }]] });
     const answer = await run("wait", "term_abc123");
     expect((answer.data as { outcome: string }).outcome).toBe("member");
-    expect(answer.text).toContain("A member waits for a person in Orca");
+    expect(answer.text).toContain("A hand waits for a person in Orca");
   });
 
-  it("times out rather than calling a session with uncollected results done at once", async () => {
+  it("times out rather than calling a commission with uncollected results done at once", async () => {
     const { run } = harness({ leads: [lead({ run: active })], states: ["working", "done"], members: [[{ state: "done", collected: false }]] });
     expect(((await run("wait", "term_abc123", "--timeout", "60")).data as { outcome: string }).outcome).toBe("timeout");
   });
 });
 
-describe("talking to a session", () => {
-  it("sends a message as the person, confirms a brief, and finds a session by a prefix", async () => {
+describe("talking to a commission", () => {
+  it("sends a message as the person, confirms a brief, and finds a commission by a prefix", async () => {
     const brief = { brief: { title: "Dark mode", goal: "", requirements: [], acceptance: [], constraints: [], outOfScope: [] }, roles: [], rounds: 1, planApproval: false, tasks: [], at: "", confirmed: false };
     const { run, sent } = harness({ leads: [lead({ pendingBrief: brief }), lead({ terminalId: "term_zzz", ended: true })] });
     expect((await run("say", "term_ab", "Keep", "it", "simple")).isError).toBe(false);
     expect(sent).toEqual([["term_abc123", "Keep it simple"]]);
     expect((await run("confirm", "term_abc")).text).toContain('Confirmed "Dark mode"');
-    expect((await run("say", "term_q", "hi")).text).toContain('No session "term_q"');
-    // One open session: no id needed.
+    expect((await run("say", "term_q", "hi")).text).toContain('No commission "term_q"');
+    // One open commission: no id needed.
     expect((await run("status")).text).toContain("term_abc123");
   });
 
-  it("reports why a brief could not be confirmed and why a session could not be ended", async () => {
+  it("reports why a brief could not be confirmed and why a commission could not be ended", async () => {
     const brief = { brief: { title: "Dark mode", goal: "", requirements: [], acceptance: [], constraints: [], outOfScope: [] }, roles: [], rounds: 1, planApproval: false, tasks: [], at: "", confirmed: false };
     const error = "Confirmed, but the foreman's terminal did not take the kickoff message: open it and tell it to start.";
     const confirm = await harness({ leads: [lead({ pendingBrief: brief })], confirm: { ok: false, notified: false, error } }).run("confirm", "term_abc");
@@ -237,16 +286,16 @@ describe("talking to a session", () => {
     expect(end.text).toContain("That session has already ended.");
   });
 
-  it("lists sessions and projects, and explains itself", async () => {
+  it("lists commissions and projects, and explains itself", async () => {
     const { run } = harness({ leads: [lead()] });
-    expect((await run("sessions")).text).toContain("term_abc123  web · auto · working · /code/app");
-    expect((await run("projects")).text).toContain("team docs (.agents/teams/docs.team.json) · delegation");
+    expect((await run("commissions")).text).toContain("term_abc123  web · auto · working · /code/app");
+    expect((await run("projects")).text).toContain("project preset docs (.agents/teams/docs.team.json) · solo");
     expect((await run("help")).text).toContain("atelier start <path>");
     expect((await run("nonsense")).isError).toBe(true);
   });
 });
 
-describe("saving presets from a team file", () => {
+describe("saving presets from a project preset", () => {
   /** The plugin's preset API over an Orca storage in memory, and a command run from a project folder. */
   const setup = () => {
     const storage = new Map<string, unknown>();
@@ -268,7 +317,7 @@ describe("saving presets from a team file", () => {
     preset: { id: "p-old", name: "old" },
   };
 
-  it("saves a valid team file, relative to the folder the command ran in or absolute, without the preset it came from", async () => {
+  it("saves a valid project preset, relative to the folder the command ran in or absolute, without the preset it came from", async () => {
     const { api, dir, run, write } = setup();
     write("web.team.json", fileTeam);
     const saved = await run("presets", "save", "web.team.json");
@@ -277,14 +326,14 @@ describe("saving presets from a team file", () => {
     const [preset] = await api.presets();
     expect(preset!.team).toMatchObject({ name: "web", mode: "team", roles: [{ name: "api", folders: ["server"] }], candidates: [{ name: "fast" }] });
     expect(preset!.team.preset).toBeUndefined();
-    // An unnamed team is named after its file; --name names it otherwise.
+    // An unnamed preset is named after its file; --name names it otherwise.
     write("docs.team.json", { ...fileTeam, name: "" });
     expect((await run("presets", "save", join(dir, "docs.team.json"))).text).toContain('Saved the preset "docs"');
     expect((await run("presets", "save", "docs.team.json", "--name", "Docs crew")).text).toContain('Saved the preset "Docs crew"');
     expect((await api.presets()).map((entry) => entry.team.name)).toEqual(["web", "docs", "Docs crew"]);
   });
 
-  it("leaves out the fixed roles with --no-roles, and refuses a team that has nothing left", async () => {
+  it("leaves out the fixed roles with --no-roles, and refuses a preset that has nothing left", async () => {
     const { api, run, write } = setup();
     write("web.team.json", fileTeam);
     const saved = await run("presets", "save", "web.team.json", "--no-roles", "--name", "Web pool");
@@ -294,7 +343,7 @@ describe("saving presets from a team file", () => {
     write("roles.team.json", { ...fileTeam, name: "roles only", candidates: [] });
     const refused = await run("presets", "save", "roles.team.json", "--no-roles");
     expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("a team needs at least one role or one candidate member");
+    expect(refused.text).toContain("a preset needs at least one role or one candidate hand");
     expect(await api.presets()).toHaveLength(1);
   });
 
@@ -316,14 +365,14 @@ describe("saving presets from a team file", () => {
     write("bad.team.json", { ...fileTeam, lead: { model: "opus" }, mode: "solo" });
     const bad = await run("presets", "save", "bad.team.json");
     expect(bad.isError).toBe(true);
-    expect(bad.text).toContain(`${join(dir, "bad.team.json")} is not a valid team file:`);
+    expect(bad.text).toContain(`${join(dir, "bad.team.json")} is not a valid project preset:`);
     expect(bad.text).toContain("  - mode:");
     expect(bad.text).toContain("  - lead.agent:");
     write("twice.team.json", { ...fileTeam, roles: [fileTeam.roles[0], fileTeam.roles[0]] });
     expect((await run("presets", "save", "twice.team.json")).text).toContain('  - roles.1.name: duplicate role name "api"');
     writeFileSync(join(dir, "broken.team.json"), "{ not json");
-    expect((await run("presets", "save", "broken.team.json")).text).toContain("team file is not valid JSON");
-    expect((await run("presets", "save", "missing.team.json")).text).toContain("Can't read the team file");
+    expect((await run("presets", "save", "broken.team.json")).text).toContain("project preset file is not valid JSON");
+    expect((await run("presets", "save", "missing.team.json")).text).toContain("Can't read the project preset");
     expect((await run("presets", "save")).text).toContain("Usage");
     expect(await api.presets()).toEqual([]);
   });
@@ -354,7 +403,7 @@ describe("the command installed in ~/.local/bin", () => {
       const installed = installClientCommand(home);
       expect(statSync(installed).mode & 0o777).toBe(0o755);
       // No plugin running: a clear error.
-      expect(() => execFileSync("/bin/sh", [installed, "sessions"], { env: { HOME: home, PATH: "/usr/bin:/bin" }, stdio: "pipe" })).toThrow();
+      expect(() => execFileSync("/bin/sh", [installed, "commissions"], { env: { HOME: home, PATH: "/usr/bin:/bin" }, stdio: "pipe" })).toThrow();
       // A plugin folder whose atelier prints what it got.
       const root = join(home, "plugin dir");
       mkdirSync(join(root, "bin"), { recursive: true });

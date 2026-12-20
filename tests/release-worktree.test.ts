@@ -117,7 +117,7 @@ let root: string;
 
 const shim = (command: string, input: unknown, terminalId = "lead1") => handleShim({ command, input, terminalId, workspaceId: "w", userDataPath: null, cwd: root });
 const delegate = async (tasks: unknown[]) => {
-  const reply = await shim("delegate", { tasks, title: "Work" });
+  const reply = await shim("hand", { tasks, title: "Work" });
   // The lead's command is over and it ends its turn: the plugin's "member reported" mail goes in at once instead of
   // after its retries (about three seconds per report).
   fake.idle("lead1");
@@ -195,7 +195,7 @@ describe("release", () => {
     await finish(fake.launched[0]!.terminalId);
     const reply = await release("api");
     expect(reply.isError).toBe(true);
-    expect(reply.text).toContain("no worktree");
+    expect(reply.text).toContain("no bench of its own");
     expect(fake.removals()).toEqual([]);
   });
 

@@ -2,7 +2,7 @@
 // app draws it in the sidebar and at /c/<leadId> in the browser. Types only: lifecycle.ts computes the punches.
 
 import type { PendingBriefView, RunDetail } from "./views";
-import type { TeamMode } from "./modes";
+import type { CollabMode, TeamMode } from "./modes";
 
 /** The eight steps every commission goes through, in order. */
 export const STEPS = ["intake", "plan", "hands", "prove", "review", "ci", "ready", "close"] as const;
@@ -54,10 +54,14 @@ export interface TicketView {
   title: string;
   team: string;
   mode: TeamMode | null;
+  /** The mode the session is locked to, if any: the ticket's mode control is disabled then. */
+  locked: CollabMode | null;
   round: number | null;
   rounds: number | null;
   stamp: Stamp;
   ended: boolean;
+  /** Worktrees the session's hands left on disk after it ended, for the master to remove (LeadView.worktrees). */
+  worktreesLeft: { name: string; branch: string; path: string }[];
   createdAt: string;
   punches: Punch[];
   foreman: { terminalId: string; agent: string; model: string | null; state: string };

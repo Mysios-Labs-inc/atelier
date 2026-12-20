@@ -517,7 +517,10 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       if (!runId) return fail(typeof found === "string" ? found : "That session has no run yet.");
       const run = await api.runDetail({ runId });
       if (!run) return fail(typeof found === "string" ? found : `No run ${runId}.`);
-      if (flags.open) await api.openReport({ runId: run.id });
+      if (flags.open) {
+        const opened = await api.openTicket({ leadId: run.leadAgentId });
+        if (!opened.ok) return fail(opened.error ?? "The ticket could not be opened.");
+      }
       if (flags.browser) {
         const opened = await api.openInBrowser({ runId: run.id });
         if (!opened.ok) return fail(opened.error ?? "The report could not be opened in the browser.");

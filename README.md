@@ -59,7 +59,7 @@ Orca shows what the plugin is granted and the command to approve it. The engine 
   one (`atelier-reviewer` from the omp plugin below), otherwise themselves.
 
 The rest of Ensemble's design (team and delegation modes, the task board, worktree members, CI watch,
-run reports) is unchanged; its manual is in [`docs/ENGINE.md`](docs/ENGINE.md).
+the run pages the ticket shows) is unchanged; its manual is in [`docs/ENGINE.md`](docs/ENGINE.md).
 
 Develop: `npm ci`, then `npm run typecheck`, `npm test` and `npm run build` (the built `dist/` is
 committed so Orca can install from Git).

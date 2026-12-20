@@ -27,9 +27,22 @@ function hit(url: string, options: { method?: string; host?: string; type?: stri
   });
 }
 
+/** The Location header of a GET, for the redirects. */
+function location(url: string): Promise<string | undefined> {
+  const target = new URL(url);
+  return new Promise((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port: target.port, path: target.pathname, headers: { host: target.host } }, (res) => {
+      res.resume();
+      resolve(res.headers.location);
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
 async function listening(web: WebServer): Promise<string> {
   await web.ready;
-  return web.url("R1")!;
+  return web.url()!;
 }
 
 describe("the browser report server", () => {
@@ -38,22 +51,49 @@ describe("the browser report server", () => {
 
   const start = () => {
     const dir = mkdtempSync(join(tmpdir(), "oat-web-"));
-    const html = join(dir, "run-report.html");
     const counter = join(dir, "app.html");
-    writeFileSync(html, `<!doctype html><html><head><style>:root{}</style></head><body><div id="root"></div><script>window.__page = typeof window.orca;</script></body></html>`);
     writeFileSync(counter, `<!doctype html><html><head></head><body><div id="root"></div><script>window.__counter = 1;</script></body></html>`);
-    web = startWebServer({ reportHtml: html, appHtml: counter, handler: (name) => (name === "runDetail" ? async (input) => ({ echoed: input }) : undefined), log: () => undefined }, { token: TOKEN });
+    // R1 belongs to the commission led by term_lead.
+    web = startWebServer({ appHtml: counter, leadOfRun: async (runId) => (runId === "R1" ? "term_lead" : null), handler: (name) => (name === "runDetail" ? async (input) => ({ echoed: input }) : undefined), log: () => undefined }, { token: TOKEN });
     return web;
   };
 
-  it("serves the report with the frame stand-in ahead of the page's script", async () => {
-    const url = await listening(start());
-    const page = await hit(url);
+  it("serves a commission's ticket at /c/<lead> as the app page, with the frame stand-in ahead of its script", async () => {
+    const server = start();
+    await server.ready;
+    const ticket = server.url("c/term_lead")!;
+    expect(ticket.endsWith(`/${TOKEN}/c/term_lead`)).toBe(true);
+    const page = await hit(ticket);
     expect(page.status).toBe(200);
     const shim = page.body.indexOf("window.orca = Object.freeze(");
     expect(shim).toBeGreaterThan(0);
-    expect(shim).toBeLessThan(page.body.indexOf("window.__page"));
-    expect(page.body).toContain(JSON.stringify(JSON.stringify({ agentTeamRun: "R1" })));
+    expect(shim).toBeLessThan(page.body.indexOf("window.__counter"));
+    // The same page the counter is: the app routes on the path.
+    expect(page.body).toBe((await hit(server.url()!)).body);
+  });
+
+  it("answers an id that is no lead id with 404, and still checks the token and Host first", async () => {
+    const server = start();
+    await server.ready;
+    const origin = new URL(server.url()!).origin;
+    expect((await hit(`${origin}/${TOKEN}/c/${encodeURIComponent("a b/../x")}`)).status).toBe(404);
+    expect((await hit(`${origin}/${TOKEN}/c/%E0%A4%A`)).status).toBe(404);
+    expect((await hit(`${origin}/${TOKEN}/c/`)).status).toBe(404);
+    expect((await hit(`${origin}/wrong-token-wrong-token-wrong-tok/c/term_lead`)).status).toBe(404);
+    expect((await hit(`${origin}/${TOKEN}/c/term_lead`, { host: "evil.example:80" })).status).toBe(403);
+  });
+
+  it("sends an old run link to the ticket of the run's commission, and 404s a run it does not know", async () => {
+    const server = start();
+    await server.ready;
+    const origin = new URL(server.url()!).origin;
+    const known = await hit(`${origin}/${TOKEN}/report/R1`);
+    expect(known.status).toBe(302);
+    expect(await location(`${origin}/${TOKEN}/report/R1`)).toBe(`/${TOKEN}/c/term_lead`);
+    expect(await hit(`${origin}/${TOKEN}/report/R2`)).toEqual({ status: 404, body: "Not found." });
+    expect((await hit(`${origin}/${TOKEN}/report/%E0%A4%A`)).status).toBe(404);
+    expect((await hit(`${origin}/wrong-token-wrong-token-wrong-tok/report/R1`)).status).toBe(404);
+    expect((await hit(`${origin}/${TOKEN}/report/R1`, { host: "evil.example:80" })).status).toBe(403);
   });
 
   it("serves the counter at /counter, and sends the token's folder and the bare token there", async () => {
@@ -73,10 +113,8 @@ describe("the browser report server", () => {
 
   it("answers 503 with the missing file named when the counter is not built", async () => {
     const dir = mkdtempSync(join(tmpdir(), "oat-web-"));
-    const html = join(dir, "run-report.html");
-    writeFileSync(html, `<!doctype html><html><body></body></html>`);
     const missing = join(dir, "app.html");
-    web = startWebServer({ reportHtml: html, appHtml: missing, handler: () => undefined, log: () => undefined }, { token: TOKEN });
+    web = startWebServer({ appHtml: missing, leadOfRun: async () => null, handler: () => undefined, log: () => undefined }, { token: TOKEN });
     const origin = new URL(await listening(web)).origin;
     const answer = await hit(`${origin}/${TOKEN}/counter`);
     expect(answer.status).toBe(503);
@@ -106,10 +144,10 @@ describe("the browser report server", () => {
 
   it("answers a handler's error with 500 and its message, and logs it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "oat-web-"));
-    const html = join(dir, "run-report.html");
+    const html = join(dir, "app.html");
     writeFileSync(html, "<html></html>");
     const logs: string[] = [];
-    web = startWebServer({ reportHtml: html, appHtml: html, handler: () => async () => { throw new Error("The store is locked."); }, log: (message) => logs.push(message) }, { token: TOKEN });
+    web = startWebServer({ appHtml: html, leadOfRun: async () => null, handler: () => async () => { throw new Error("The store is locked."); }, log: (message) => logs.push(message) }, { token: TOKEN });
     const origin = new URL(await listening(web)).origin;
     expect(await hit(`${origin}/${TOKEN}/api/api.board`, { method: "POST", type: "application/json", body: "{}" })).toEqual({ status: 500, body: "The store is locked." });
     expect(logs.join("\n")).toContain("The store is locked.");
@@ -125,10 +163,10 @@ describe("the browser report server", () => {
   it("serves a browser only the counter's calls, never the ones that start commissions, presets or team edits", async () => {
     const called: string[] = [];
     // phoneUrl hands out the tailnet link's token: a page holding one server's token must never learn the other's.
-    const names = ["board", "runDetail", "focus", "state", "start", "confirmBrief", "endSession", "say", "answer", "saveTeam", "setMode", "openInBrowser", "phoneUrl", "constructor", "toString"];
+    const names = ["board", "ticket", "runDetail", "focus", "state", "start", "confirmBrief", "endSession", "say", "answer", "saveTeam", "setMode", "openTicket", "openInBrowser", "phoneUrl", "constructor", "toString"];
     const api = Object.fromEntries(names.map((name) => [name, (input: unknown) => (called.push(name), input)]));
     const served = names.filter((name) => browserHandler(api, name));
-    expect(served).toEqual(["board", "runDetail", "focus", "confirmBrief", "endSession", "say", "answer"]);
+    expect(served).toEqual(["board", "ticket", "runDetail", "focus", "confirmBrief", "endSession", "say", "answer", "setMode"]);
     await browserHandler(api, "focus")!({ terminalId: "t1" });
     expect(called).toEqual(["focus"]);
   });
@@ -263,7 +301,7 @@ describe("the counter on the tailnet", () => {
     const dir = mkdtempSync(join(tmpdir(), "oat-tailnet-"));
     const page = join(dir, "app.html");
     writeFileSync(page, `<!doctype html><html><head></head><body><script>window.__counter = 1;</script></body></html>`);
-    return { dir, deps: { reportHtml: page, appHtml: page, handler: () => undefined, log: () => undefined } };
+    return { dir, deps: { appHtml: page, leadOfRun: async () => null, handler: () => undefined, log: () => undefined } };
   };
   // The tests listen on 127.0.0.1; the Host names are the ones a phone would send for a Tailscale address.
   const tailnetServer = (deps: ReturnType<typeof pages>["deps"], token: string) => {

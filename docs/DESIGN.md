@@ -94,7 +94,7 @@ remake of the whole interface is planned in [`proposals/ui-remake.html`](proposa
   thing on its screen, read again right before the key goes; otherwise Open terminal), a brief to
   confirm or correct, CI the plugin can't follow or that failed again after its rerun (tell the
   foreman), a green PR to merge (with the reasons to look first when the merge gate names some).
-- **Commissions** in lanes by project: state, pieces, hands, PRs and their CI, the run report, and End
+- **Commissions** in lanes by project: state, pieces, hands, PRs and their CI, its ticket, and End
   behind a confirm.
 - **Measures** of the last 28 days (see [What we measure](ATELIER.md#what-we-measure)): merged PRs per
   week and month; the omp sessions' fresh tokens (cache reads left out) and API list price per merged

@@ -204,12 +204,9 @@ function CommissionRow({ commission, place, onDone }: { commission: LaneCommissi
   const focus = useFocus();
   const total = commission.tasks.todo + commission.tasks.doing + commission.tasks.done;
   const parts = [commission.team, total ? t("shop.pieces", { done: commission.tasks.done, total }) : null, commission.hands.length ? t("shop.handsCount", { count: commission.hands.length }) : null].filter(Boolean);
-  const runId = commission.runId;
-  const reportLink = runId
-    ? place === "full"
-      ? <a className="s-link" href={`report/${encodeURIComponent(runId)}`}>{t("shop.report")}</a>
-      : <button type="button" className="s-link" onClick={() => void report.run(t("shop.opened"), () => call("openReport", { runId }))}>{t("shop.report")}</button>
-    : null;
+  const reportLink = place === "full"
+    ? <a className="s-link" href={`c/${encodeURIComponent(commission.leadId)}`}>{t("shop.report")}</a>
+    : <button type="button" className="s-link" onClick={() => void report.run(t("shop.opened"), () => call("openTicket", { leadId: commission.leadId }))}>{t("shop.report")}</button>;
   return (
     <li className="s-row">
       <span className="s-dot" style={{ "--c": commission.waiting ? "var(--s-brass)" : STATE_TONE[commission.state] ?? "var(--s-idle)" } as CSSProperties} />

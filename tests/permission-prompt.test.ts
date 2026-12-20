@@ -92,6 +92,8 @@ let agents: Map<string, { agent: string | null }>;
 let accept: boolean;
 /** Whether the agent takes a key Orca accepted: the prompt then leaves its screen. */
 let takesKey: boolean;
+/** Runs on every screen read, before it answers: a test can change the screen between reads, or hold a read open. */
+let onRead: ((terminalId: string) => void | Promise<void>) | null;
 let readError: string | null;
 let sendError: string | null;
 let focusable: boolean;
@@ -102,7 +104,10 @@ function api() {
   const adapter = {
     agents,
     stateOf: (terminalId: string) => states.get(terminalId) ?? null,
-    readScreen: async (terminalId: string) => (readError ? { error: readError } : { rows: screens.get(terminalId) ?? [] }),
+    readScreen: async (terminalId: string) => {
+      await onRead?.(terminalId);
+      return readError ? { error: readError } : { rows: screens.get(terminalId) ?? [] };
+    },
     sendKeys: async (terminalId: string, keys: string) => {
       sentKeys.push({ terminalId, keys });
       if (sendError) return { ok: false as const, error: sendError };
@@ -119,7 +124,7 @@ function api() {
     orca: { log: () => undefined, host: { call: async () => { throw new Error("no host"); } } },
   } as unknown as OrcaAdapter;
   initCollaboration(adapter, store, async (session) => ({ team: session.team, source: "the test team" }));
-  return createApi({ adapter, store, settings: async () => ({ language: "en", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [], log: (message) => logged.push(message) });
+  return createApi({ adapter, store, settings: async () => ({ language: "en", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [], log: (message) => logged.push(message), answerSettleMs: [0, 0, 0] });
 }
 
 beforeEach(async () => {
@@ -130,6 +135,7 @@ beforeEach(async () => {
   agents = new Map([["lead1", { agent: "omp" }], ["m1", { agent: "omp" }], ["m2", { agent: "omp" }], ["m3", { agent: "omp" }]]);
   accept = true;
   takesKey = true;
+  onRead = null;
   readError = null;
   sendError = null;
   focusable = true;
@@ -225,6 +231,20 @@ describe("answering a permission prompt from the counter", () => {
     expect(states.get("lead1")).toBe("working");
   });
 
+  it("waits out a slow repaint: the prompt still on screen at the first look is not a lost key", async () => {
+    // Seen live with omp: 300 ms after Esc the prompt was still drawn, and the agent had taken the key.
+    takesKey = false;
+    // Reads: one before the key, then the first look after it still shows the prompt; the agent repaints by the second.
+    let reads = 0;
+    onRead = (terminalId) => {
+      reads += 1;
+      if (reads === 3) screens.set(terminalId, afterAllow as string[]);
+    };
+    expect(await api().answer({ terminalId: "lead1", choice: "deny", expect: shown() })).toEqual({ ok: true });
+    expect(reads).toBe(3);
+    expect(sentKeys).toEqual([{ terminalId: "lead1", keys: "\x1b" }]);
+  });
+
   it("says the screen could not be read, with the cause, and sends nothing", async () => {
     readError = "Orca returned no rendered screen";
     expect(await api().answer({ terminalId: "lead1", choice: "deny", expect: shown() })).toEqual({ ok: false, reason: "read-failed", error: "Orca returned no rendered screen" });
@@ -284,11 +304,24 @@ describe("saying something to a foreman from the counter", () => {
     states.set("lead1", "blocked");
     screens.set("lead1", bash);
     const worker = api();
+    // Hold the answer's first look after the key open: the key is out, the answer still checks that the prompt left.
+    let reads = 0;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let checking!: () => void;
+    const keyOut = new Promise<void>((resolve) => (checking = resolve));
+    onRead = (terminalId) => {
+      reads += 1;
+      if (reads !== 2 || terminalId !== "lead1") return;
+      checking();
+      return held;
+    };
     const answering = worker.answer({ terminalId: "lead1", choice: "deny", expect: shown() });
-    // Let the key go out, then let the state move on: the answer is still waiting to see the prompt leave.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await keyOut;
     states.set("lead1", "working");
+    onRead = null;
     expect(await worker.say({ terminalId: "lead1", text: "hi" })).toEqual({ ok: false, error: "The foreman waits on a permission; answer it first." });
+    release();
     expect(await answering).toEqual({ ok: true });
     expect(said).toEqual([]);
   });

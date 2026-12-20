@@ -137,15 +137,16 @@ const commissionOf = (view: LeadView) => redactPaths(view.run?.title ?? view.tea
  * gives when each PR first went green (`repo#number`), from the ledger. `prompts` holds the recognized permission prompts by
  * terminal; a permission item without one has `prompt: null`.
  */
-export function waitingItems(leads: readonly BoardLead[], readySince: ReadonlyMap<string, string> = new Map(), prompts: ReadonlyMap<string, { lines: string[]; truncated: boolean }> = new Map()): WaitItem[] {
+export function waitingItems(leads: readonly BoardLead[], readySince: ReadonlyMap<string, string> = new Map(), prompts: ReadonlyMap<string, { lines: string[]; truncated: boolean }> = new Map(), stoppedSince: ReadonlyMap<string, string> = new Map()): WaitItem[] {
   const items: WaitItem[] = [];
   for (const { view, project } of leads) {
     if (view.ended) continue;
     const base = { leadId: view.terminalId, project, commission: commissionOf(view), who: null, pr: null, brief: null, ci: null, detail: null, url: null, prompt: null };
     const updated = view.run?.updatedAt ?? view.createdAt;
-    if (NEEDS_PERSON[view.state]) items.push({ ...base, kind: "permission", terminalId: view.terminalId, prompt: prompts.get(view.terminalId) ?? null, since: updated });
+    // An agent waits from when it stopped (`stoppedSince`, from Orca's status), not from the run's last change.
+    if (NEEDS_PERSON[view.state]) items.push({ ...base, kind: "permission", terminalId: view.terminalId, prompt: prompts.get(view.terminalId) ?? null, since: stoppedSince.get(view.terminalId) ?? updated });
     for (const member of view.members) {
-      if (NEEDS_PERSON[member.state]) items.push({ ...base, kind: "permission", terminalId: member.terminalId, who: member.title, prompt: prompts.get(member.terminalId) ?? null, since: updated });
+      if (NEEDS_PERSON[member.state]) items.push({ ...base, kind: "permission", terminalId: member.terminalId, who: member.title, prompt: prompts.get(member.terminalId) ?? null, since: stoppedSince.get(member.terminalId) ?? updated });
     }
     if (view.pendingBrief && !view.pendingBrief.confirmed) items.push({ ...base, kind: "brief", terminalId: view.terminalId, brief: view.pendingBrief.brief.title, since: view.pendingBrief.at });
     for (const member of view.run?.members ?? []) {

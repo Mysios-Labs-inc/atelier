@@ -574,7 +574,8 @@ export const STRINGS = {
     "ci": "CI heads that failed",
     "ciValue": "{{failed}} of {{finished}}",
     "cost": "Per accepted change",
-    "topStep": "Failed most: {{step}}, {{count}} times. A step that fails often is a check to run locally (house rule 6)."
+    "topStep_one": "Failed most: {{step}}, once. A step that fails often is a check to run locally (house rule 6).",
+    "topStep_other": "Failed most: {{step}}, {{count}} times. A step that fails often is a check to run locally (house rule 6)."
    },
    "noData": "no data yet",
    "minutes": "{{count}} min",
@@ -1338,7 +1339,8 @@ export const STRINGS = {
     "ci": "失败的 CI 提交",
     "ciValue": "{{finished}} 个中 {{failed}} 个",
     "cost": "每个接受的改动",
-    "topStep": "失败最多：{{step}}，{{count}} 次。经常失败的步骤应在本地先检查（规则 6）。"
+    "topStep_one": "失败最多：{{step}}，{{count}} 次。经常失败的步骤应在本地先检查（规则 6）。",
+    "topStep_other": "失败最多：{{step}}，{{count}} 次。经常失败的步骤应在本地先检查（规则 6）。"
    },
    "noData": "暂无数据",
    "minutes": "{{count}} 分钟",

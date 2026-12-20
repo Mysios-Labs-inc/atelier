@@ -27,6 +27,8 @@ import { OrcaModels } from "./orca-models";
 import { PresetEdits } from "./preset-edits";
 
 export interface ApiDeps {
+  /** When an answer re-reads the screen after its key, in ms since the last read (tests pass zeros). */
+  answerSettleMs?: readonly number[];
   /** An agent's state, events first, then a probe of its terminal. */
   live?: (terminalId: string) => string | null;
   adapter: OrcaAdapter;
@@ -583,8 +585,9 @@ export function createApi(deps: ApiDeps) {
 
   /** Answers in flight, so a double click can't send a second key to whatever the first one opened. */
   const answering = new Set<string>();
-  /** How long the screen is given to change after a key before it is read to see whether the agent took it. */
-  const ANSWER_SETTLE_MS = 300;
+  /** When the screen is read again after a key, in ms since the last read: omp repaints a closed prompt after a moment
+   *  (seen live: still on screen 300 ms after Esc), so one early read would call a taken key lost. About 2.5 s in all. */
+  const ANSWER_SETTLE_MS = deps.answerSettleMs ?? [300, 700, 1500];
 
   type AnswerResult = { ok: true } | { ok: false; reason: "not-waiting" | "not-recognized" | "not-sent" | "read-failed" | "busy"; error?: string };
 
@@ -593,7 +596,7 @@ export function createApi(deps: ApiDeps) {
    * saw: the screen is read again right before the keys go out, and they go only when the prompt shown now is the one in
    * `expect` (a key sent to a screen that moved on would land in the agent's input or approve another call). A prompt
    * cut to fit the counter is never allowed, since the master did not see all of it. After the keys the screen is read
-   * once more: the answer is ok only when that prompt is gone.
+   * again a few times: the answer is ok once that prompt is gone, and not sent if it is still there at the end.
    */
   async function answer(input: { terminalId: string; choice: "allow" | "deny"; expect: string[] }): Promise<AnswerResult> {
     await store.load();
@@ -616,14 +619,17 @@ export function createApi(deps: ApiDeps) {
       const sent = await adapter.sendKeys(terminalId, keys);
       if (!sent.ok) return { ok: false, reason: "not-sent", error: sent.error };
       // Orca accepting the bytes does not mean the agent took them: look again before saying so.
-      await new Promise((resolve) => setTimeout(resolve, ANSWER_SETTLE_MS));
-      const after = await adapter.readScreen(terminalId);
-      if ("error" in after) return { ok: false, reason: "read-failed", error: after.error };
-      const still = recognizePrompt(agent, after.rows);
-      if (still && sameRows(still.lines, found.lines)) return { ok: false, reason: "not-sent", error: "The agent did not take the key; it may have just opened the prompt. Try again." };
-      adapter.noteWorking(terminalId);
-      boardRead = null;
-      return { ok: true };
+      for (const wait of ANSWER_SETTLE_MS) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        const after = await adapter.readScreen(terminalId);
+        if ("error" in after) return { ok: false, reason: "read-failed", error: after.error };
+        const still = recognizePrompt(agent, after.rows);
+        if (still && sameRows(still.lines, found.lines)) continue;
+        adapter.noteWorking(terminalId);
+        boardRead = null;
+        return { ok: true };
+      }
+      return { ok: false, reason: "not-sent", error: "The agent did not take the key; it may have just opened the prompt. Try again." };
     } finally {
       answering.delete(terminalId);
     }
@@ -675,11 +681,14 @@ export function createApi(deps: ApiDeps) {
       // Each agent stopped on a permission is read once, in parallel; a failed read is no prompt (the counter then offers
       // "Open terminal").
       const prompts = new Map<string, { lines: string[]; truncated: boolean }>();
+      const stoppedSince = new Map<string, string>();
       await Promise.all(waitingItems(leads, readySince).filter((item) => item.kind === "permission").map(async (item) => {
+        const agent = adapter.agents.get(item.terminalId);
+        if (agent) stoppedSince.set(item.terminalId, new Date(agent.stateStartedAt).toISOString());
         const found = await promptOf(item.terminalId);
         if (found) prompts.set(item.terminalId, found);
       }));
-      const waiting = waitingItems(leads, readySince, prompts);
+      const waiting = waitingItems(leads, readySince, prompts, stoppedSince);
       const settings = await deps.settings();
       return { waiting, hands: handsAtWork(leads, settings.maxHands), lanes: lanesOf(leads, waiting), metrics: await metrics(ledger), at: new Date().toISOString() };
     })();

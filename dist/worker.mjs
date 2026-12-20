@@ -94,15 +94,15 @@ function redactPaths(text2) {
 var WAIT_ORDER = { permission: 0, brief: 1, ci: 2, merge: 3 };
 var NEEDS_PERSON = { blocked: true, waiting: true };
 var commissionOf = (view) => redactPaths(view.run?.title ?? view.teamTitle);
-function waitingItems(leads, readySince = /* @__PURE__ */ new Map(), prompts = /* @__PURE__ */ new Map()) {
+function waitingItems(leads, readySince = /* @__PURE__ */ new Map(), prompts = /* @__PURE__ */ new Map(), stoppedSince = /* @__PURE__ */ new Map()) {
   const items = [];
   for (const { view, project } of leads) {
     if (view.ended) continue;
     const base = { leadId: view.terminalId, project, commission: commissionOf(view), who: null, pr: null, brief: null, ci: null, detail: null, url: null, prompt: null };
     const updated = view.run?.updatedAt ?? view.createdAt;
-    if (NEEDS_PERSON[view.state]) items.push({ ...base, kind: "permission", terminalId: view.terminalId, prompt: prompts.get(view.terminalId) ?? null, since: updated });
+    if (NEEDS_PERSON[view.state]) items.push({ ...base, kind: "permission", terminalId: view.terminalId, prompt: prompts.get(view.terminalId) ?? null, since: stoppedSince.get(view.terminalId) ?? updated });
     for (const member of view.members) {
-      if (NEEDS_PERSON[member.state]) items.push({ ...base, kind: "permission", terminalId: member.terminalId, who: member.title, prompt: prompts.get(member.terminalId) ?? null, since: updated });
+      if (NEEDS_PERSON[member.state]) items.push({ ...base, kind: "permission", terminalId: member.terminalId, who: member.title, prompt: prompts.get(member.terminalId) ?? null, since: stoppedSince.get(member.terminalId) ?? updated });
     }
     if (view.pendingBrief && !view.pendingBrief.confirmed) items.push({ ...base, kind: "brief", terminalId: view.terminalId, brief: view.pendingBrief.brief.title, since: view.pendingBrief.at });
     for (const member of view.run?.members ?? []) {
@@ -13341,7 +13341,7 @@ ${prompt}` };
     return !!owner && !owner.endedAt;
   }
   const answering = /* @__PURE__ */ new Set();
-  const ANSWER_SETTLE_MS = 300;
+  const ANSWER_SETTLE_MS = deps.answerSettleMs ?? [300, 700, 1500];
   async function answer(input) {
     await store2.load();
     const { terminalId, choice } = input;
@@ -13361,14 +13361,17 @@ ${prompt}` };
       if (!found2 || !sameRows(found2.lines, seen) || choice === "allow" && found2.truncated) return { ok: false, reason: "not-recognized" };
       const sent = await adapter.sendKeys(terminalId, keys);
       if (!sent.ok) return { ok: false, reason: "not-sent", error: sent.error };
-      await new Promise((resolve2) => setTimeout(resolve2, ANSWER_SETTLE_MS));
-      const after = await adapter.readScreen(terminalId);
-      if ("error" in after) return { ok: false, reason: "read-failed", error: after.error };
-      const still = recognizePrompt(agent, after.rows);
-      if (still && sameRows(still.lines, found2.lines)) return { ok: false, reason: "not-sent", error: "The agent did not take the key; it may have just opened the prompt. Try again." };
-      adapter.noteWorking(terminalId);
-      boardRead = null;
-      return { ok: true };
+      for (const wait of ANSWER_SETTLE_MS) {
+        await new Promise((resolve2) => setTimeout(resolve2, wait));
+        const after = await adapter.readScreen(terminalId);
+        if ("error" in after) return { ok: false, reason: "read-failed", error: after.error };
+        const still = recognizePrompt(agent, after.rows);
+        if (still && sameRows(still.lines, found2.lines)) continue;
+        adapter.noteWorking(terminalId);
+        boardRead = null;
+        return { ok: true };
+      }
+      return { ok: false, reason: "not-sent", error: "The agent did not take the key; it may have just opened the prompt. Try again." };
     } finally {
       answering.delete(terminalId);
     }
@@ -13402,11 +13405,14 @@ ${prompt}` };
       const ledger = await readLedger(store2.dir);
       const readySince = readySinceOf(ledger);
       const prompts = /* @__PURE__ */ new Map();
+      const stoppedSince = /* @__PURE__ */ new Map();
       await Promise.all(waitingItems(leads, readySince).filter((item) => item.kind === "permission").map(async (item) => {
+        const agent = adapter.agents.get(item.terminalId);
+        if (agent) stoppedSince.set(item.terminalId, new Date(agent.stateStartedAt).toISOString());
         const found2 = await promptOf(item.terminalId);
         if (found2) prompts.set(item.terminalId, found2);
       }));
-      const waiting = waitingItems(leads, readySince, prompts);
+      const waiting = waitingItems(leads, readySince, prompts, stoppedSince);
       const settings = await deps.settings();
       return { waiting, hands: handsAtWork(leads, settings.maxHands), lanes: lanesOf(leads, waiting), metrics: await metrics(ledger), at: (/* @__PURE__ */ new Date()).toISOString() };
     })();

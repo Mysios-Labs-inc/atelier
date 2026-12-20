@@ -63,6 +63,16 @@ describe("what waits on the master", () => {
     expect(waitingItems(leads).map((item) => item.prompt)).toEqual([null, null, null]);
   });
 
+  it("dates a permission from when the agent stopped, not from the run's last change", () => {
+    const leads = [on(lead("L1", { state: "blocked" }))];
+    const stopped = ago(1);
+    const [withStop] = waitingItems(leads, new Map(), new Map(), new Map([["L1", stopped]]));
+    expect(withStop!.since).toBe(stopped);
+    // Without Orca's time for it, the run's last change is the best there is.
+    const [without] = waitingItems(leads);
+    expect(without!.since).not.toBe(stopped);
+  });
+
   it("leaves out drafts, merged and pending PRs, confirmed briefs, ended sessions, and a red PR the lead still owns", () => {
     const leads = [
       on(lead("L1", {}, [

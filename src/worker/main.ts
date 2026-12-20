@@ -107,7 +107,8 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     log: (message) => orca.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`),
     changed: () => {
       try {
-        orca.panels.post("changed", { runs: [] });
+        // Its own event: "changed" fires on every board change, and the Counter tab's phone link only needs this one.
+        orca.panels.post("tailnet", {});
       } catch {
         // No panel open.
       }

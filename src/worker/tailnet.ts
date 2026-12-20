@@ -59,18 +59,11 @@ export function tailnetAddress(interfaces: Interfaces): string | null {
   return null;
 }
 
-/** Which Host headers the tailnet server answers: this machine's Tailscale address, or a MagicDNS name (`<name>.ts.net`),
- *  each with the port. A page on another site cannot get a `*.ts.net` name of this tailnet to point at this machine, so
- *  the check still keeps DNS-rebinding pages out. */
+/** Which Host header the tailnet server answers: exactly this machine's Tailscale address with the port, the link the
+ *  panel hands out. Nothing else, not even a MagicDNS name: a name the plugin never issues is only more surface for a
+ *  page elsewhere to aim at this server (DNS rebinding). */
 export function tailnetHosts(address: string): (host: string | undefined, port: number) => boolean {
-  return (host, port) => {
-    if (host === undefined) return false;
-    if (host === `${address}:${port}`) return true;
-    const suffix = `:${port}`;
-    if (!host.endsWith(suffix)) return false;
-    const name = host.slice(0, -suffix.length);
-    return /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+ts\.net$/i.test(name);
-  };
+  return (host, port) => host === `${address}:${port}`;
 }
 
 /** 24 random bytes in base64url make 32 characters; anything else in the file is not a token this code wrote. */

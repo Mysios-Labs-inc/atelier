@@ -124,7 +124,8 @@ describe("the browser report server", () => {
 
   it("serves a browser only the counter's calls, never the ones that start commissions, presets or team edits", async () => {
     const called: string[] = [];
-    const names = ["board", "runDetail", "focus", "state", "start", "confirmBrief", "endSession", "say", "answer", "saveTeam", "setMode", "openInBrowser", "constructor", "toString"];
+    // phoneUrl hands out the tailnet link's token: a page holding one server's token must never learn the other's.
+    const names = ["board", "runDetail", "focus", "state", "start", "confirmBrief", "endSession", "say", "answer", "saveTeam", "setMode", "openInBrowser", "phoneUrl", "constructor", "toString"];
     const api = Object.fromEntries(names.map((name) => [name, (input: unknown) => (called.push(name), input)]));
     const served = names.filter((name) => browserHandler(api, name));
     expect(served).toEqual(["board", "runDetail", "focus", "confirmBrief", "endSession", "say", "answer"]);
@@ -252,15 +253,14 @@ describe("the counter on the tailnet", () => {
     return web;
   };
 
-  it("answers the Tailscale address and MagicDNS names with its port, and no other Host", async () => {
+  it("answers only the Tailscale address with its port, the link the panel hands out", async () => {
     const { dir, deps } = pages();
     const web = tailnetServer(deps, loadTailnetToken(dir));
     await web.ready;
     const counter = web.url()!;
     const port = new URL(counter).port;
     expect((await hit(counter, { host: `100.64.1.2:${port}` })).status).toBe(200);
-    expect((await hit(counter, { host: `macbook.tail1234.ts.net:${port}` })).status).toBe(200);
-    for (const host of [`127.0.0.1:${port}`, `100.64.1.3:${port}`, `100.64.1.2:${Number(port) + 1}`, `evil.example:${port}`, `evilts.net:${port}`, `macbook.ts.net.evil.example:${port}`, `.ts.net:${port}`]) {
+    for (const host of [`macbook.tail1234.ts.net:${port}`, `127.0.0.1:${port}`, `100.64.1.3:${port}`, `100.64.1.2:${Number(port) + 1}`, `evil.example:${port}`, `evilts.net:${port}`, `macbook.ts.net.evil.example:${port}`, `.ts.net:${port}`]) {
       expect((await hit(counter, { host })).status, host).toBe(403);
     }
   });

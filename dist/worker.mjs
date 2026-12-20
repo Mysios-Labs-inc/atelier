@@ -14291,14 +14291,7 @@ function tailnetAddress(interfaces) {
   return null;
 }
 function tailnetHosts(address) {
-  return (host, port) => {
-    if (host === void 0) return false;
-    if (host === `${address}:${port}`) return true;
-    const suffix = `:${port}`;
-    if (!host.endsWith(suffix)) return false;
-    const name2 = host.slice(0, -suffix.length);
-    return /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+ts\.net$/i.test(name2);
-  };
+  return (host, port) => host === `${address}:${port}`;
 }
 var TOKEN_SHAPE = /^[A-Za-z0-9_-]{32}$/;
 function errorCode(error2) {
@@ -14684,7 +14677,7 @@ async function activate(orca2) {
     log: (message) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`),
     changed: () => {
       try {
-        orca2.panels.post("changed", { runs: [] });
+        orca2.panels.post("tailnet", {});
       } catch {
       }
     }

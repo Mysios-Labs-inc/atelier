@@ -142,3 +142,4 @@ html:has(.shop.full), html:has(.shop.full) body { background: var(--s-bg); }
 .s-phone-l { font-weight: 600; color: var(--s-soft); }
 .s-phone-url { font: 11.5px/1.4 var(--s-mono); color: var(--s-fg); background: var(--s-sunk); padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
 .s-phone .s-note { color: var(--s-muted); }
+.s-btn.sm { padding: 3px 9px; font-size: 12px; }

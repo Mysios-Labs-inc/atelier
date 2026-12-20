@@ -512,6 +512,9 @@ export const STRINGS = {
    "phone": {
     "title": "On your phone",
     "bookmark": "Open it in Safari on a phone on your tailnet and bookmark it; it stays the same across restarts.",
+    "copy": "Copy link",
+    "copied": "Copied: paste it in Safari on your iPhone.",
+    "copyFailed": "Could not copy here: select the link and copy it.",
     "off": "Turn on \"Counter on your tailnet\" in Settings → Plugins → Atelier to open the counter on your phone.",
     "noTailnet": "This Mac has no Tailscale address: connect Tailscale to open the counter on your phone.",
     "failed": "The counter could not start on the tailnet: {{error}}. If the port is in use, free it or change it in Settings → Plugins → Atelier; it is tried again within two minutes."
@@ -1284,6 +1287,9 @@ export const STRINGS = {
    "phone": {
     "title": "在手机上",
     "bookmark": "在你 tailnet 里的手机上用 Safari 打开并加入书签；重启后地址不变。",
+    "copy": "复制链接",
+    "copied": "已复制：在 iPhone 的 Safari 里粘贴。",
+    "copyFailed": "这里无法复制：请选中链接后复制。",
     "off": "在 设置 → 插件 → Atelier 里打开“Counter on your tailnet”，即可在手机上打开柜台。",
     "noTailnet": "这台 Mac 没有 Tailscale 地址：连接 Tailscale 后才能在手机上打开柜台。",
     "failed": "柜台无法在 tailnet 上启动：{{error}}。如果端口被占用，请释放它或在 设置 → 插件 → Atelier 里更换；两分钟内会再试一次。"

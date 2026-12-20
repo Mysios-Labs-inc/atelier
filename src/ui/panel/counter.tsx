@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import { useNow } from "../kit";
-import { call, onChanged } from "../orca";
+import { call, orca } from "../orca";
 import { Counter } from "../shop/counter";
 import { Strip } from "../shop/strip";
 import { useBoard } from "../shop/use-board";
@@ -11,19 +11,30 @@ import { useBoard } from "../shop/use-board";
 /** Where the phone opens the counter: the tailnet address when the setting is on, else why there is none. */
 function PhoneLink() {
   const [phone, setPhone] = useState<{ url: string | null; reason?: string; error?: string } | null>(null);
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   useEffect(() => {
     const read = () => call("phoneUrl", {}).then(setPhone, (reason: unknown) => setPhone({ url: null, reason: "failed", error: String(reason) }));
     read();
-    // The worker reports a change when the setting, the Tailscale address or the server's state moves.
-    return onChanged(() => read());
+    // The worker posts "tailnet" only when the setting, the Tailscale address or the server's state moves.
+    const subscription = orca().plugin.on("tailnet", () => read());
+    return () => subscription.dispose();
   }, []);
   if (!phone) return null;
+  // Copied on the Mac, the link reaches the iPhone through Universal Clipboard. A frame without clipboard access says
+  // so; the link is still selectable as a whole.
+  const copy = (url: string) => {
+    navigator.clipboard.writeText(url).then(() => setCopied("yes"), () => setCopied("no"));
+  };
   return (
     <div className="s-phone">
       <span className="s-phone-l">{t("shop.phone.title")}</span>
       {phone.url ? (
         <>
           <code className="s-phone-url">{phone.url}</code>
+          <div className="s-acts">
+            <button type="button" className="s-btn sm" onClick={() => copy(phone.url!)}>{t("shop.phone.copy")}</button>
+            {copied ? <span className="s-note">{copied === "yes" ? t("shop.phone.copied") : t("shop.phone.copyFailed")}</span> : null}
+          </div>
           <span className="s-note">{t("shop.phone.bookmark")}</span>
         </>
       ) : <span className="s-note">{phone.reason === "no-tailnet" ? t("shop.phone.noTailnet") : phone.reason === "failed" ? t("shop.phone.failed", { error: phone.error ?? "" }) : t("shop.phone.off")}</span>}

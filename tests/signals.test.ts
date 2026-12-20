@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { WaitItem } from "../src/shared/board";
-import { createWaitNotifier, FORGET_MS } from "../src/worker/signals";
+import { createWaitNotifier, GRACE_MS } from "../src/worker/signals";
 
 const item = (pr: number, patch: Partial<WaitItem> = {}): WaitItem => ({
   kind: "merge", leadId: "L1", terminalId: "L1", project: "web", commission: "Fix the totals", who: "builder", pr, brief: null, ci: null, detail: null, prompt: null, question: null, url: null, since: "2026-12-20T10:00:00.000Z", ...patch,
@@ -65,13 +65,15 @@ describe("the desktop notification for a new wait", () => {
     await notifier.read([permission({ since: "2026-12-20T11:59:00.000Z" })]);
     await notifier.read([permission({ since: "2026-12-20T11:58:30.000Z", prompt: { lines: ["Allow tool: bash"], truncated: false } })]);
     expect(sent.map((one) => one.title)).toEqual(["builder waits for you"]);
-    // Answered; a moment off the board is the same wait, a stop after the grace window a new one.
+    // One read missing it (a flicker) is the same wait, even when reads are two minutes apart.
+    now += 120_000;
     await notifier.read([]);
-    now += FORGET_MS / 2;
+    now += 120_000;
     await notifier.read([permission({ since: "2026-12-20T12:01:00.000Z" })]);
     expect(sent).toHaveLength(1);
+    // Answered: two reads without it, half a minute apart, and the agent's next prompt is a new wait.
     await notifier.read([]);
-    now += FORGET_MS + 1;
+    now += GRACE_MS;
     await notifier.read([]);
     await notifier.read([permission({ since: "2026-12-20T12:05:00.000Z" })]);
     expect(sent).toHaveLength(2);
@@ -126,7 +128,8 @@ describe("the desktop notification for a new wait", () => {
   it("forgets a wait that left the board, but not across a long restart while it still waits", async () => {
     const notifier = start();
     await notifier.read([item(1)]);
-    now += FORGET_MS + 1;
+    now += GRACE_MS;
+    await notifier.read([item(2)]);
     await notifier.read([item(2)]);
     expect(Object.keys(JSON.parse(readFileSync(join(dir, "seen-waits.json"), "utf8")))).toHaveLength(1);
     expect(sent.map((one) => one.title)).toEqual(["Merge PR #2"]);

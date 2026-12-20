@@ -244,7 +244,7 @@ describe("commissionIssue", () => {
   it("starts only the preset named exactly fix", async () => {
     presets = [{ ...FIX, id: "preset_other", team: { ...checked.team, name: "Fix and ship" } }];
     const dock = await ready();
-    expect((await dock.commissionIssue({ project: "web", number: 12 })).error).toMatch(/A preset named "fix" is needed/);
+    expect((await dock.commissionIssue({ project: "web", number: 12 })).error).toMatch(/No preset named "fix" was found/);
     presets = [FIX, { ...FIX, id: "preset_fix2" }];
     expect((await dock.commissionIssue({ project: "web", number: 12 })).error).toMatch(/2 presets are named "fix"/);
     expect(started).toEqual([]);
@@ -292,7 +292,7 @@ describe("commissionIssue", () => {
   it("says when there is no fix preset", async () => {
     presets = [];
     const dock = await ready();
-    expect((await dock.commissionIssue({ project: "web", number: 12 })).error).toMatch(/A preset named "fix" is needed/);
+    expect((await dock.commissionIssue({ project: "web", number: 12 })).error).toMatch(/No preset named "fix" was found/);
     expect(started).toEqual([]);
   });
 
@@ -329,6 +329,19 @@ describe("commissionIssue", () => {
     const dock = createDock({ gh: { ...fake.gh, status: async () => { throw new Error("gh crashed"); } }, store, dir: join(dir, "data"), projects: async () => [{ name: "web", path: "/repos/web", kind: "git" }], presets: async () => presets, start: async () => ({ terminalId: "x" }), log: () => undefined });
     await expect(dock.refresh()).rejects.toThrow("gh crashed");
     expect((await dock.dock()).lanes[0]!.problem).toBe("Could not read the projects: gh crashed");
+  });
+
+  it("says so on lanes it read before, when a later read fails as a whole", async () => {
+    const dock = await ready();
+    const status = fake.gh.status;
+    fake.gh.status = async () => { throw new Error("gh crashed"); };
+    await expect(dock.refresh()).rejects.toThrow("gh crashed");
+    const lane = (await dock.dock()).lanes[0]!;
+    expect(lane.problem).toBe("Could not read the projects again: gh crashed");
+    expect(lane.issues.map((entry) => entry.number)).toEqual([12, 13]);
+    fake.gh.status = status;
+    await dock.refresh();
+    expect((await dock.dock()).lanes[0]!.problem).toBeNull();
   });
 });
 
@@ -383,6 +396,14 @@ describe("rerunOnce", () => {
       expect((await dock.dock()).lanes[0]!.runs.find((entry) => entry.id === 7)!.rerun).toMatchObject({ offered: false, reason: expect.stringContaining("could not read dock-reruns.json") });
     }
     expect(fake.state.reruns).toEqual([]);
+  });
+
+  it("keeps both commits when two reruns are saved at once", async () => {
+    fake.state.runs["acme/web"]!.push(run(10, "feat/c", "2026-12-01T12:00:00Z", { conclusion: "failure", sha: "ccc3333" }));
+    const dock = await ready();
+    const both = await Promise.all([dock.rerunOnce({ project: "web", runId: 7 }), dock.rerunOnce({ project: "web", runId: 10 })]);
+    expect(both).toEqual([{ ok: true }, { ok: true }]);
+    expect(JSON.parse(readFileSync(join(dir, "data", "dock-reruns.json"), "utf8")).shas.sort()).toEqual(["aaa1111", "ccc3333"]);
   });
 
   it("does not rerun a commit it could not save, so a restart can't allow a second", async () => {

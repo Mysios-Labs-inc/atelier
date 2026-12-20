@@ -135,17 +135,23 @@ export function createDock(deps: DockDeps) {
     return (reruns = new Set(shas));
   }
 
-  /** Saves the shas with `sha` added (or removed, when GitHub refused its rerun). */
-  async function saveRerun(sha: string, keep = true): Promise<void> {
-    const shas = new Set(await rerunShas());
-    if (keep) shas.add(sha);
-    else shas.delete(sha);
-    mkdirSync(deps.dir, { recursive: true });
-    const file = join(deps.dir, RERUNS_FILE);
-    const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(temp, JSON.stringify({ shas: [...shas] }));
-    await rename(temp, file);
-    reruns = shas;
+  /** Saves the shas with `sha` added (or removed, when GitHub refused its rerun). Saves run one after another, each from
+   *  the last one's set: two reruns at once (the panel and the phone) must not each write a file without the other. */
+  let saving: Promise<void> = Promise.resolve();
+  function saveRerun(sha: string, keep = true): Promise<void> {
+    const next = saving.then(async () => {
+      const shas = new Set(await rerunShas());
+      if (keep) shas.add(sha);
+      else shas.delete(sha);
+      mkdirSync(deps.dir, { recursive: true });
+      const file = join(deps.dir, RERUNS_FILE);
+      const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
+      await writeFile(temp, JSON.stringify({ shas: [...shas] }));
+      await rename(temp, file);
+      reruns = shas;
+    });
+    saving = next.catch(() => undefined);
+    return next;
   }
 
   // ----- Tickets
@@ -278,6 +284,8 @@ export function createDock(deps: DockDeps) {
       const repo = lane.repo ?? "";
       return {
         ...lane,
+        // A later read that failed as a whole leaves these lanes as they were: they say so, with their old time.
+        problem: lane.problem ?? (readError ? `Could not read the projects again: ${readError}` : null),
         issues: lane.issues.map((issue): DockIssue => ({ ...issue, ticket: ticketOf(commissions, repo, { issue: issue.number }) })),
         prs: lane.prs.map((pr): DockPr => ({ ...pr, ticket: ticketOf(commissions, repo, { pr: pr.number, branch: pr.branch }) })),
         runs: lane.runs.map((run): DockRun => ({ ...run, rerun: rerunOf(run) })),
@@ -314,7 +322,7 @@ export function createDock(deps: DockDeps) {
       if (now.state !== "OPEN") return { ok: false, error: `${key} is ${now.state.toLowerCase()} on GitHub.` };
       // The preset named exactly "fix", and only it: the phone can call this, so no near name is good enough.
       const fixes = (await deps.presets()).filter((preset) => teamTitle(preset.team).trim().toLowerCase() === "fix");
-      if (fixes.length !== 1) return { ok: false, error: fixes.length ? `${fixes.length} presets are named "fix"; keep one to commission an issue.` : `A preset named "fix" is needed to commission an issue; restore it in the Teams tab.` };
+      if (fixes.length !== 1) return { ok: false, error: fixes.length ? `${fixes.length} presets are named "fix"; keep one to commission an issue.` : `No preset named "fix" was found, so the issue was not commissioned. Check the Teams tab: it shows the presets, or why they could not be read.` };
       const title = now.title.replace(/\s+/g, " ").trim().slice(0, 200);
       try {
         const started = await deps.start({ workspacePath: place.path, team: { kind: "preset", presetId: fixes[0]!.id }, request: `Fix GitHub issue ${key}: ${title}\n${issue.url}`, issue: key });

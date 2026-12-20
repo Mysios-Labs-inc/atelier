@@ -32,7 +32,7 @@ describe("the full screen's routes", () => {
 
 type Task = RunDetail["tasks"][number];
 type Member = RunDetail["members"][number];
-const pr = (state: "open" | "merged" | "closed", verdict: "pass" | "fail" | "pending" | "infra" = "pending") => ({ number: 7, url: "https://github.com/acme/web/pull/7", repo: "acme/web", headSha: "abc", state, draft: false, verdict, checks: [], queue: null, failure: null, humanMerge: null, reran: false, checkedAt: "2026-05-01T09:00:00Z" });
+const pr = (state: "open" | "merged" | "closed", verdict: "pass" | "fail" | "pending" | "infra" = "pending") => ({ number: 7, url: "https://github.com/acme/web/pull/7", repo: "acme/web", headSha: "abc", state, draft: false, verdict, checks: [], queue: null, failure: null, humanMerge: null, reran: false, headSince: "2026-05-01T08:00:00Z", checkedAt: "2026-05-01T09:00:00Z" });
 const member = (agentId: string, patch: Partial<Member> = {}): Member => ({ role: "builder", agentId, title: `builder#${agentId}`, state: "working", task: "Build it", result: null, collected: false, readSeq: 0, inboxSeq: 0, retired: false, dispatchedAt: "2026-05-01T09:00:00Z", agent: "omp", model: null, live: null, pr: null, ciError: null, ...patch });
 const task = (id: string, state: Task["state"], owner: string | null): Task => ({ id, title: `Task ${id}`, detail: "", role: null, deps: [], waitingOn: [], files: [], state, owner, ownerTitle: owner ? `builder#${owner}` : null, result: "", plan: null, feedback: "", createdBy: "lead", updatedAt: "2026-05-01T09:00:00Z" });
 const run = (tasks: Task[], members: Member[], claims: RunDetail["claims"] = []) => ({ tasks, members, claims }) as unknown as RunDetail;

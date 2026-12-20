@@ -94,6 +94,8 @@ export interface PrCiView {
   humanMerge: string[] | null;
   /** The plugin reran an infrastructure failure on this head. */
   reran: boolean;
+  /** When the plugin first saw this head: a date that holds until the next push. */
+  headSince: string;
   checkedAt: string;
 }
 
@@ -112,6 +114,7 @@ export function prCiView(pr: PrCi): PrCiView {
     failure: pr.failure ? { job: pr.failure.job, step: pr.failure.step, link: pr.failure.link } : null,
     humanMerge: pr.gate && !pr.gate.ok ? pr.gate.reasons : null,
     reran: pr.rerunSha === pr.headSha,
+    headSince: pr.headSince,
     checkedAt: pr.checkedAt,
   };
 }

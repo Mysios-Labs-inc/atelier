@@ -223,7 +223,7 @@ function ciPr(number: number, over: Partial<PrCiView> & { checks: CheckSpec[] })
   const iso = (ms: number) => new Date(ms).toISOString();
   return {
     number, url: `https://github.com/acme/web/pull/${number}`, repo: "acme/web", headSha: `${(0xa1b2c3d + number * 7919).toString(16).padStart(7, "0")}4e5f60718293a4b5c6d7e8`.slice(0, 40), state: "open", draft: false,
-    verdict: "pending", queue: null, failure: null, humanMerge: null, reran: false, checkedAt: iso(end - 8000),
+    verdict: "pending", queue: null, failure: null, humanMerge: null, reran: false, headSince: iso(end - 600_000), checkedAt: iso(end - 8000),
     ...rest,
     checks: checks.map(([name, bucket, ago, took]) => ({
       name, bucket, link: `https://github.com/acme/web/actions/runs/${9_000_000 + number}/job/${name.length}`,

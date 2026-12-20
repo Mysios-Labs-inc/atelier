@@ -115,7 +115,7 @@ function waitingItems(leads, readySince = /* @__PURE__ */ new Map(), prompts = /
       const pr = member.pr;
       if (member.ciError) items.push({ ...base, kind: "ci", ci: "unfollowed", terminalId: view.terminalId, who: member.title, pr: pr?.number ?? null, detail: redactPaths(member.ciError), url: pr?.url ?? null, since: updated });
       if (!pr || pr.state !== "open" || pr.draft) continue;
-      const finished2 = pr.checks.reduce((latest, check) => check.completedAt && check.completedAt > latest ? check.completedAt : latest, "") || pr.checkedAt;
+      const finished2 = pr.checks.reduce((latest, check) => check.completedAt && check.completedAt > latest ? check.completedAt : latest, "") || pr.headSince;
       if (pr.verdict === "infra" && pr.reran) items.push({ ...base, kind: "ci", ci: "rerun-failed", terminalId: view.terminalId, who: member.title, pr: pr.number, detail: pr.failure ? [pr.failure.job, pr.failure.step].filter(Boolean).join(" · ") : null, url: pr.url, since: finished2 });
       if (pr.verdict === "pass") {
         const since = readySince.get(`${pr.repo}#${pr.number}`) ?? finished2;
@@ -1686,6 +1686,7 @@ function prCiView(pr) {
     failure: pr.failure ? { job: pr.failure.job, step: pr.failure.step, link: pr.failure.link } : null,
     humanMerge: pr.gate && !pr.gate.ok ? pr.gate.reasons : null,
     reran: pr.rerunSha === pr.headSha,
+    headSince: pr.headSince,
     checkedAt: pr.checkedAt
   };
 }
@@ -9900,16 +9901,21 @@ function createDock(deps) {
     if (!Array.isArray(shas) || !shas.every((sha) => typeof sha === "string")) throw new Error(`could not read ${RERUNS_FILE}: it is not a list of commits`);
     return reruns = new Set(shas);
   }
-  async function saveRerun(sha, keep = true) {
-    const shas = new Set(await rerunShas());
-    if (keep) shas.add(sha);
-    else shas.delete(sha);
-    mkdirSync2(deps.dir, { recursive: true });
-    const file = join5(deps.dir, RERUNS_FILE);
-    const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(temp, JSON.stringify({ shas: [...shas] }));
-    await rename(temp, file);
-    reruns = shas;
+  let saving = Promise.resolve();
+  function saveRerun(sha, keep = true) {
+    const next = saving.then(async () => {
+      const shas = new Set(await rerunShas());
+      if (keep) shas.add(sha);
+      else shas.delete(sha);
+      mkdirSync2(deps.dir, { recursive: true });
+      const file = join5(deps.dir, RERUNS_FILE);
+      const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
+      await writeFile(temp, JSON.stringify({ shas: [...shas] }));
+      await rename(temp, file);
+      reruns = shas;
+    });
+    saving = next.catch(() => void 0);
+    return next;
   }
   function commissionsOf(project) {
     const leads = store2.leads().filter((lead) => !lead.endedAt && (lead.projectName === project.name || lead.projectName === baseName(project.path))).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -10020,6 +10026,8 @@ function createDock(deps) {
       const repo = lane.repo ?? "";
       return {
         ...lane,
+        // A later read that failed as a whole leaves these lanes as they were: they say so, with their old time.
+        problem: lane.problem ?? (readError ? `Could not read the projects again: ${readError}` : null),
         issues: lane.issues.map((issue2) => ({ ...issue2, ticket: ticketOf(commissions, repo, { issue: issue2.number }) })),
         prs: lane.prs.map((pr) => ({ ...pr, ticket: ticketOf(commissions, repo, { pr: pr.number, branch: pr.branch }) })),
         runs: lane.runs.map((run2) => ({ ...run2, rerun: rerunOf(run2) }))
@@ -10052,7 +10060,7 @@ function createDock(deps) {
       }
       if (now2.state !== "OPEN") return { ok: false, error: `${key2} is ${now2.state.toLowerCase()} on GitHub.` };
       const fixes = (await deps.presets()).filter((preset) => teamTitle(preset.team).trim().toLowerCase() === "fix");
-      if (fixes.length !== 1) return { ok: false, error: fixes.length ? `${fixes.length} presets are named "fix"; keep one to commission an issue.` : `A preset named "fix" is needed to commission an issue; restore it in the Teams tab.` };
+      if (fixes.length !== 1) return { ok: false, error: fixes.length ? `${fixes.length} presets are named "fix"; keep one to commission an issue.` : `No preset named "fix" was found, so the issue was not commissioned. Check the Teams tab: it shows the presets, or why they could not be read.` };
       const title = now2.title.replace(/\s+/g, " ").trim().slice(0, 200);
       try {
         const started = await deps.start({ workspacePath: place.path, team: { kind: "preset", presetId: fixes[0].id }, request: `Fix GitHub issue ${key2}: ${title}
@@ -14077,7 +14085,7 @@ function createApi(deps) {
 ${prompt}`, terminal: `[atelier:${launchId}]
 ${prompt}` };
     const base = { projectId: null, projectName: "", source, team, language, mode: override, locked: null, roles: [], brief: null };
-    await store2.addLaunch({ id: launchId, kind: "lead", prompt, systemPrompt, lead: { ...base, workspaceId: null, path: where.path }, createdAt: (/* @__PURE__ */ new Date()).toISOString() });
+    await store2.addLaunch({ id: launchId, kind: "lead", prompt, systemPrompt, lead: { ...base, workspaceId: null, path: where.path, ...input.issue ? { issue: input.issue } : {} }, createdAt: (/* @__PURE__ */ new Date()).toISOString() });
     const { terminalId } = await startLead({ path: where.path, team, prompts });
     where.onStarted?.();
     await store2.updateIndex((index) => {
@@ -15376,7 +15384,8 @@ import { readFile as readFile9, writeFile as writeFile6 } from "node:fs/promises
 import { join as join15 } from "node:path";
 var FILE2 = "seen-waits.json";
 var NOTIFY_CAP = 3;
-var FORGET_MS = 2 * 6e4;
+var GRACE_MS = 3e4;
+var MISSES = 2;
 function waitKey(item) {
   const dated = item.kind === "merge" || item.ci === "rerun-failed";
   return [item.kind, item.terminalId, item.pr ?? "", item.ci ?? "", item.who ?? "", item.brief ?? "", item.question?.id ?? "", dated ? item.since : ""].join("\0");
@@ -15392,7 +15401,7 @@ async function load(deps) {
     return null;
   }
   try {
-    return new Map(Object.keys(JSON.parse(text2)).map((key2) => [key2, deps.now()]));
+    return new Map(Object.keys(JSON.parse(text2)).map((key2) => [key2, { at: deps.now(), missed: 0 }]));
   } catch (error2) {
     deps.log(`signals: ${FILE2} is not valid JSON, so no notification is sent for the waits there now: ${String(error2)}`);
     return null;
@@ -15407,15 +15416,21 @@ function createWaitNotifier(deps) {
     const fresh = seen === null;
     const known = seen ?? /* @__PURE__ */ new Map();
     const added = [];
+    const here = /* @__PURE__ */ new Set();
     for (const item of waiting) {
       const key2 = keyOf(item);
-      if (!known.has(key2)) added.push(item);
-      known.set(key2, now2);
+      if (!known.has(key2) && !here.has(key2)) added.push(item);
+      here.add(key2);
+      known.set(key2, { at: now2, missed: 0 });
     }
-    for (const [key2, at] of known) if (now2 - at > FORGET_MS) known.delete(key2);
+    for (const [key2, entry] of known) {
+      if (here.has(key2)) continue;
+      entry.missed += 1;
+      if (entry.missed >= MISSES && now2 - entry.at >= GRACE_MS) known.delete(key2);
+    }
     seen = known;
     try {
-      await writeFile6(join15(deps.dir, FILE2), JSON.stringify(Object.fromEntries(known)));
+      await writeFile6(join15(deps.dir, FILE2), JSON.stringify(Object.fromEntries([...known].map(([key2, entry]) => [key2, entry.at]))));
     } catch (error2) {
       deps.log(`signals: could not save ${FILE2}, so a restart may announce these waits again: ${String(error2)}`);
     }
@@ -15849,7 +15864,7 @@ async function activate(orca2) {
   const notifier = createWaitNotifier({
     dir: store2.dir,
     // A settings read that fails sends nothing: a master who turned notifications off must not get them because of it.
-    enabled: () => orca2.host.call("settings.get", {}).then((read) => read.settings.notifyWaits !== false, (error2) => {
+    enabled: () => orca2.host.call("settings.get", {}).then((read) => read?.settings?.notifyWaits !== false, (error2) => {
       orca2.log(`${PLUGIN_MESSAGE_PREFIX} notifications: the settings could not be read, so none is sent now: ${String(error2)}`);
       return false;
     }),

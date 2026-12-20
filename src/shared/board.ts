@@ -167,9 +167,10 @@ export function waitingItems(leads: readonly BoardLead[], readySince: ReadonlyMa
       const pr = member.pr;
       if (member.ciError) items.push({ ...base, kind: "ci", ci: "unfollowed", terminalId: view.terminalId, who: member.title, pr: pr?.number ?? null, detail: redactPaths(member.ciError), url: pr?.url ?? null, since: updated });
       if (!pr || pr.state !== "open" || pr.draft) continue;
-      // A PR waits from when CI finished on its head, which changes only with a new push; `checkedAt` moves on every
-      // poll, and a moving date would make a new card (and a new notification) for the same wait.
-      const finished = pr.checks.reduce((latest, check) => (check.completedAt && check.completedAt > latest ? check.completedAt : latest), "") || pr.checkedAt;
+      // A PR waits from when CI finished on its head (else from when the head was first seen), both of which change only
+      // with a new push; `checkedAt` moves on every poll, and a moving date would make a new card (and a new
+      // notification) for the same wait.
+      const finished = pr.checks.reduce((latest, check) => (check.completedAt && check.completedAt > latest ? check.completedAt : latest), "") || pr.headSince;
       if (pr.verdict === "infra" && pr.reran) items.push({ ...base, kind: "ci", ci: "rerun-failed", terminalId: view.terminalId, who: member.title, pr: pr.number, detail: pr.failure ? [pr.failure.job, pr.failure.step].filter(Boolean).join(" · ") : null, url: pr.url, since: finished });
       if (pr.verdict === "pass") {
         const since = readySince.get(`${pr.repo}#${pr.number}`) ?? finished;

@@ -339,7 +339,8 @@ export function createApi(deps: ApiDeps) {
     const systemPrompt = P.orchestratorPrompt(team, sourceLabel);
     const prompts = { chat: `${P.chatNote(adapter.teamBin)}\n\n${prompt}`, terminal: `[atelier:${launchId}]\n${prompt}` };
     const base = { projectId: null, projectName: "", source, team, language, mode: override, locked: null, roles: [], brief: null };
-    await store.addLaunch({ id: launchId, kind: "lead", prompt, systemPrompt, lead: { ...base, workspaceId: null, path: where.path }, createdAt: new Date().toISOString() });
+    // The issue goes on the launch too: Orca's launch hook writes the lead from it, and may do so after the index update below.
+    await store.addLaunch({ id: launchId, kind: "lead", prompt, systemPrompt, lead: { ...base, workspaceId: null, path: where.path, ...(input.issue ? { issue: input.issue } : {}) }, createdAt: new Date().toISOString() });
     const { terminalId } = await startLead({ path: where.path, team, prompts });
     where.onStarted?.();
     await store.updateIndex((index) => {

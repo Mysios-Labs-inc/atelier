@@ -13,7 +13,7 @@ const NOW = Date.parse("2026-12-20T12:00:00.000Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 
 const pr = (number: number, over: Partial<PrCiView> = {}): PrCiView => ({
-  number, url: `https://github.com/acme/web/pull/${number}`, repo: "acme/web", headSha: `sha${number}`, state: "open", draft: false, verdict: "pending", checks: [], queue: null, failure: null, humanMerge: null, reran: false, checkedAt: ago(5), ...over,
+  number, url: `https://github.com/acme/web/pull/${number}`, repo: "acme/web", headSha: `sha${number}`, state: "open", draft: false, verdict: "pending", checks: [], queue: null, failure: null, humanMerge: null, reran: false, headSince: ago(30), checkedAt: ago(5), ...over,
 });
 
 type RunMember = NonNullable<LeadView["run"]>["members"][number];

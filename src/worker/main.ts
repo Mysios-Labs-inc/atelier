@@ -169,7 +169,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   const notifier = createWaitNotifier({
     dir: store.dir,
     // A settings read that fails sends nothing: a master who turned notifications off must not get them because of it.
-    enabled: () => orca.host.call<{ settings: Record<string, unknown> }>("settings.get", {}).then((read) => read.settings.notifyWaits !== false, (error: unknown) => {
+    enabled: () => orca.host.call<{ settings?: Record<string, unknown> }>("settings.get", {}).then((read) => read?.settings?.notifyWaits !== false, (error: unknown) => {
       orca.log(`${PLUGIN_MESSAGE_PREFIX} notifications: the settings could not be read, so none is sent now: ${String(error)}`);
       return false;
     }),

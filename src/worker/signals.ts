@@ -10,9 +10,11 @@ import { errorCode } from "./tailnet";
 const FILE = "seen-waits.json";
 /** At most this many notifications per read; the rest become one summary. */
 export const NOTIFY_CAP = 3;
-/** A wait off the board this long is forgotten, so when the same agent stops again it is announced again. Long enough
- *  that a board read missing a wait for a moment (Orca's status not known yet after a restart) does not announce it twice. */
-export const FORGET_MS = 2 * 60_000;
+/** A wait is forgotten once two reads in a row missed it and it has been gone this long, so when the same agent stops
+ *  again it is announced again. One read missing a wait for a moment (Orca's status not known yet after a restart) does
+ *  not forget it; counting reads, not only time, holds when the board is read only every two minutes. */
+export const GRACE_MS = 30_000;
+const MISSES = 2;
 
 /** What makes a wait the same wait for its notification: what it is and whom it concerns, not the prompt on screen or
  *  the time it is dated (both move while the same wait stands: a prompt becomes readable, a date falls back while
@@ -39,8 +41,10 @@ export interface WaitNotifier {
 
 const keyOf = (item: WaitItem) => createHash("sha1").update(waitKey(item)).digest("hex");
 
-/** The announced keys with the time each was last on the board; null when there is no file yet (a fresh start). */
-async function load(deps: WaitNotifierDeps): Promise<Map<string, number> | null> {
+/** The announced keys, each with when it was last on the board and how many reads since missed it; null when there is
+ *  no file yet (a fresh start). The file keeps the times only. */
+type Seen = Map<string, { at: number; missed: number }>;
+async function load(deps: WaitNotifierDeps): Promise<Seen | null> {
   let text: string;
   try {
     text = await readFile(join(deps.dir, FILE), "utf8");
@@ -52,7 +56,7 @@ async function load(deps: WaitNotifierDeps): Promise<Map<string, number> | null>
   try {
     // Loaded keys start a new grace window: a worker that was down longer than it must not forget them on its first
     // read, which may miss a wait for a moment, and then announce that wait again on the next.
-    return new Map(Object.keys(JSON.parse(text) as Record<string, number>).map((key) => [key, deps.now()]));
+    return new Map(Object.keys(JSON.parse(text) as Record<string, number>).map((key) => [key, { at: deps.now(), missed: 0 }]));
   } catch (error) {
     deps.log(`signals: ${FILE} is not valid JSON, so no notification is sent for the waits there now: ${String(error)}`);
     return null;
@@ -60,24 +64,30 @@ async function load(deps: WaitNotifierDeps): Promise<Map<string, number> | null>
 }
 
 export function createWaitNotifier(deps: WaitNotifierDeps): WaitNotifier {
-  let seen: Map<string, number> | null | undefined;
+  let seen: Seen | null | undefined;
   let tail: Promise<void> = Promise.resolve();
 
   async function run(waiting: readonly WaitItem[]): Promise<void> {
     if (seen === undefined) seen = await load(deps);
     const now = deps.now();
     const fresh = seen === null;
-    const known = seen ?? new Map<string, number>();
+    const known: Seen = seen ?? new Map();
     const added: WaitItem[] = [];
+    const here = new Set<string>();
     for (const item of waiting) {
       const key = keyOf(item);
-      if (!known.has(key)) added.push(item);
-      known.set(key, now);
+      if (!known.has(key) && !here.has(key)) added.push(item);
+      here.add(key);
+      known.set(key, { at: now, missed: 0 });
     }
-    for (const [key, at] of known) if (now - at > FORGET_MS) known.delete(key);
+    for (const [key, entry] of known) {
+      if (here.has(key)) continue;
+      entry.missed += 1;
+      if (entry.missed >= MISSES && now - entry.at >= GRACE_MS) known.delete(key);
+    }
     seen = known;
     try {
-      await writeFile(join(deps.dir, FILE), JSON.stringify(Object.fromEntries(known)));
+      await writeFile(join(deps.dir, FILE), JSON.stringify(Object.fromEntries([...known].map(([key, entry]) => [key, entry.at]))));
     } catch (error) {
       deps.log(`signals: could not save ${FILE}, so a restart may announce these waits again: ${String(error)}`);
     }

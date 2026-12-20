@@ -265,6 +265,17 @@ describe("the counter on the tailnet", () => {
     }
   });
 
+  it("is refused by the default local server: only its own 127.0.0.1 Host is answered", async () => {
+    const { deps } = pages();
+    const local = startWebServer(deps, { token: TOKEN });
+    open.push(local);
+    await local.ready;
+    const counter = local.url()!;
+    const port = new URL(counter).port;
+    expect((await hit(counter)).status).toBe(200);
+    for (const host of [`100.64.1.2:${port}`, `x.ts.net:${port}`, `localhost:${port}`]) expect((await hit(counter, { host })).status, host).toBe(403);
+  });
+
   it("keeps its token across two starts that share a token file, and refuses another token", async () => {
     const { dir, deps } = pages();
     const first = tailnetServer(deps, loadTailnetToken(dir));

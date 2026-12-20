@@ -18,7 +18,7 @@ export type WebHandler = (input: unknown) => Promise<unknown>;
 
 /** The calls the counter and the run report make (`call(...)` in src/ui), the only ones served to a browser: reading
  *  the board and runs, focusing an agent, confirming a brief, answering a permission, messaging the foreman and ending a
- *  commission. The token, the 127.0.0.1 Host check and JSON-only bodies keep other pages out. Starting commissions,
+ *  commission. The token, the server's Host check and JSON-only bodies keep other pages out. Starting commissions,
  *  presets and team editing stay in Orca for this release. */
 export const BROWSER_CALLS = { board: true, runDetail: true, focus: true, confirmBrief: true, say: true, answer: true, endSession: true } as const satisfies Partial<Record<keyof Api, true>>;
 
@@ -260,6 +260,8 @@ export function startWebServer(deps: WebDeps, options: WebOptions = {}): WebServ
       for (const client of clients) client.end();
       clients.clear();
       server.close();
+      // Keep-alive connections would hold the server, and a phone's page, open after the setting is turned off.
+      server.closeAllConnections?.();
     },
   };
 }

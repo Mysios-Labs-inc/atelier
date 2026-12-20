@@ -109,6 +109,14 @@ tokens, auth headers and `key=value` secrets masked. Home paths in run titles an
 In the browser the counter can act (confirm, answer, write to a foreman, end): the secret address, this
 machine only and JSON-only requests are its lock.
 
+**On the phone.** Orca's phone app cannot show plugin panels, so the counter can also listen on this Mac's
+Tailscale address (the 100.x one). Turn on "Counter on your tailnet" in Settings → Plugins → Atelier
+(port 47700 unless you change it), then open the link the Counter tab shows in Safari on a phone on the same
+tailnet, and bookmark it. Unlike the address on this Mac, this link keeps its token across restarts: the
+token is in `tailnet-token` in the engine's data folder, and deleting that file makes a new link. The risk
+is plain: anyone on your tailnet who has the link can act as you do on this Mac. The server listens on the
+Tailscale address only, never on every interface.
+
 Note: omp asks for a permission only when its approval mode asks (for example
 `--approval-mode=always-ask`); in its default mode its tools run without a prompt, so no permission
 item appears.

@@ -81,7 +81,13 @@ Two ways; pick one.
 
 Orca Mobile then connects to the host. In a terminal on the host, `atelier board` shows what waits on you, the hands
 at work, the commissions and the measures. The browser counter (`atelier board --browser`) listens on the host's own
-loopback address only, so it opens on the host, not on the phone.
+loopback address only, so by default it opens on the host, not on the phone.
+
+To open the counter on the phone, turn on "Counter on your tailnet" in Settings → Plugins → Atelier. The counter then
+also listens on the host's Tailscale address (port 47700 unless you change it), and a phone on the same tailnet opens
+the link the Counter tab shows in Safari; bookmark it. The link keeps its token across restarts. To get a new link,
+delete `tailnet-token` in the engine's data folder (`~/.atelier/<id>/`). Anyone on your tailnet who has the link can act
+as you do on this Mac, so share the tailnet and the link with care.
 
 `orca pair devices` lists what is paired; `orca pair revoke <id>` removes a device.
 

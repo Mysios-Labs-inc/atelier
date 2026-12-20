@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { lanesOf, waitingItems } from "../src/shared/board";
 import type { OrcaAdapter } from "../src/worker/adapter";
 import { createApi } from "../src/worker/api";
+import { loadTailnetToken, tailnetHosts } from "../src/worker/tailnet";
 import { browserHandler, startWebServer, type WebServer } from "../src/worker/web";
 import type { LeadView, RunView } from "../src/shared/views";
 
@@ -41,7 +42,7 @@ describe("the browser report server", () => {
     const counter = join(dir, "app.html");
     writeFileSync(html, `<!doctype html><html><head><style>:root{}</style></head><body><div id="root"></div><script>window.__page = typeof window.orca;</script></body></html>`);
     writeFileSync(counter, `<!doctype html><html><head></head><body><div id="root"></div><script>window.__counter = 1;</script></body></html>`);
-    web = startWebServer({ reportHtml: html, appHtml: counter, handler: (name) => (name === "runDetail" ? async (input) => ({ echoed: input }) : undefined), log: () => undefined }, TOKEN);
+    web = startWebServer({ reportHtml: html, appHtml: counter, handler: (name) => (name === "runDetail" ? async (input) => ({ echoed: input }) : undefined), log: () => undefined }, { token: TOKEN });
     return web;
   };
 
@@ -75,7 +76,7 @@ describe("the browser report server", () => {
     const html = join(dir, "run-report.html");
     writeFileSync(html, `<!doctype html><html><body></body></html>`);
     const missing = join(dir, "app.html");
-    web = startWebServer({ reportHtml: html, appHtml: missing, handler: () => undefined, log: () => undefined }, TOKEN);
+    web = startWebServer({ reportHtml: html, appHtml: missing, handler: () => undefined, log: () => undefined }, { token: TOKEN });
     const origin = new URL(await listening(web)).origin;
     const answer = await hit(`${origin}/${TOKEN}/counter`);
     expect(answer.status).toBe(503);
@@ -108,7 +109,7 @@ describe("the browser report server", () => {
     const html = join(dir, "run-report.html");
     writeFileSync(html, "<html></html>");
     const logs: string[] = [];
-    web = startWebServer({ reportHtml: html, appHtml: html, handler: () => async () => { throw new Error("The store is locked."); }, log: (message) => logs.push(message) }, TOKEN);
+    web = startWebServer({ reportHtml: html, appHtml: html, handler: () => async () => { throw new Error("The store is locked."); }, log: (message) => logs.push(message) }, { token: TOKEN });
     const origin = new URL(await listening(web)).origin;
     expect(await hit(`${origin}/${TOKEN}/api/api.board`, { method: "POST", type: "application/json", body: "{}" })).toEqual({ status: 500, body: "The store is locked." });
     expect(logs.join("\n")).toContain("The store is locked.");
@@ -229,5 +230,65 @@ describe("the full screen command", () => {
     const api = createApi({ adapter, store: null as never, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [], browser: { url: () => null, open: async () => undefined, failed: () => true } });
     expect(await api.openFullScreen()).toEqual({ ok: false, error: "The browser view did not start; see the plugin log." });
     expect(calls).toEqual([]);
+  });
+});
+
+describe("the counter on the tailnet", () => {
+  const open: WebServer[] = [];
+  afterEach(() => {
+    for (const web of open.splice(0)) web.close();
+  });
+
+  const pages = () => {
+    const dir = mkdtempSync(join(tmpdir(), "oat-tailnet-"));
+    const page = join(dir, "app.html");
+    writeFileSync(page, `<!doctype html><html><head></head><body><script>window.__counter = 1;</script></body></html>`);
+    return { dir, deps: { reportHtml: page, appHtml: page, handler: () => undefined, log: () => undefined } };
+  };
+  // The tests listen on 127.0.0.1; the Host names are the ones a phone would send for a Tailscale address.
+  const tailnetServer = (deps: ReturnType<typeof pages>["deps"], token: string) => {
+    const web = startWebServer(deps, { host: "127.0.0.1", port: 0, token, acceptHost: tailnetHosts("100.64.1.2") });
+    open.push(web);
+    return web;
+  };
+
+  it("answers the Tailscale address and MagicDNS names with its port, and no other Host", async () => {
+    const { dir, deps } = pages();
+    const web = tailnetServer(deps, loadTailnetToken(dir));
+    await web.ready;
+    const counter = web.url()!;
+    const port = new URL(counter).port;
+    expect((await hit(counter, { host: `100.64.1.2:${port}` })).status).toBe(200);
+    expect((await hit(counter, { host: `macbook.tail1234.ts.net:${port}` })).status).toBe(200);
+    for (const host of [`127.0.0.1:${port}`, `100.64.1.3:${port}`, `100.64.1.2:${Number(port) + 1}`, `evil.example:${port}`, `evilts.net:${port}`, `macbook.ts.net.evil.example:${port}`, `.ts.net:${port}`]) {
+      expect((await hit(counter, { host })).status, host).toBe(403);
+    }
+  });
+
+  it("keeps its token across two starts that share a token file, and refuses another token", async () => {
+    const { dir, deps } = pages();
+    const first = tailnetServer(deps, loadTailnetToken(dir));
+    const before = await listening(first);
+    first.close();
+    const second = tailnetServer(deps, loadTailnetToken(dir));
+    const after = await listening(second);
+    const token = (address: string) => new URL(address).pathname.split("/")[1];
+    expect(token(after)).toBe(token(before));
+    const port = new URL(after).port;
+    expect((await hit(`http://127.0.0.1:${port}/${token(after)}/counter`, { host: `100.64.1.2:${port}` })).status).toBe(200);
+    expect((await hit(`http://127.0.0.1:${port}/wrong-token-wrong-token-wrong-tok/counter`, { host: `100.64.1.2:${port}` })).status).toBe(404);
+  });
+
+  it("reports a port in use instead of throwing", async () => {
+    const { dir, deps } = pages();
+    const first = tailnetServer(deps, loadTailnetToken(dir));
+    await first.ready;
+    const port = Number(new URL(first.url()!).port);
+    const clash = startWebServer(deps, { host: "127.0.0.1", port, token: loadTailnetToken(dir) });
+    open.push(clash);
+    await clash.ready.catch(() => undefined);
+    expect(clash.failed()).toBe(true);
+    expect(clash.error()).toContain("EADDRINUSE");
+    expect(clash.url()).toBeNull();
   });
 });

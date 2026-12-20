@@ -2,8 +2,9 @@
 // Orca's `window.orca` that sends the frame's requests to the worker over HTTP and its change events over server-sent
 // events. `/<token>/counter` is the counter, `/<token>/report/<run>` a run's report. Anyone who can open the
 // URL can do what these pages can (read sessions and runs, focus agents, confirm briefs, answer, message and end
-// commissions), so the token is the key: it is made when the
-// worker starts, kept only in memory, and given out only to this user's own panel and `atelier`.
+// commissions), so the token is the key. The loopback server's token is made when the worker starts, kept only in
+// memory, and given out only to this user's own panel and `atelier`. The opt-in tailnet server (see tailnet.ts) is the
+// same server on the Tailscale address with a token kept in a file, so a phone's bookmark survives a restart.
 import { execFile } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -44,6 +45,8 @@ export interface WebServer {
   url(runId?: string): string | null;
   /** True once the server failed to listen, so `url` stays null for good. */
   failed(): boolean;
+  /** Why it failed to listen (for example the port is in use); null until it does. */
+  error(): string | null;
   /** Tells the open browser reports what changed, as Orca's `panels.post("changed")` tells the frames. */
   post(event: string, data: unknown): void;
   close(): void;
@@ -135,11 +138,27 @@ function send(response: ServerResponse, status: number, type: string, body: stri
   response.end(body);
 }
 
-/** Starts the server on a free port of 127.0.0.1; the token is new every time the worker starts. */
-export function startWebServer(deps: WebDeps, token: string = randomBytes(24).toString("base64url")): WebServer {
+export interface WebOptions {
+  /** The one address to listen on. Never 0.0.0.0: the tailnet server passes the Tailscale address only. */
+  host?: string;
+  /** 0 picks a free port. */
+  port?: number;
+  /** The key in the URL. */
+  token?: string;
+  /** Which Host headers to answer, given the port it listens on. Only this machine's own address by default. */
+  acceptHost?: (host: string | undefined, port: number) => boolean;
+}
+
+/** Starts the server. By default: a free port of 127.0.0.1, a token that is new every time the worker starts, and only
+ *  Host `127.0.0.1:<port>`. The tailnet counter passes its own address, port, saved token and Host names. */
+export function startWebServer(deps: WebDeps, options: WebOptions = {}): WebServer {
+  const host = options.host ?? "127.0.0.1";
+  const token = options.token ?? randomBytes(24).toString("base64url");
+  const acceptHost = options.acceptHost ?? ((given, listening) => given === `127.0.0.1:${listening}`);
   const clients = new Set<ServerResponse>();
   let port: number | null = null;
   let listenFailed = false;
+  let listenError: string | null = null;
   const server: Server = createServer((request, response) => {
     void route(request, response).catch((error) => {
       deps.log(`browser report: ${String(error)}`);
@@ -149,8 +168,8 @@ export function startWebServer(deps: WebDeps, token: string = randomBytes(24).to
   });
 
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    // Only this address: a page on another site that resolves its own name to 127.0.0.1 sends its own Host.
-    if (port === null || request.headers.host !== `127.0.0.1:${port}`) return send(response, 403, "text/plain; charset=utf-8", "Forbidden.");
+    // Only these names: a page on another site that resolves its own name to this address sends its own Host.
+    if (port === null || !acceptHost(request.headers.host, port)) return send(response, 403, "text/plain; charset=utf-8", "Forbidden.");
     const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
     const [given, kind, ...rest] = url.pathname.split("/").filter(Boolean);
     // A page kept open across a worker restart has the old token: say so (same status, so nothing else is told apart).
@@ -211,14 +230,15 @@ export function startWebServer(deps: WebDeps, token: string = randomBytes(24).to
   // The executor form: the plugin targets Node 20 (ES2023), which has no Promise.withResolvers.
   const ready = new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(options.port ?? 0, host, () => {
       port = (server.address() as AddressInfo).port;
       resolve();
     });
   });
   // A failed listen is logged by the error handler above; `ready` lets a caller wait on it.
-  ready.catch(() => {
+  ready.catch((error: unknown) => {
     listenFailed = true;
+    listenError = error instanceof Error ? error.message : String(error);
   });
   // Keep the event streams open through idle proxies and sleeping laptops.
   const ping = setInterval(() => {
@@ -229,7 +249,8 @@ export function startWebServer(deps: WebDeps, token: string = randomBytes(24).to
   return {
     ready,
     failed: () => listenFailed,
-    url: (runId) => (port === null ? null : `http://127.0.0.1:${port}/${token}/${runId === undefined ? "counter" : `report/${encodeURIComponent(runId)}`}`),
+    error: () => listenError,
+    url: (runId) => (port === null ? null : `http://${host}:${port}/${token}/${runId === undefined ? "counter" : `report/${encodeURIComponent(runId)}`}`),
     post(event, data) {
       const line = `data: ${JSON.stringify({ event, data })}\n\n`;
       for (const client of clients) client.write(line);

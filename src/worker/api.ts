@@ -25,6 +25,7 @@ import { modelChoices } from "./model-choices";
 import { baseName, isWslPath } from "../shared/paths";
 import { OrcaModels } from "./orca-models";
 import { PresetEdits } from "./preset-edits";
+import type { PhoneUrl } from "./tailnet";
 
 export interface ApiDeps {
   /** When an answer re-reads the screen after its key, in ms since the last read (tests pass zeros). */
@@ -43,6 +44,8 @@ export interface ApiDeps {
   /** The browser view: its URL (null until the worker's web server listens) for a run's report, or for the board of
    *  every session without one; and how to open a URL. */
   browser?: { url(runId?: string): string | null; open(url: string): Promise<void>; /** True once the server failed to listen. */ failed?(): boolean };
+  /** The counter's address on the master's tailnet (the worker's own, which starts or stops that server by the settings). */
+  phone?: () => Promise<PhoneUrl>;
   /** Presets opened in the team editor (the worker's own, which follows saves after a restart; tests pass theirs). */
   presetEdits?: PresetEdits;
   /** The worker's log, for what the counter hides from the master (a screen it could not read). */
@@ -752,6 +755,8 @@ export function createApi(deps: ApiDeps) {
     openReport,
     openInBrowser,
     openFullScreen,
+    /** The counter's address for a phone on the tailnet. The panel's only: it is not in BROWSER_CALLS. */
+    phoneUrl: async (): Promise<PhoneUrl> => (deps.phone ? deps.phone() : { url: null, reason: "off" }),
     board,
     answer,
     say,

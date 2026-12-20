@@ -1,7 +1,7 @@
 // The plugin's worker: Orca starts it when the plugin is enabled (it has hooks and a status bar item, so it stays up).
 import { chmodSync, realpathSync, unlinkSync } from "node:fs";
 import { createServer, type Server } from "node:net";
-import { homedir } from "node:os";
+import { homedir, networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toJson } from "../shared/json";
@@ -23,7 +23,8 @@ import { ledgerFromRuns, seedLedger } from "./ledger";
 import { Store } from "./store";
 import { seedPresets, teamOfLead } from "./teams";
 import { adoptVersionData, versionSockets } from "./versions";
-import { browserHandler, openInBrowser, startWebServer } from "./web";
+import { loadTailnetToken, tailnetAddress, tailnetHosts, tailnetPortOf, type PhoneUrl } from "./tailnet";
+import { browserHandler, openInBrowser, startWebServer, type WebServer } from "./web";
 
 const pluginRoot = (() => {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -81,7 +82,71 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   // A preset saved in the team editor reaches the panels as a change too.
   const presetEdits = new PresetEdits(orca, () => store.onChange(null));
   void presetEdits.restore().catch(() => undefined);
-  const api = createApi({ adapter, store, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url), failed: web.failed }, presetEdits, log: (message) => orca.log(message) });
+  // ----- The counter on the tailnet (opt-in): the same server on this Mac's Tailscale address, under a token kept in a file.
+  // The settings are read when the plugin hears of a change and on every `phoneUrl`, so a Tailscale that comes up later
+  // is found without a restart.
+  const tailnetFolder = dataDir(pluginRoot);
+  let tailnet: { key: string; web: WebServer } | null = null;
+  let tailnetState: PhoneUrl = { url: null, reason: "off" };
+  let tailnetWork: Promise<unknown> = Promise.resolve();
+  const stopTailnet = () => {
+    tailnet?.web.close();
+    tailnet = null;
+  };
+  async function applyTailnet(): Promise<PhoneUrl> {
+    const read: Record<string, unknown> = (await orca.host.call<{ settings: Record<string, unknown> }>("settings.get", {}).catch(() => ({ settings: {} as Record<string, unknown> }))).settings;
+    if (read.tailnetCounter !== true) {
+      stopTailnet();
+      return (tailnetState = { url: null, reason: "off" });
+    }
+    const port = tailnetPortOf(read.tailnetPort);
+    const address = tailnetAddress(networkInterfaces());
+    if (address === null) {
+      stopTailnet();
+      return (tailnetState = { url: null, reason: "no-tailnet" });
+    }
+    const key = `${address}:${port}`;
+    // A failed listen on this address and port stays failed until the setting or the address changes; a retry on every
+    // call would only repeat the same log line.
+    if (tailnet?.key === key) return tailnetState;
+    stopTailnet();
+    let server: WebServer;
+    try {
+      server = startWebServer(
+        { reportHtml: join(pluginRoot, "dist", "run-report.html"), appHtml: join(pluginRoot, "dist", "app.html"), handler: (name) => browserHandler(api, name), log: (message) => orca.log(message) },
+        { host: address, port, token: loadTailnetToken(tailnetFolder), acceptHost: tailnetHosts(address) },
+      );
+    } catch (error) {
+      // The token file could not be read or written: no server, and no link without a key.
+      orca.log(`${PLUGIN_MESSAGE_PREFIX} the counter on the tailnet did not start: ${String(error)}`);
+      return (tailnetState = { url: null, reason: "failed", error: String(error) });
+    }
+    tailnet = { key, web: server };
+    await server.ready.catch(() => undefined);
+    if (server.failed()) {
+      const error = server.error() ?? "The server could not listen.";
+      orca.log(`${PLUGIN_MESSAGE_PREFIX} the counter on the tailnet did not start on ${key}: ${error}`);
+      return (tailnetState = { url: null, reason: "failed", error });
+    }
+    orca.log(`${PLUGIN_MESSAGE_PREFIX} the counter is on the tailnet at ${address}:${port}`);
+    return (tailnetState = { url: server.url() });
+  }
+  // One change at a time: two settings events in a row must not start two servers on one port.
+  const refreshTailnet = (): Promise<PhoneUrl> => {
+    const next = tailnetWork.then(applyTailnet, applyTailnet);
+    tailnetWork = next.catch(() => undefined);
+    return next;
+  };
+  // `settings.onDidChange` is in Orca's worker API but not in OrcaWorker's typing, so it is looked up, not assumed.
+  try {
+    const onSettingsChange: unknown = Reflect.get(orca.settings, "onDidChange");
+    if (typeof onSettingsChange === "function") Reflect.apply(onSettingsChange, orca.settings, [() => void refreshTailnet().catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} tailnet counter: ${String(error)}`))]);
+  } catch {
+    // An Orca without the event: the setting is read again on every `phoneUrl` and at start.
+  }
+
+  const api = createApi({ adapter, store, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url), failed: web.failed }, phone: refreshTailnet, presetEdits, log: (message) => orca.log(message) });
+  void refreshTailnet().catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} tailnet counter: ${String(error)}`));
   for (const [name, handler] of Object.entries(api)) {
     orca.panels.handle(`api.${name}`, async (input: { locale?: string } & Record<string, unknown>) => {
       if (input && typeof input.locale === "string") locale = input.locale;
@@ -104,6 +169,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
         // No panel open.
       }
       web.post("changed", { runs });
+      tailnet?.web.post("changed", { runs });
       void updateStatusBar();
     }, 400);
   };
@@ -233,6 +299,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     clearInterval(liveness);
     for (const server of servers) server.close();
     web.close();
+    stopTailnet();
     presetEdits.close();
     removeCurrent(homedir(), process.pid);
   });

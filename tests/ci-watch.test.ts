@@ -291,7 +291,7 @@ describe("following a member's PR", () => {
     prList(HEAD_A, "MERGED");
     await followPrs();
     expect(prOf()).toMatchObject({ state: "merged" });
-    expect(ciEvents().at(-1)).toBe("close:merged");
+    expect(ciEvents().slice(-2)).toEqual(["close:merged", "notify:merged"]);
     const before = calls().length;
     await followPrs();
     await followPrs();
@@ -970,7 +970,7 @@ describe("rate limits", () => {
 });
 
 describe("a PR closed without merging", () => {
-  it("tells the lead once when it was closed while its checks ran, and says nothing of a merge", async () => {
+  it("tells the lead once when it was closed while its checks ran", async () => {
     checks([check("Validate & Test", "pending")], 8);
     await followPrs();
     prList(HEAD_A, "CLOSED");
@@ -982,10 +982,23 @@ describe("a PR closed without merging", () => {
     expect(fake.toLead()).toHaveLength(1);
   });
 
-  it("does not tell a merged PR, or one closed after its verdict was told", async () => {
+  it("tells the lead once that a PR merged, so it releases the worktree without waiting for the user", async () => {
     checks([check("Validate & Test", "pending")], 8);
     await followPrs();
     prList(HEAD_A, "MERGED");
+    await followPrs();
+    expect(fake.toLead()).toHaveLength(1);
+    expect(fake.toLead()[0]).toMatch(/PR #12 was merged\. Release auth#1's worktree/);
+    await followPrs();
+    expect(fake.toLead()).toHaveLength(1);
+  });
+
+  it("doesn't tell a merge the lead already acted on: the worktree is released", async () => {
+    checks([check("Validate & Test", "pending")], 8);
+    await followPrs();
+    prList(HEAD_A, "MERGED");
+    const member = store.member("term_m1")!;
+    await store.patchMember("term_m1", { worktree: { ...member.worktree!, removedAt: new Date().toISOString() } });
     await followPrs();
     expect(fake.toLead()).toEqual([]);
   });

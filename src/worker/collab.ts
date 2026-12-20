@@ -1254,7 +1254,9 @@ export async function tellLeadCi(leadId: string): Promise<void> {
   if (!lead || lead.endedAt || tellingCi.has(leadId)) return;
   const mine = store.members().filter((member) => member.leadTerminalId === leadId);
   const nowMs = Date.now();
-  const due = mine.flatMap((member) => (member.pr && noticeDue(member.pr, nowMs) ? [{ member, pr: member.pr }] : []));
+  // A merged PR whose worktree the lead already released (the user told it first) needs no notice.
+  const told = (member: MemberSession) => member.pr?.state === "merged" && !!member.worktree?.removedAt;
+  const due = mine.flatMap((member) => (member.pr && !told(member) && noticeDue(member.pr, nowMs) ? [{ member, pr: member.pr }] : []));
   const blocked = mine.flatMap((member) => (member.ciError && !member.ciError.told ? [{ member, error: member.ciError }] : []));
   const missing = mine.flatMap((member) => (member.noPr && !member.noPr.told && nowMs - Date.parse(member.noPr.since) >= NO_PR_AFTER_MS ? [{ member, noPr: member.noPr }] : []));
   if (!due.length && !blocked.length && !missing.length) return;

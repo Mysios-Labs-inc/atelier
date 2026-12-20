@@ -245,13 +245,15 @@ describe("noticeDue", () => {
     expect(noticeDue({ ...going, notified: `${going.headSha}:stuck` }, at(3 * 3600_000))).toBe(false);
   });
 
-  it("tells a PR closed while its checks ran, once, and never a merged one", () => {
+  it("tells a PR closed while its checks ran, once, and a merged one once", () => {
     const closed = { ...head, verdict: "pending" as const, checks: [check("pending")], state: "closed" as const };
     expect(noticeDue(closed, at(0))).toBe(true);
     expect(noticeDue({ ...closed, notified: noticeKey(closed) }, at(0))).toBe(false);
     expect(noticeDue({ ...closed, verdict: "pass" as const }, at(0))).toBe(false);
     expect(noticeDue({ ...closed, checks: [] }, at(0))).toBe(false);
-    expect(noticeDue({ ...closed, state: "merged" as const }, at(0))).toBe(false);
+    const merged = { ...closed, state: "merged" as const };
+    expect(noticeDue(merged, at(0))).toBe(true);
+    expect(noticeDue({ ...merged, notified: noticeKey(merged) }, at(0))).toBe(false);
   });
 
   it("tells a head without checks only after the wait, once", () => {

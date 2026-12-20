@@ -332,6 +332,7 @@ export function stuckChecks(pr: Pick<PrCi, "checks" | "headSince" | "pendingSinc
  */
 export function noticeKey(pr: Pick<PrCi, "headSha" | "verdict" | "checks" | "headSince" | "pendingSince"> & { state?: PrCi["state"] }, nowMs: number = Date.now()): string {
   if (pr.state === "closed") return `${pr.headSha}:closed`;
+  if (pr.state === "merged") return `${pr.headSha}:merged`;
   if (pr.verdict === "pending") {
     if (pr.checks.length === 0) return `${pr.headSha}:nochecks`;
     if (stuckChecks(pr, nowMs).length) return `${pr.headSha}:stuck`;
@@ -342,11 +343,12 @@ export function noticeKey(pr: Pick<PrCi, "headSha" | "verdict" | "checks" | "hea
 /**
  * Whether the lead is owed a notice about this PR: a finished verdict, a head that stayed without checks for
  * NO_CHECKS_AFTER_MS, a stuck check, or a PR closed without merging while its checks still ran (it had some, and they were not finished). A pending PR whose checks
- * run normally is never told: nothing is asked of the lead. A merged PR is never told.
+ * run normally is never told: nothing is asked of the lead. A merged PR is told once: the user merges, and the lead then
+ * releases the member's worktree.
  */
 export function noticeDue(pr: Pick<PrCi, "headSha" | "verdict" | "checks" | "headSince" | "pendingSince" | "notified"> & { state?: PrCi["state"] }, nowMs: number): boolean {
-  if (pr.state === "merged") return false;
   const key = noticeKey(pr, nowMs);
+  if (pr.state === "merged") return key !== pr.notified;
   if (pr.state === "closed") return pr.verdict === "pending" && pr.checks.length > 0 && key !== pr.notified;
   if (pr.verdict === "pending") {
     if (key.endsWith(":nochecks") ? nowMs - Date.parse(pr.headSince) < NO_CHECKS_AFTER_MS : !key.endsWith(":stuck")) return false;

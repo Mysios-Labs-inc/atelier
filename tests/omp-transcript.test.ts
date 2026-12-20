@@ -62,8 +62,8 @@ describe("an omp session's last turn", () => {
     expect((await ompTurn("/work/app", "s-elsewhere")).text).toBe("Found it");
   });
 
-  it("sums the tokens and list price of replies and side calls since a time", async () => {
-    const usage = (tokens: number, cost: number) => ({ totalTokens: tokens, cost: { total: cost } });
+  it("sums the fresh tokens and list price of replies and side calls since a time, without cache reads", async () => {
+    const usage = (tokens: number, cost: number) => ({ input: tokens / 2, output: tokens / 4, cacheWrite: tokens / 4, cacheRead: 100_000, totalTokens: tokens + 100_000, cost: { total: cost } });
     session(root, "--work-app--", "s-usage", [
       line({ type: "message", timestamp: "2026-12-19T10:00:00.000Z", message: { role: "assistant", stopReason: "stop", content: [], usage: usage(1000, 1) } }),
       line({ type: "message", timestamp: "2026-12-19T12:00:00.000Z", message: { role: "assistant", stopReason: "stop", content: [], usage: usage(200, 0.25) } }),

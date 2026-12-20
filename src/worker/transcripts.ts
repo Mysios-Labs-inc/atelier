@@ -171,8 +171,9 @@ export async function ompTurn(cwd: string, sessionId: string | null | undefined)
 const usageReads = new Map<string, { mtimeMs: number; entries: { at: number; tokens: number; cost: number }[] }>();
 
 /**
- * What an omp session spent since `sinceMs`: its tokens and the API list price omp records for them, over the agent's
- * replies and its side calls (titles, predictions). Null when the session's file isn't found.
+ * What an omp session spent since `sinceMs`: its fresh tokens (input, output and cache writes; cache reads, which are
+ * most of a long session's total, are left out) and the API list price omp records, which already weighs cache reads,
+ * over the agent's replies and its side calls (titles, predictions). Null when the session's file isn't found.
  */
 export async function ompUsage(cwd: string, sessionId: string | null | undefined, sinceMs: number): Promise<{ tokens: number; cost: number } | null> {
   if (!sessionId) return null;
@@ -188,7 +189,7 @@ export async function ompUsage(cwd: string, sessionId: string | null | undefined
       try {
         const entry = JSON.parse(line) as { type?: string; timestamp?: string; usage?: Usage; message?: { role?: string; usage?: Usage } };
         const usage = entry.type === "model_usage" ? entry.usage : entry.type === "message" && entry.message?.role === "assistant" ? entry.message.usage : undefined;
-        if (usage) entries.push({ at: entry.timestamp ? Date.parse(entry.timestamp) : 0, tokens: usage.totalTokens ?? 0, cost: usage.cost?.total ?? 0 });
+        if (usage) entries.push({ at: entry.timestamp ? Date.parse(entry.timestamp) : 0, tokens: (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheWrite ?? 0), cost: usage.cost?.total ?? 0 });
       } catch {
         // A partial last line while omp writes.
       }
@@ -207,7 +208,9 @@ export async function ompUsage(cwd: string, sessionId: string | null | undefined
 }
 
 interface Usage {
-  totalTokens?: number;
+  input?: number;
+  output?: number;
+  cacheWrite?: number;
   cost?: { total?: number };
 }
 

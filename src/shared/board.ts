@@ -15,6 +15,17 @@ export function maxHandsOf(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : DEFAULT_MAX_HANDS;
 }
 
+/** Whether a hand in this state takes a place under the cap: working, or stopped on a permission (Orca's "blocked").
+ *  "done" and "waiting" are idle, as the cap's own check reads them (collab.ts ensureRoomForHand). */
+export function countsAsHand(state: string): boolean {
+  return state === "working" || state === "blocked";
+}
+
+/** Absolute home paths in text the board shows, as `~`: run titles are the lead's own words and may name a checkout. */
+export function redactPaths(text: string): string {
+  return text.replace(/(?:\/Users|\/home)\/[^/\s"'`)]+/g, "~").replace(/[A-Za-z]:\\Users\\[^\\\s"'`)]+/g, "~");
+}
+
 /** One durable record of what happened to a commission's PR, appended by the worker (ledger.ts) and read for the measures. */
 export type LedgerEntry =
   | { kind: "ci"; at: string; repo: string; pr: number; sha: string; verdict: "pass" | "fail" | "infra"; job: string | null; step: string | null; project: string; runId: string | null }
@@ -81,12 +92,14 @@ export interface BoardMetrics {
   accepted: { week: number; month: number };
   /** The API list price of the omp sessions of the last 28 days' commissions, per merged PR; null without a merge or without usage. */
   costPerAccepted: number | null;
-  /** The same sessions' tokens per merged PR. */
+  /** The same sessions' fresh tokens (input, output and cache writes; cache reads left out) per merged PR. */
   tokensPerAccepted: number | null;
   /** Minutes from a PR first going green (ready for the master) to its merge, over the last 28 days. */
   readyToMerge: { medianMinutes: number | null; samples: number };
   /** Finished CI verdicts of the last 28 days, one per PR head, and the steps that failed most. */
   ci: { finished: number; failed: number; infra: number; topSteps: { step: string; count: number }[] };
+  /** The ledger's first entry, when it is inside the 28 days: the measures count from then, not from 28 days ago. */
+  since: string | null;
   /** Merged PRs of the last 28 days a later merged PR reverted; null when GitHub could not be asked. */
   reverts: { count: number; prs: string[] } | null;
 }
@@ -109,7 +122,7 @@ export interface BoardLead {
 /** Agent states in which it waits for a person: a permission prompt or a question. */
 const NEEDS_PERSON: Record<string, true> = { blocked: true, waiting: true };
 
-const commissionOf = (view: LeadView) => view.run?.title ?? view.teamTitle;
+const commissionOf = (view: LeadView) => redactPaths(view.run?.title ?? view.teamTitle);
 
 /**
  * What waits on the master across every open commission, most urgent first: an agent stopped on a permission or a
@@ -129,7 +142,7 @@ export function waitingItems(leads: readonly BoardLead[], readySince: ReadonlyMa
     if (view.pendingBrief && !view.pendingBrief.confirmed) items.push({ ...base, kind: "brief", terminalId: view.terminalId, brief: view.pendingBrief.brief.title, since: view.pendingBrief.at });
     for (const member of view.run?.members ?? []) {
       const pr = member.pr;
-      if (member.ciError) items.push({ ...base, kind: "ci", ci: "unfollowed", terminalId: view.terminalId, who: member.title, pr: pr?.number ?? null, detail: member.ciError, url: pr?.url ?? null, since: updated });
+      if (member.ciError) items.push({ ...base, kind: "ci", ci: "unfollowed", terminalId: view.terminalId, who: member.title, pr: pr?.number ?? null, detail: redactPaths(member.ciError), url: pr?.url ?? null, since: updated });
       if (!pr || pr.state !== "open" || pr.draft) continue;
       if (pr.verdict === "infra" && pr.reran) items.push({ ...base, kind: "ci", ci: "rerun-failed", terminalId: view.terminalId, who: member.title, pr: pr.number, detail: pr.failure ? [pr.failure.job, pr.failure.step].filter(Boolean).join(" · ") : null, url: pr.url, since: pr.checkedAt });
       if (pr.verdict === "pass") {
@@ -191,14 +204,14 @@ export function lanesOf(leads: readonly BoardLead[], waiting: readonly WaitItem[
     .map(([project, commissions]) => ({ project, commissions: commissions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) }));
 }
 
-/** The hands working now in every open commission, against the cap, by model. */
+/** The hands that take a place under the cap now in every open commission (countsAsHand), against the cap, by model. */
 export function handsAtWork(leads: readonly BoardLead[], cap: number): HandsAtWork {
   const counts = new Map<string, number>();
   let working = 0;
   for (const { view } of leads) {
     if (view.ended) continue;
     for (const member of view.members) {
-      if (member.state !== "working") continue;
+      if (!countsAsHand(member.state)) continue;
       working += 1;
       const model = member.model || member.agent;
       counts.set(model, (counts.get(model) ?? 0) + 1);
@@ -257,6 +270,7 @@ export function metricsOf(ledger: readonly LedgerEntry[], nowMs: number, usage: 
   }
   const accepted = mergedMonth.length;
   const mergedKeys = new Set(mergedMonth.map((entry) => `${entry.repo}#${entry.pr}`));
+  const first = ledger.reduce<string | null>((oldest, entry) => (oldest === null || entry.at < oldest ? entry.at : oldest), null);
   const reverts = reverted === null ? null : reverted.filter((key) => mergedKeys.has(key));
   return {
     accepted: { week, month: accepted },
@@ -270,18 +284,21 @@ export function metricsOf(ledger: readonly LedgerEntry[], nowMs: number, usage: 
       topSteps: [...steps.entries()].map(([step, count]) => ({ step, count })).sort((a, b) => b.count - a.count || a.step.localeCompare(b.step)).slice(0, 3),
     },
     reverts: reverts === null ? null : { count: reverts.length, prs: reverts },
+    since: first && Date.parse(first) > since(28) ? first : null,
   };
 }
 
-/** Reverted PRs named by merged revert PRs: GitHub's revert PR says "Reverts owner/repo#12"; a title "Revert …" with "#12" counts too. */
+/**
+ * The PRs merged revert PRs revert, in the same repository, by GitHub's own wording: a revert PR's title starts with
+ * "Revert" and its body says "Reverts owner/repo#12" (or links …/pull/12). Other numbers in the text don't count.
+ */
 export function revertedBy(repo: string, prs: readonly { title: string; body: string }[]): string[] {
   const found = new Set<string>();
+  const same = (named: string | undefined) => !named || named.toLowerCase() === repo.toLowerCase();
   for (const { title, body } of prs) {
     if (!/^revert\b/i.test(title.trim())) continue;
-    for (const match of `${title}\n${body}`.matchAll(/(?:([\w.-]+\/[\w.-]+))?#(\d+)\b/g)) {
-      if (match[1] && match[1].toLowerCase() !== repo.toLowerCase()) continue;
-      found.add(`${repo}#${match[2]}`);
-    }
+    for (const match of body.matchAll(/\bReverts\s+(?:([\w.-]+\/[\w.-]+))?#(\d+)\b/gi)) if (same(match[1])) found.add(`${repo}#${match[2]}`);
+    for (const match of body.matchAll(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b/g)) if (same(match[1])) found.add(`${repo}#${match[2]}`);
   }
   return [...found];
 }

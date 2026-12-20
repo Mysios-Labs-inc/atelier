@@ -185,9 +185,9 @@ export function boardLines(view: BoardView): string[] {
   const { accepted, readyToMerge, ci, reverts } = metrics;
   lines.push(
     "",
-    "Measures (last 28 days):",
+    `Measures (last 28 days${metrics.since ? `, counted since ${metrics.since.slice(0, 10)} when the ledger started` : ""}):`,
     `- Accepted changes: ${accepted.week} this week, ${accepted.month} in 28 days`,
-    `- Per accepted change: ${metrics.costPerAccepted === null ? "no data" : `$${metrics.costPerAccepted.toFixed(2)} at API prices, ${metrics.tokensPerAccepted} tokens`}`,
+    `- Per accepted change: ${metrics.costPerAccepted === null ? "no data" : `$${metrics.costPerAccepted.toFixed(2)} at API prices, ${(metrics.tokensPerAccepted ?? 0).toLocaleString("en-US")} fresh tokens (cache reads left out)`}`,
     `- From ready to merged: ${readyToMerge.medianMinutes === null ? "no data" : `median ${minutesText(readyToMerge.medianMinutes)} over ${readyToMerge.samples} PRs`}`,
     `- CI: ${ci.failed} of ${ci.finished} finished heads failed${ci.infra ? `, ${ci.infra} on infrastructure` : ""}${ci.topSteps.length ? `; most failed: ${ci.topSteps.map(({ step, count }) => `${step} (${count})`).join(", ")}` : ""}`,
     `- Reverts: ${reverts === null ? "GitHub could not be asked" : reverts.count ? `${reverts.count} (${reverts.prs.join(", ")})` : "none"}`,

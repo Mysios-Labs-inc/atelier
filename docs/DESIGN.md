@@ -91,13 +91,22 @@ The engine builds it from what it already follows, in the panel's **Board** tab,
 - **Hands working** against `maxHands`, by model.
 - **Commissions** in lanes by project: state, tasks, hands, PRs and their CI, a link to the run report.
 - **Measures** of the last 28 days (see [What we measure](ATELIER.md#what-we-measure)): merged PRs per
-  week and month; the omp sessions' tokens and API list price per merged PR; the median time from a PR's
-  first green verdict to its merge; failed CI heads and the steps that fail most; merged PRs a later
-  revert PR names.
+  week and month; the omp sessions' fresh tokens (cache reads left out) and API list price per merged
+  PR; the median time from a PR's first green verdict to its merge; failed CI heads and the steps that
+  fail most; merged PRs a later revert PR names.
 
 The measures come from a ledger the engine appends to on every CI verdict and merge
-(`ledger.jsonl` in its data folder), from omp's session files, and from GitHub. The browser board
-carries no paths, prompts or task text.
+(`ledger.jsonl` in its data folder; it starts once from the CI events the runs still keep, and the
+board says from when it counts), from omp's session files, and from GitHub. The browser board carries
+no prompts or task text, and home paths in run titles and CI errors show as `~`.
+
+What the board does not show yet:
+
+- A foreman's question to the master in its own reply (rule 5) is on the board only while that agent
+  waits for an answer in Orca's terms; a decision asked at the end of a turn is read in the session.
+- Whether a local check could have caught a CI failure is not measured; the steps that fail most are the
+  candidates for one.
+- Hotfixes after merge are not counted, only reverts.
 
 ### One commission across several repos
 

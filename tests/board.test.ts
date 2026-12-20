@@ -92,9 +92,23 @@ describe("the commissions in lanes", () => {
     expect(lanes[1]!.commissions[1]!.hands.map((hand) => hand.title)).toEqual(["m1"]);
   });
 
-  it("counts the hands working against the cap, by model", () => {
-    const leads = [on(lead("L1", {}, [runMember("a"), runMember("b", { state: "done" })])), on(lead("L2", {}, [runMember("c")]))];
-    expect(handsAtWork(leads, 4)).toEqual({ working: 2, cap: 4, byModel: [{ model: "@task", count: 2 }] });
+  it("counts the hands that take a place under the cap, a hand stopped on a permission too, by model", () => {
+    const blocked = lead("L3", {}, [runMember("d")]);
+    blocked.members[0]!.state = "blocked";
+    const asking = lead("L4", {}, [runMember("e")]);
+    asking.members[0]!.state = "waiting";
+    const leads = [on(lead("L1", {}, [runMember("a"), runMember("b", { state: "done" })])), on(lead("L2", {}, [runMember("c")])), on(blocked), on(asking)];
+    expect(handsAtWork(leads, 4)).toEqual({ working: 3, cap: 4, byModel: [{ model: "@task", count: 3 }] });
+  });
+
+  it("shows no home path a lead wrote in a run title or that a CI error names", () => {
+    const base = lead("L1", {}, [runMember("a", { ciError: "git failed in /home/someone/work/app: no remote" })]);
+    const view = { ...base, run: { ...base.run!, title: "Repo: /Users/someone/code/app (local)" } };
+    const waiting = waitingItems([on(view)]);
+    const sent = JSON.stringify({ waiting, lanes: lanesOf([on(view)], waiting) });
+    expect(sent).not.toMatch(/\/Users\/|\/home\//);
+    expect(waiting[0]!.commission).toBe("Repo: ~/code/app (local)");
+    expect(waiting[0]!.detail).toBe("git failed in ~/work/app: no remote");
   });
 
   it("reads the cap setting as a whole number of at least one, else four", () => {
@@ -139,6 +153,11 @@ describe("the measures", () => {
     expect(metricsOf(ledger, NOW, null, null).reverts).toBeNull();
   });
 
+  it("says the measures start at the ledger's first entry when that is inside the 28 days", () => {
+    expect(metricsOf([merged(1, 60), merged(2, 30)], NOW, null, []).since).toBe(ago(60));
+    expect(metricsOf([merged(1, 40 * 24 * 60), merged(2, 30)], NOW, null, []).since).toBeNull();
+  });
+
   it("finds when each PR first went green", () => {
     expect(readySinceOf([ci(1, "a", "pass", 10), ci(1, "a", "pass", 30), ci(2, "b", "fail", 5)])).toEqual(new Map([["acme/web#1", ago(30)]]));
   });
@@ -147,9 +166,10 @@ describe("the measures", () => {
 describe("reverts", () => {
   it("reads GitHub's revert PRs for the PRs they revert in the same repository", () => {
     const prs = [
-      { title: 'Revert "Fix slug" (#12)', body: "Reverts acme/web#12" },
-      { title: "Revert the cache", body: "Reverts other/repo#3 and acme/web#14" },
-      { title: "Fix revert button", body: "#20" },
+      { title: 'Revert "Fix slug"', body: "Reverts acme/web#12\n\nCloses #15" },
+      { title: "Revert the cache", body: "This reverts https://github.com/acme/web/pull/14 and https://github.com/other/repo/pull/3." },
+      { title: "Revert the export", body: "Reverts other/repo#3" },
+      { title: "Fix revert button", body: "Reverts acme/web#20" },
     ];
     expect(revertedBy("acme/web", prs).sort()).toEqual(["acme/web#12", "acme/web#14"]);
   });

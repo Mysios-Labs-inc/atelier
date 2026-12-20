@@ -85,9 +85,15 @@ var DEFAULT_MAX_HANDS = 4;
 function maxHandsOf(value) {
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : DEFAULT_MAX_HANDS;
 }
+function countsAsHand(state) {
+  return state === "working" || state === "blocked";
+}
+function redactPaths(text2) {
+  return text2.replace(/(?:\/Users|\/home)\/[^/\s"'`)]+/g, "~").replace(/[A-Za-z]:\\Users\\[^\\\s"'`)]+/g, "~");
+}
 var WAIT_ORDER = { permission: 0, brief: 1, ci: 2, merge: 3 };
 var NEEDS_PERSON = { blocked: true, waiting: true };
-var commissionOf = (view) => view.run?.title ?? view.teamTitle;
+var commissionOf = (view) => redactPaths(view.run?.title ?? view.teamTitle);
 function waitingItems(leads, readySince = /* @__PURE__ */ new Map()) {
   const items = [];
   for (const { view, project } of leads) {
@@ -101,7 +107,7 @@ function waitingItems(leads, readySince = /* @__PURE__ */ new Map()) {
     if (view.pendingBrief && !view.pendingBrief.confirmed) items.push({ ...base, kind: "brief", terminalId: view.terminalId, brief: view.pendingBrief.brief.title, since: view.pendingBrief.at });
     for (const member of view.run?.members ?? []) {
       const pr = member.pr;
-      if (member.ciError) items.push({ ...base, kind: "ci", ci: "unfollowed", terminalId: view.terminalId, who: member.title, pr: pr?.number ?? null, detail: member.ciError, url: pr?.url ?? null, since: updated });
+      if (member.ciError) items.push({ ...base, kind: "ci", ci: "unfollowed", terminalId: view.terminalId, who: member.title, pr: pr?.number ?? null, detail: redactPaths(member.ciError), url: pr?.url ?? null, since: updated });
       if (!pr || pr.state !== "open" || pr.draft) continue;
       if (pr.verdict === "infra" && pr.reran) items.push({ ...base, kind: "ci", ci: "rerun-failed", terminalId: view.terminalId, who: member.title, pr: pr.number, detail: pr.failure ? [pr.failure.job, pr.failure.step].filter(Boolean).join(" · ") : null, url: pr.url, since: pr.checkedAt });
       if (pr.verdict === "pass") {
@@ -155,7 +161,7 @@ function handsAtWork(leads, cap) {
   for (const { view } of leads) {
     if (view.ended) continue;
     for (const member of view.members) {
-      if (member.state !== "working") continue;
+      if (!countsAsHand(member.state)) continue;
       working += 1;
       const model = member.model || member.agent;
       counts.set(model, (counts.get(model) ?? 0) + 1);
@@ -203,6 +209,7 @@ function metricsOf(ledger, nowMs, usage, reverted) {
   }
   const accepted = mergedMonth.length;
   const mergedKeys = new Set(mergedMonth.map((entry) => `${entry.repo}#${entry.pr}`));
+  const first = ledger.reduce((oldest, entry) => oldest === null || entry.at < oldest ? entry.at : oldest, null);
   const reverts = reverted === null ? null : reverted.filter((key2) => mergedKeys.has(key2));
   return {
     accepted: { week, month: accepted },
@@ -215,18 +222,17 @@ function metricsOf(ledger, nowMs, usage, reverted) {
       infra: verdicts.filter((entry) => entry.verdict === "infra").length,
       topSteps: [...steps.entries()].map(([step, count]) => ({ step, count })).sort((a, b) => b.count - a.count || a.step.localeCompare(b.step)).slice(0, 3)
     },
-    reverts: reverts === null ? null : { count: reverts.length, prs: reverts }
+    reverts: reverts === null ? null : { count: reverts.length, prs: reverts },
+    since: first && Date.parse(first) > since(28) ? first : null
   };
 }
 function revertedBy(repo, prs) {
   const found2 = /* @__PURE__ */ new Set();
+  const same = (named) => !named || named.toLowerCase() === repo.toLowerCase();
   for (const { title, body } of prs) {
     if (!/^revert\b/i.test(title.trim())) continue;
-    for (const match of `${title}
-${body}`.matchAll(/(?:([\w.-]+\/[\w.-]+))?#(\d+)\b/g)) {
-      if (match[1] && match[1].toLowerCase() !== repo.toLowerCase()) continue;
-      found2.add(`${repo}#${match[2]}`);
-    }
+    for (const match of body.matchAll(/\bReverts\s+(?:([\w.-]+\/[\w.-]+))?#(\d+)\b/gi)) if (same(match[1])) found2.add(`${repo}#${match[2]}`);
+    for (const match of body.matchAll(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b/g)) if (same(match[1])) found2.add(`${repo}#${match[2]}`);
   }
   return [...found2];
 }
@@ -9469,7 +9475,7 @@ async function ompUsage(cwd, sessionId, sinceMs) {
       try {
         const entry = JSON.parse(line);
         const usage = entry.type === "model_usage" ? entry.usage : entry.type === "message" && entry.message?.role === "assistant" ? entry.message.usage : void 0;
-        if (usage) entries.push({ at: entry.timestamp ? Date.parse(entry.timestamp) : 0, tokens: usage.totalTokens ?? 0, cost: usage.cost?.total ?? 0 });
+        if (usage) entries.push({ at: entry.timestamp ? Date.parse(entry.timestamp) : 0, tokens: (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheWrite ?? 0), cost: usage.cost?.total ?? 0 });
       } catch {
       }
     }
@@ -13455,9 +13461,9 @@ function boardLines(view) {
   const { accepted, readyToMerge, ci, reverts } = metrics;
   lines.push(
     "",
-    "Measures (last 28 days):",
+    `Measures (last 28 days${metrics.since ? `, counted since ${metrics.since.slice(0, 10)} when the ledger started` : ""}):`,
     `- Accepted changes: ${accepted.week} this week, ${accepted.month} in 28 days`,
-    `- Per accepted change: ${metrics.costPerAccepted === null ? "no data" : `$${metrics.costPerAccepted.toFixed(2)} at API prices, ${metrics.tokensPerAccepted} tokens`}`,
+    `- Per accepted change: ${metrics.costPerAccepted === null ? "no data" : `$${metrics.costPerAccepted.toFixed(2)} at API prices, ${(metrics.tokensPerAccepted ?? 0).toLocaleString("en-US")} fresh tokens (cache reads left out)`}`,
     `- From ready to merged: ${readyToMerge.medianMinutes === null ? "no data" : `median ${minutesText(readyToMerge.medianMinutes)} over ${readyToMerge.samples} PRs`}`,
     `- CI: ${ci.failed} of ${ci.finished} finished heads failed${ci.infra ? `, ${ci.infra} on infrastructure` : ""}${ci.topSteps.length ? `; most failed: ${ci.topSteps.map(({ step, count }) => `${step} (${count})`).join(", ")}` : ""}`,
     `- Reverts: ${reverts === null ? "GitHub could not be asked" : reverts.count ? `${reverts.count} (${reverts.prs.join(", ")})` : "none"}`

@@ -149,6 +149,7 @@ export function Measures({ metrics }: { metrics: BoardMetrics }) {
   return (
     <section className="b-section">
       <h2 className="b-heading" title={t("board.measuresHint")}>{t("board.measures")}</h2>
+      {metrics.since ? <div className="tiny muted">{t("board.countedSince", { date: new Date(metrics.since).toLocaleDateString() })}</div> : null}
       <dl className="b-measures">
         {rows.map((row) => (
           <div key={row.label} className="b-measure">

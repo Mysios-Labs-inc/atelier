@@ -76,6 +76,7 @@
               readyToMerge: { medianMinutes: 47, samples: 19 },
               ci: { finished: 33, failed: 5, infra: 1, topSteps: [{ step: "test · Integration (pg17)", count: 3 }, { step: "lint · ESLint", count: 2 }] },
               reverts: { count: 0, prs: [] },
+              since: ago(9 * 24 * 60),
             },
             at: new Date().toISOString(),
           };

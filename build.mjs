@@ -32,7 +32,7 @@ const targets = [
   { ...common, entryPoints: ["src/cli/atelier.ts"], outfile: "dist/atelier.cjs", platform: "node", format: "cjs", target: "node18" },
 ];
 const frames = [
-  { name: "panel", entry: "src/ui/panel.tsx", title: "Agent Team" },
+  { name: "panel", entry: "src/ui/panel.tsx", title: "Atelier" },
   { name: "team-editor", entry: "src/ui/team-editor.tsx", title: "Team" },
   { name: "run-report", entry: "src/ui/run-report.tsx", title: "Run report" },
   { name: "app", entry: "src/ui/app.tsx", title: "Atelier" },

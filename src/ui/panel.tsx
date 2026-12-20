@@ -4,9 +4,10 @@ import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppState } from "../shared/views";
 import { t } from "./i18n";
-import { Button, Icon, Segmented, Spinner } from "./kit";
+import { Button, Spinner } from "./kit";
 import { call, onChanged, orca } from "./orca";
 import { CounterTab } from "./panel/counter";
+import { Mark } from "./shop/mark";
 import { SessionTab } from "./panel/session";
 import { StartTab } from "./panel/start";
 import { TeamsTab } from "./panel/teams";
@@ -76,7 +77,7 @@ function App() {
 
   if (!state) {
     return (
-      <div className="pad row">
+      <div className="shop narrow atelier-panel pad row">
         {error ? (
           <div className="stack">
             <span className="bad">{t("app.error", { error })}</span>
@@ -92,30 +93,35 @@ function App() {
     );
   }
 
+  const briefWaits = state.leads.some((lead) => lead.pendingBrief && !lead.pendingBrief.confirmed && !lead.ended);
+  const tabs: { value: Tab; label: string; waits?: boolean }[] = [
+    { value: "counter", label: t("app.tabs.counter") },
+    { value: "session", label: t("app.tabs.session"), waits: briefWaits },
+    { value: "start", label: t("app.tabs.start") },
+    { value: "teams", label: t("app.tabs.teams") },
+  ];
   return (
-    <div className="stack" style={{ "--gap": "0px", minHeight: "100vh" } as React.CSSProperties}>
-      <div className="stick pad stack" style={{ "--gap": "10px", paddingBottom: 8, borderBottom: "1px solid var(--border)" } as React.CSSProperties}>
+    <div className="shop narrow atelier-panel stack" style={{ "--gap": "0px", minHeight: "100vh" } as React.CSSProperties}>
+      <div className="stick pad stack p-head" style={{ "--gap": "10px" } as React.CSSProperties}>
         <div className="row between">
-          <div className="row">
-            <span className="tile" style={{ "--tone": "var(--primary)" } as React.CSSProperties}><Icon name="users" /></span>
-            <div className="stack" style={{ "--gap": "0px" } as React.CSSProperties}>
-              <span className="h2">{t("app.title")}</span>
+          <div className="row" style={{ "--gap": "10px" } as React.CSSProperties}>
+            <Mark />
+            <div className="stack" style={{ "--gap": "1px", minWidth: 0 } as React.CSSProperties}>
+              <span className="s-brand">{t("app.title")}</span>
               {state.focused ? <span className="tiny muted ellipsis">{state.focused.projectName ? `${state.focused.projectName} · ` : ""}{state.focused.name}{state.focused.branch ? ` · ${state.focused.branch}` : ""}</span> : null}
             </div>
           </div>
           <Button icon="refresh" variant="ghost" size="sm" title={t("app.retry")} onClick={() => { refresh(); reloadTeamFiles(); }} />
         </div>
-        <Segmented<Tab>
-          stretch
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: "counter", label: t("app.tabs.counter") },
-            { value: "session", label: <span className="row" style={{ "--gap": "5px", justifyContent: "center" } as React.CSSProperties}>{t("app.tabs.session")}{state.leads.some((lead) => lead.pendingBrief && !lead.pendingBrief.confirmed && !lead.ended) ? <span className="dot live" style={{ "--tone": "var(--c-brief)" } as React.CSSProperties} /> : null}</span> },
-            { value: "start", label: t("app.tabs.start") },
-            { value: "teams", label: t("app.tabs.teams") },
-          ]}
-        />
+        <nav className="p-tabs" aria-label={t("shop.screens")}>
+          {tabs.map((item) => (
+            <button key={item.value} type="button" aria-current={tab === item.value ? "page" : undefined} onClick={() => setTab(item.value)}>
+              {item.label}
+              {/* A brief waits on the master: brass, still, the shop's one colour for that. */}
+              {item.waits ? <span className="p-wait" aria-label={t("shop.strip.waits")} /> : null}
+            </button>
+          ))}
+        </nav>
         {state.pluginReady.problems.length ? (
           <div className="callout small" style={{ "--tone": "var(--bad)" } as React.CSSProperties}>
             <div className="strong">{t("app.problems")}</div>

@@ -6,10 +6,10 @@ var __export = (target, all) => {
 };
 
 // src/worker/main.ts
-import { chmodSync as chmodSync3, realpathSync as realpathSync2, unlinkSync as unlinkSync2 } from "node:fs";
+import { chmodSync as chmodSync4, realpathSync as realpathSync2, unlinkSync as unlinkSync3 } from "node:fs";
 import { createServer as createServer2 } from "node:net";
-import { homedir as homedir7 } from "node:os";
-import { dirname as dirname5, join as join14 } from "node:path";
+import { homedir as homedir7, networkInterfaces } from "node:os";
+import { dirname as dirname5, join as join15 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/shared/json.ts
@@ -13473,6 +13473,8 @@ ${prompt}`, focus: false });
     openReport,
     openInBrowser: openInBrowser2,
     openFullScreen,
+    /** The counter's address for a phone on the tailnet. The panel's only: it is not in BROWSER_CALLS. */
+    phoneUrl: async () => deps.phone ? deps.phone() : { url: null, reason: "off" },
     board,
     answer,
     say: say2,
@@ -14261,9 +14263,181 @@ function versionSockets(pluginRoot2, os = process.platform, home2 = homedir6(), 
   return versionFolders(pluginRoot2).filter((folder) => folder !== pluginRoot2).map((folder) => versionSocketPath(folder, os, home2, uid)).filter((path) => path !== own2);
 }
 
+// src/worker/tailnet.ts
+import { randomBytes } from "node:crypto";
+import { chmodSync as chmodSync3, mkdirSync as mkdirSync4, readFileSync as readFileSync3, renameSync as renameSync2, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join14 } from "node:path";
+var DEFAULT_TAILNET_PORT = 47700;
+function tailnetPortOf(value) {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1024 && value <= 65535 ? value : DEFAULT_TAILNET_PORT;
+}
+function inTailscaleRange(address) {
+  const parts = address.split(".");
+  if (parts.length !== 4 || !parts.every((part) => /^\d{1,3}$/.test(part))) return false;
+  const [a, b] = parts.map(Number);
+  return a === 100 && b >= 64 && b <= 127 && parts.every((part) => Number(part) <= 255);
+}
+function inTailscaleV6(address) {
+  return /^fd7a:115c:a1e0:/i.test(address.split("%")[0] ?? "");
+}
+function tailnetAddress(interfaces) {
+  for (const entries of Object.values(interfaces)) {
+    const list = entries ?? [];
+    const isV4 = (family) => family === "IPv4" || family === 4;
+    const isV6 = (family) => family === "IPv6" || family === 6;
+    if (!list.some((entry) => isV6(entry.family) && inTailscaleV6(entry.address))) continue;
+    for (const entry of list) if (isV4(entry.family) && !entry.internal && inTailscaleRange(entry.address)) return entry.address;
+  }
+  return null;
+}
+function tailnetHosts(address) {
+  return (host, port) => {
+    if (host === void 0) return false;
+    if (host === `${address}:${port}`) return true;
+    const suffix = `:${port}`;
+    if (!host.endsWith(suffix)) return false;
+    const name2 = host.slice(0, -suffix.length);
+    return /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+ts\.net$/i.test(name2);
+  };
+}
+var TOKEN_SHAPE = /^[A-Za-z0-9_-]{32}$/;
+function errorCode(error2) {
+  return error2 instanceof Error && "code" in error2 && typeof error2.code === "string" ? error2.code : void 0;
+}
+function loadTailnetToken(dir, log = () => void 0) {
+  const path = join14(dir, "tailnet-token");
+  let text2 = null;
+  try {
+    text2 = readFileSync3(path, "utf8").trim();
+  } catch (error2) {
+    if (errorCode(error2) !== "ENOENT") throw error2;
+  }
+  if (text2 !== null && TOKEN_SHAPE.test(text2)) {
+    try {
+      chmodSync3(path, 384);
+    } catch (error2) {
+      log(`the tailnet token file ${path} could not be made private: ${String(error2)}`);
+    }
+    return text2;
+  }
+  if (text2 !== null) log(`the tailnet token file ${path} does not hold a token; replacing it with a new one, so the old link stops working`);
+  const token = randomBytes(24).toString("base64url");
+  mkdirSync4(dir, { recursive: true });
+  const temp = join14(dir, `.tailnet-token.${process.pid}.tmp`);
+  try {
+    writeFileSync2(temp, `${token}
+`, { mode: 384 });
+    chmodSync3(temp, 384);
+    renameSync2(temp, path);
+  } catch (error2) {
+    try {
+      unlinkSync2(temp);
+    } catch {
+    }
+    throw error2;
+  }
+  return token;
+}
+function createTailnetCounter(deps) {
+  let running = null;
+  let state = { url: null, reason: "off" };
+  let disposed = false;
+  let chain = Promise.resolve();
+  let lastNote = "";
+  const note = (message) => {
+    if (message === lastNote) return;
+    lastNote = message;
+    deps.log(message);
+  };
+  const stop = () => {
+    running?.web.close();
+    running = null;
+  };
+  const settle2 = (next) => {
+    const moved = next.url !== state.url || next.reason !== state.reason;
+    state = next;
+    if (moved) deps.changed();
+    return next;
+  };
+  const failed2 = (error2) => {
+    const message = error2 instanceof Error ? error2.message : String(error2);
+    note(`Counter on your tailnet: ${message}`);
+    return settle2({ url: null, reason: "failed", error: message });
+  };
+  async function apply() {
+    if (disposed) return state;
+    let read;
+    try {
+      read = await deps.readSettings();
+    } catch (error2) {
+      const message = error2 instanceof Error ? error2.message : String(error2);
+      note(`Counter on your tailnet: the settings could not be read: ${message}`);
+      return { url: null, reason: "failed", error: message };
+    }
+    if (disposed) return state;
+    if (read.tailnetCounter !== true) {
+      stop();
+      lastNote = "";
+      return settle2({ url: null, reason: "off" });
+    }
+    try {
+      const port = tailnetPortOf(read.tailnetPort);
+      const address = tailnetAddress(deps.interfaces());
+      if (address === null) {
+        stop();
+        note("Counter on your tailnet is on, but this Mac has no Tailscale address; it starts when Tailscale is up.");
+        return settle2({ url: null, reason: "no-tailnet" });
+      }
+      const token = deps.loadToken();
+      const key2 = `${address}:${port}:${token}`;
+      if (running?.key === key2) return state;
+      stop();
+      const web = deps.start({ host: address, port, token, acceptHost: tailnetHosts(address) });
+      await web.ready.catch(() => void 0);
+      if (disposed) {
+        web.close();
+        return state;
+      }
+      if (web.failed()) {
+        web.close();
+        return failed2(new Error(`it could not listen on ${address}:${port}: ${web.error() ?? "unknown error"}`));
+      }
+      running = { key: key2, web };
+      note(`Counter on your tailnet: listening on ${address}:${port}`);
+      return settle2({ url: web.url() });
+    } catch (error2) {
+      stop();
+      return failed2(error2);
+    }
+  }
+  const refresh = () => {
+    const next = chain.then(apply, apply);
+    chain = next.catch(() => void 0);
+    return next;
+  };
+  let subscription = null;
+  try {
+    subscription = deps.watch?.(() => void refresh()) ?? null;
+  } catch {
+    subscription = null;
+  }
+  if (subscription === null) deps.log("Counter on your tailnet: setting changes take effect within two minutes");
+  return {
+    refresh,
+    current: () => state,
+    post: (event, data) => running?.web.post(event, data),
+    dispose() {
+      disposed = true;
+      stop();
+      subscription?.dispose();
+      subscription = null;
+    }
+  };
+}
+
 // src/worker/web.ts
 import { execFile as execFile3 } from "node:child_process";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
 import { readFile as readFile8 } from "node:fs/promises";
 import { createServer } from "node:http";
 var BROWSER_CALLS = { board: true, runDetail: true, focus: true, confirmBrief: true, say: true, answer: true, endSession: true };
@@ -14345,10 +14519,14 @@ function send(response, status, type, body, extra = {}) {
   response.writeHead(status, { "content-type": type, ...BASE_HEADERS, ...extra });
   response.end(body);
 }
-function startWebServer(deps, token = randomBytes(24).toString("base64url")) {
+function startWebServer(deps, options = {}) {
+  const host = options.host ?? "127.0.0.1";
+  const token = options.token ?? randomBytes2(24).toString("base64url");
+  const acceptHost = options.acceptHost ?? ((given, listening) => given === `127.0.0.1:${listening}`);
   const clients = /* @__PURE__ */ new Set();
   let port = null;
   let listenFailed = false;
+  let listenError = null;
   const server = createServer((request, response) => {
     void route(request, response).catch((error2) => {
       deps.log(`browser report: ${String(error2)}`);
@@ -14357,7 +14535,7 @@ function startWebServer(deps, token = randomBytes(24).toString("base64url")) {
     });
   });
   async function route(request, response) {
-    if (port === null || request.headers.host !== `127.0.0.1:${port}`) return send(response, 403, "text/plain; charset=utf-8", "Forbidden.");
+    if (port === null || !acceptHost(request.headers.host, port)) return send(response, 403, "text/plain; charset=utf-8", "Forbidden.");
     const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
     const [given, kind, ...rest] = url.pathname.split("/").filter(Boolean);
     if (!given || !sameToken(given, token)) return send(response, 404, "text/plain; charset=utf-8", "This page is from an earlier Atelier session. Reopen it with Atelier: Open full screen.");
@@ -14410,13 +14588,14 @@ function startWebServer(deps, token = randomBytes(24).toString("base64url")) {
   server.on("error", (error2) => deps.log(`browser report: ${String(error2)}`));
   const ready = new Promise((resolve2, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(options.port ?? 0, host, () => {
       port = server.address().port;
       resolve2();
     });
   });
-  ready.catch(() => {
+  ready.catch((error2) => {
     listenFailed = true;
+    listenError = error2 instanceof Error ? error2.message : String(error2);
   });
   const ping = setInterval(() => {
     for (const client of clients) client.write(": ping\n\n");
@@ -14425,7 +14604,8 @@ function startWebServer(deps, token = randomBytes(24).toString("base64url")) {
   return {
     ready,
     failed: () => listenFailed,
-    url: (runId) => port === null ? null : `http://127.0.0.1:${port}/${token}/${runId === void 0 ? "counter" : `report/${encodeURIComponent(runId)}`}`,
+    error: () => listenError,
+    url: (runId) => port === null ? null : `http://${host}:${port}/${token}/${runId === void 0 ? "counter" : `report/${encodeURIComponent(runId)}`}`,
     post(event, data) {
       const line = `data: ${JSON.stringify({ event, data })}
 
@@ -14437,6 +14617,7 @@ function startWebServer(deps, token = randomBytes(24).toString("base64url")) {
       for (const client of clients) client.end();
       clients.clear();
       server.close();
+      server.closeAllConnections?.();
     }
   };
 }
@@ -14445,9 +14626,9 @@ function startWebServer(deps, token = randomBytes(24).toString("base64url")) {
 var pluginRoot = (() => {
   const here = dirname5(fileURLToPath(import.meta.url));
   try {
-    return realpathSync2(join14(here, ".."));
+    return realpathSync2(join15(here, ".."));
   } catch {
-    return join14(here, "..");
+    return join15(here, "..");
   }
 })();
 var locale = "en";
@@ -14463,8 +14644,8 @@ async function activate(orca2) {
   const store2 = new Store(dataDir(pluginRoot));
   await store2.load();
   void seedLedger(store2.dir, ledgerFromRuns(store2.allRuns(), (leadId) => store2.lead(leadId)?.projectName ?? "")).catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} could not start the board's ledger: ${String(error2)}`));
-  initCollaboration(adapter, store2, (lead) => teamOfLead(orca2, lead), join14(pluginRoot, "bin", "atelier-team"));
-  void seedPresets(orca2, join14(pluginRoot, "presets")).then(({ added, skipped }) => {
+  initCollaboration(adapter, store2, (lead) => teamOfLead(orca2, lead), join15(pluginRoot, "bin", "atelier-team"));
+  void seedPresets(orca2, join15(pluginRoot, "presets")).then(({ added, skipped }) => {
     if (added.length) orca2.log(`${PLUGIN_MESSAGE_PREFIX} added the shipped presets: ${added.join(", ")}`);
     if (skipped.length) orca2.log(`${PLUGIN_MESSAGE_PREFIX} kept your own presets named ${skipped.join(", ")} instead of the shipped ones`);
   }).catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} could not add the shipped presets: ${String(error2)}`));
@@ -14476,14 +14657,40 @@ async function activate(orca2) {
     return { language, directive: read.nativeDirective !== false, defaultTeam: typeof read.defaultTeam === "string" ? read.defaultTeam : "", maxHands: maxHandsOf(read.maxHands) };
   };
   const web = startWebServer({
-    reportHtml: join14(pluginRoot, "dist", "run-report.html"),
-    appHtml: join14(pluginRoot, "dist", "app.html"),
+    reportHtml: join15(pluginRoot, "dist", "run-report.html"),
+    appHtml: join15(pluginRoot, "dist", "app.html"),
     handler: (name2) => browserHandler(api, name2),
     log: (message) => orca2.log(message)
   });
   const presetEdits = new PresetEdits(orca2, () => store2.onChange(null));
   void presetEdits.restore().catch(() => void 0);
-  const api = createApi({ adapter, store: store2, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url), failed: web.failed }, presetEdits, log: (message) => orca2.log(message) });
+  const tailnet = createTailnetCounter({
+    readSettings: async () => {
+      const result = await orca2.host.call("settings.get", {});
+      if (typeof result?.settings !== "object" || result.settings === null) throw new Error("Orca returned no settings.");
+      return result.settings;
+    },
+    interfaces: () => networkInterfaces(),
+    loadToken: () => loadTailnetToken(dataDir(pluginRoot), (message) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`)),
+    start: (options) => startWebServer({ reportHtml: join15(pluginRoot, "dist", "run-report.html"), appHtml: join15(pluginRoot, "dist", "app.html"), handler: (name2) => browserHandler(api, name2), log: (message) => orca2.log(message) }, options),
+    // `settings.onDidChange` is in Orca's worker API but not in OrcaWorker's typing (adapter.ts), so it is looked up, not assumed.
+    watch: (handler) => {
+      const subscribe = Reflect.get(orca2.settings, "onDidChange");
+      if (typeof subscribe !== "function") return null;
+      const handle = Reflect.apply(subscribe, orca2.settings, [handler]);
+      const release = typeof handle === "object" && handle !== null ? Reflect.get(handle, "dispose") : void 0;
+      return { dispose: () => void (typeof release === "function" && Reflect.apply(release, handle, [])) };
+    },
+    log: (message) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`),
+    changed: () => {
+      try {
+        orca2.panels.post("changed", { runs: [] });
+      } catch {
+      }
+    }
+  });
+  const api = createApi({ adapter, store: store2, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url), failed: web.failed }, phone: tailnet.refresh, presetEdits, log: (message) => orca2.log(message) });
+  void tailnet.refresh();
   for (const [name2, handler] of Object.entries(api)) {
     orca2.panels.handle(`api.${name2}`, async (input) => {
       if (input && typeof input.locale === "string") locale = input.locale;
@@ -14504,6 +14711,7 @@ async function activate(orca2) {
       } catch {
       }
       web.post("changed", { runs });
+      tailnet.post("changed", { runs });
       void updateStatusBar();
     }, 400);
   };
@@ -14603,6 +14811,7 @@ async function activate(orca2) {
       }
       await store2.prune();
     })().catch(() => void 0);
+    void tailnet.refresh();
   }, 12e4);
   liveness.unref?.();
   orca2.log(`${PLUGIN_MESSAGE_PREFIX} ready: socket ${socketPath(pluginRoot)}, data ${dataDir(pluginRoot)}, cli ${adapter.cliPath ?? "missing"}`);
@@ -14611,6 +14820,7 @@ async function activate(orca2) {
     clearInterval(liveness);
     for (const server of servers) server.close();
     web.close();
+    tailnet.dispose();
     presetEdits.close();
     removeCurrent(homedir7(), process.pid);
   });
@@ -14627,7 +14837,7 @@ function serveShim(path, handle, log) {
   }
   if (process.platform !== "win32") {
     try {
-      unlinkSync2(path);
+      unlinkSync3(path);
     } catch {
     }
   }
@@ -14704,7 +14914,7 @@ function serveShim(path, handle, log) {
   if (process.platform !== "win32") {
     server.on("listening", () => {
       try {
-        chmodSync3(path, 384);
+        chmodSync4(path, 384);
       } catch {
       }
     });

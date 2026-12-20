@@ -5,18 +5,9 @@ import { t } from "./i18n";
 import { useNow } from "./kit";
 import { agoText } from "./run/common";
 import { Counter } from "./shop/counter";
+import { Mark } from "./shop/mark";
 import { Strip } from "./shop/strip";
 import { useBoard } from "./shop/use-board";
-
-/** The shop's mark: a workshop with its door open. */
-export function Mark() {
-  return (
-    <svg className="s-mark" viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M3.5 9.2 10 3.5l6.5 5.7V16.5h-13z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M8 16.5v-4.2h4v4.2" fill="none" stroke="var(--s-brass)" strokeWidth="1.5" strokeLinejoin="round" />
-    </svg>
-  );
-}
 
 function App() {
   const { view, error, load } = useBoard();

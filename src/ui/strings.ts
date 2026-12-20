@@ -509,6 +509,13 @@ export const STRINGS = {
    "fullScreen": "Full screen",
    "inBrowser": "In the browser",
    "openFailed": "It could not be opened.",
+   "phone": {
+    "title": "On your phone",
+    "bookmark": "Open it in Safari on a phone on your tailnet and bookmark it; it stays the same across restarts.",
+    "off": "Turn on \"Counter on your tailnet\" in Settings → Plugins → Atelier to open the counter on your phone.",
+    "noTailnet": "This Mac has no Tailscale address: connect Tailscale to open the counter on your phone.",
+    "failed": "The counter could not start on the tailnet: {{error}}. If the port is in use, free it or change it in Settings → Plugins → Atelier; it is tried again within two minutes."
+   },
    "strip": {
     "capHint": "Hands at work against the cap (the maxHands setting, Settings → Plugins → Atelier); brass ones wait on a permission.",
     "hands": "hands",
@@ -965,7 +972,7 @@ export const STRINGS = {
    "pillNone": "模式：无",
    "pillLockedTeam": "模式：团队（已锁定）",
    "pillLockedDelegation": "模式：委派（已锁定）",
-   "lockedHint": "自动模式已为本会话确定为「{{mode}}」，之后不能再更改。如需重新选择，请在智能体团队面板里「重置会话」。",
+   "lockedHint": "自动模式已为本会话确定为「{{mode}}」，之后不能再更改。如需重新选择，请在 Atelier 面板里「重置会话」。",
    "pillAuto": "模式：自动",
    "pillTeam": "模式：团队",
    "pillDelegation": "模式：委派",
@@ -1274,6 +1281,13 @@ export const STRINGS = {
    "fullScreen": "全屏",
    "inBrowser": "在浏览器中",
    "openFailed": "无法打开。",
+   "phone": {
+    "title": "在手机上",
+    "bookmark": "在你 tailnet 里的手机上用 Safari 打开并加入书签；重启后地址不变。",
+    "off": "在 设置 → 插件 → Atelier 里打开“Counter on your tailnet”，即可在手机上打开柜台。",
+    "noTailnet": "这台 Mac 没有 Tailscale 地址：连接 Tailscale 后才能在手机上打开柜台。",
+    "failed": "柜台无法在 tailnet 上启动：{{error}}。如果端口被占用，请释放它或在 设置 → 插件 → Atelier 里更换；两分钟内会再试一次。"
+   },
    "strip": {
     "capHint": "正在工作的工人与上限（maxHands 设置，设置 → 插件 → Atelier）；黄铜色的在等权限。",
     "hands": "工人",
@@ -1419,7 +1433,7 @@ export const STRINGS = {
    "total": "合计"
   },
   "app": {
-   "title": "智能体团队",
+   "title": "Atelier",
    "tabs": {
     "counter": "柜台",
     "session": "会话",

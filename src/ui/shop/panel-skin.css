@@ -1,0 +1,64 @@
+/* The sidebar in the shop's language (src/ui/panel.tsx). The Session, Start and Teams tabs are still Ensemble's screens
+   until the ticket (0.9) and presets (1.0) replace them; inside .atelier-panel the kit's generic colours are mapped to
+   the shop's, so those screens read as one shop. Only this frame has the class: the team editor and the run report,
+   which share kit.tsx and styles.css, are left as they are. Brass stays "waits on you": a primary button is ink. */
+.atelier-panel {
+  --primary: var(--s-fg);
+  --primary-fg: var(--s-bg);
+  --ring: var(--s-working);
+  --card: var(--s-sheet);
+  --pop: var(--s-raised);
+  --muted: var(--s-sunk);
+  --muted-fg: var(--s-muted);
+  --border: var(--s-line);
+  --input: var(--s-line-strong);
+  --secondary: var(--s-sunk);
+  --accent: var(--s-raised);
+  --radius: 8px;
+  --ok: var(--s-done);
+  --warn: var(--s-working);
+  --bad: var(--s-fail);
+  --info: var(--s-working);
+  /* Ensemble gave each part of a run its own colour; here the brief, which waits on the master, is brass and the
+     rest fall into the shop's steel, green and ash. */
+  --c-brief: var(--s-brass);
+  --c-tasks: var(--s-working);
+  --c-plans: var(--s-soft);
+  --c-board: var(--s-done);
+  --c-claims: var(--s-soft);
+  --c-split: var(--s-working);
+  --c-contexts: var(--s-soft);
+  --c-reports: var(--s-done);
+  --c-summary: var(--s-soft);
+  --c-ci: var(--s-muted);
+  color: var(--s-fg);
+}
+
+/* Head and tabs */
+.atelier-panel .p-head { border-bottom: 1px solid var(--s-line); padding-bottom: 0; }
+.atelier-panel .s-brand { font-size: 17px; }
+.atelier-panel .p-tabs { display: flex; gap: 2px; margin: 0 -4px; }
+.atelier-panel .p-tabs button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 8px 8px 9px; color: var(--s-muted); font: 500 12.5px var(--s-body); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.atelier-panel .p-tabs button:hover { color: var(--s-fg); }
+.atelier-panel .p-tabs button[aria-current="page"] { color: var(--s-fg); border-bottom-color: var(--s-fg); }
+.atelier-panel .p-wait { width: 6px; height: 6px; border-radius: 50%; background: var(--s-brass); }
+
+/* Ensemble's look, quieted: serif headings, no tinted icon tiles, no pulsing dots, surfaces by tone, labels not shouted. */
+.atelier-panel .h1, .atelier-panel .h2 { font-family: var(--s-display); font-weight: 500; letter-spacing: 0; }
+.atelier-panel .h2 { font-size: 16px; }
+.atelier-panel .tile { background: none; width: auto; height: auto; }
+.atelier-panel .dot.live, .atelier-panel .member-state.live { animation: none; }
+.atelier-panel .card { border-color: transparent; }
+.atelier-panel .card.click:hover { border-color: var(--s-line-strong); }
+.atelier-panel .callout { border-color: transparent; }
+.atelier-panel .label { text-transform: none; letter-spacing: 0; font-size: 11.5px; font-weight: 600; }
+.atelier-panel .btn { border-color: transparent; background: var(--s-sunk); }
+.atelier-panel .btn:hover:not(:disabled) { border-color: transparent; background: var(--s-line); }
+.atelier-panel .btn.primary { background: var(--s-fg); color: var(--s-bg); }
+.atelier-panel .btn.primary:hover:not(:disabled) { filter: none; background: color-mix(in srgb, var(--s-fg) 88%, var(--s-bg)); }
+.atelier-panel .btn.ghost { background: transparent; }
+.atelier-panel .btn.ghost:hover:not(:disabled) { background: var(--s-sunk); }
+.atelier-panel .seg { border-color: transparent; }
+.atelier-panel .seg button.on { box-shadow: none; background: var(--s-raised); }
+.atelier-panel .chip { border-color: var(--s-line); background: transparent; }
+.atelier-panel .badge { font-family: var(--s-mono); font-weight: 500; }

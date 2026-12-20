@@ -138,3 +138,7 @@ html:has(.shop.full), html:has(.shop.full) body { background: var(--s-bg); }
 
 .s-error { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; color: var(--s-fail); }
 .s-open { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--s-line); }
+.s-phone { display: grid; gap: 4px; margin-top: 14px; font-size: 12px; }
+.s-phone-l { font-weight: 600; color: var(--s-soft); }
+.s-phone-url { font: 11.5px/1.4 var(--s-mono); color: var(--s-fg); background: var(--s-sunk); padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
+.s-phone .s-note { color: var(--s-muted); }

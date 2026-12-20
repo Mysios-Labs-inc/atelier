@@ -80,16 +80,22 @@ any Orca board can show it.
 Each commission has its own foreman. The board shows one queue across all of them, capped at five
 decisions, with lanes by project.
 
-### The board
+### The counter
 
-The engine builds it from what it already follows, in the panel's **Board** tab, in the browser
-(`atelier board --browser`) and as text (`atelier board`):
+The engine builds it from what it already follows. It is one app in three sizes: the panel's
+**Counter** tab, full screen in an Orca browser tab ("Atelier: Open full screen") or any browser on
+this machine (`atelier board --browser`, at `/<token>/counter`), and text (`atelier board`). The
+remake of the whole interface is planned in [`proposals/ui-remake.html`](proposals/ui-remake.html).
 
-- **Waiting on you**, most urgent first, five shown: an agent stopped on a permission or a question, a
-  brief to confirm, CI the plugin can't follow or that failed again after its rerun, a green PR to merge
-  (with the reasons to look first when the merge gate names some). Each item opens the agent or the PR.
-- **Hands working** against `maxHands`, by model.
-- **Commissions** in lanes by project: state, tasks, hands, PRs and their CI, a link to the run report.
+- **The shop strip**, always in view: hands at work against `maxHands` (those stopped on a permission
+  in brass), what waits on you, PRs whose CI is red now, open commissions, merges this week.
+- **Waiting on you**, most urgent first, five shown, each answered on its card: an agent stopped on a
+  permission (Allow once and Deny when the engine recognizes omp's "Allow tool:" prompt as the last
+  thing on its screen, read again right before the key goes; otherwise Open terminal), a brief to
+  confirm or correct, CI the plugin can't follow or that failed again after its rerun (tell the
+  foreman), a green PR to merge (with the reasons to look first when the merge gate names some).
+- **Commissions** in lanes by project: state, pieces, hands, PRs and their CI, the run report, and End
+  behind a confirm.
 - **Measures** of the last 28 days (see [What we measure](ATELIER.md#what-we-measure)): merged PRs per
   week and month; the omp sessions' fresh tokens (cache reads left out) and API list price per merged
   PR; the median time from a PR's first green verdict to its merge; failed CI heads and the steps that
@@ -97,10 +103,17 @@ The engine builds it from what it already follows, in the panel's **Board** tab,
 
 The measures come from a ledger the engine appends to on every CI verdict and merge
 (`ledger.jsonl` in its data folder; it starts once from the CI events the runs still keep, and the
-board says from when it counts), from omp's session files, and from GitHub. The browser board carries
-no prompts or task text, and home paths in run titles and CI errors show as `~`.
+board says from when it counts), from omp's session files, and from GitHub. The browser counter carries
+no task text; the one agent text it shows is a recognized permission prompt, with home paths as `~` and
+tokens, auth headers and `key=value` secrets masked. Home paths in run titles and CI errors show as `~`.
+In the browser the counter can act (confirm, answer, write to a foreman, end): the secret address, this
+machine only and JSON-only requests are its lock.
 
-What the board does not show yet:
+Note: omp asks for a permission only when its approval mode asks (for example
+`--approval-mode=always-ask`); in its default mode its tools run without a prompt, so no permission
+item appears.
+
+What the counter does not show yet:
 
 - A foreman's question to the master in its own reply (rule 5) is on the board only while that agent
   waits for an answer in Orca's terms; a decision asked at the end of a turn is read in the session.

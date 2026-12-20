@@ -1,6 +1,6 @@
 // The board: what waits on the master across every open commission, the commissions in lanes by project, the hands at
-// work against the cap, and the measures of docs/ATELIER.md. The worker builds it (api.ts board()); the panel's Board
-// tab, the browser board and `atelier board` show it. Everything here is pure, so it is tested on its own.
+// work against the cap, and the measures of docs/ATELIER.md. The worker builds it (api.ts board()); the counter (the
+// panel's Counter tab and the browser counter) and `atelier board` show it. Everything here is pure, so it is tested on its own.
 import type { PromptLanguage } from "./modes";
 import type { LeadView } from "./views";
 
@@ -53,8 +53,15 @@ export interface WaitItem {
   /** For "ci": the plugin can't follow the PR's CI, or CI failed again after the plugin's rerun. */
   ci: "unfollowed" | "rerun-failed" | null;
   /** More, when there is more: the reasons a human must look at a PR, the CI problem. No brief or task text: the browser
-   *  board shows this, and it carries no paths, prompts or task text. */
+   *  counter shows this, and it carries no paths, prompts or task text (`prompt` below is the one exception). */
   detail: string | null;
+  /** For "permission": the permission prompt on the agent's screen, when the worker recognized it (permission-prompt.ts),
+   *  else null: the counter then offers "Open terminal" and no answer button. It is the one place the board carries text
+   *  an agent wrote (the tool and its command or path), so it is shown only where the master can act on it, redacted of
+   *  home paths. That is acceptable because the browser counter is this user's own: token-guarded and on 127.0.0.1 only.
+   *  `truncated`: the lines end the details with "… N more rows", so the master has not seen the whole call and Allow is
+   *  refused. */
+  prompt: { lines: string[]; truncated: boolean } | null;
   url: string | null;
   /** Since when it waits: the oldest first within a kind. */
   since: string;
@@ -127,17 +134,18 @@ const commissionOf = (view: LeadView) => redactPaths(view.run?.title ?? view.tea
 /**
  * What waits on the master across every open commission, most urgent first: an agent stopped on a permission or a
  * question, a brief to confirm, CI the plugin can't follow or can't fix by itself, a green PR to merge. `readySince`
- * gives when each PR first went green (`repo#number`), from the ledger.
+ * gives when each PR first went green (`repo#number`), from the ledger. `prompts` holds the recognized permission prompts by
+ * terminal; a permission item without one has `prompt: null`.
  */
-export function waitingItems(leads: readonly BoardLead[], readySince: ReadonlyMap<string, string> = new Map()): WaitItem[] {
+export function waitingItems(leads: readonly BoardLead[], readySince: ReadonlyMap<string, string> = new Map(), prompts: ReadonlyMap<string, { lines: string[]; truncated: boolean }> = new Map()): WaitItem[] {
   const items: WaitItem[] = [];
   for (const { view, project } of leads) {
     if (view.ended) continue;
-    const base = { leadId: view.terminalId, project, commission: commissionOf(view), who: null, pr: null, brief: null, ci: null, detail: null, url: null };
+    const base = { leadId: view.terminalId, project, commission: commissionOf(view), who: null, pr: null, brief: null, ci: null, detail: null, url: null, prompt: null };
     const updated = view.run?.updatedAt ?? view.createdAt;
-    if (NEEDS_PERSON[view.state]) items.push({ ...base, kind: "permission", terminalId: view.terminalId, since: updated });
+    if (NEEDS_PERSON[view.state]) items.push({ ...base, kind: "permission", terminalId: view.terminalId, prompt: prompts.get(view.terminalId) ?? null, since: updated });
     for (const member of view.members) {
-      if (NEEDS_PERSON[member.state]) items.push({ ...base, kind: "permission", terminalId: member.terminalId, who: member.title, since: updated });
+      if (NEEDS_PERSON[member.state]) items.push({ ...base, kind: "permission", terminalId: member.terminalId, who: member.title, prompt: prompts.get(member.terminalId) ?? null, since: updated });
     }
     if (view.pendingBrief && !view.pendingBrief.confirmed) items.push({ ...base, kind: "brief", terminalId: view.terminalId, brief: view.pendingBrief.brief.title, since: view.pendingBrief.at });
     for (const member of view.run?.members ?? []) {

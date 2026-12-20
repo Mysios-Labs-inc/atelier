@@ -1,7 +1,8 @@
 // The browser view: the worker serves the plugin's frames on 127.0.0.1, under a random token, with a small stand-in for
 // Orca's `window.orca` that sends the frame's requests to the worker over HTTP and its change events over server-sent
-// events. `/<token>/` is the board, `/<token>/report/<run>` a run's report. Anyone who can open the
-// URL can do what these pages can (read sessions and runs, focus agents), so the token is the key: it is made when the
+// events. `/<token>/counter` is the counter, `/<token>/report/<run>` a run's report. Anyone who can open the
+// URL can do what these pages can (read sessions and runs, focus agents, confirm briefs, answer, message and end
+// commissions), so the token is the key: it is made when the
 // worker starts, kept only in memory, and given out only to this user's own panel and `atelier`.
 import { execFile } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -9,14 +10,16 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { toJson } from "../shared/json";
+import type { Api } from "./api";
 
 /** A request handler of the frames' API (`api.<name>`), as the panel calls it. */
 export type WebHandler = (input: unknown) => Promise<unknown>;
 
-/** The calls the board and the run report make (`call(...)` in src/ui/board.tsx and src/ui/run*), the only ones
- *  served to a browser: reading the board and runs, and focusing an agent in Orca. Starting sessions, confirming briefs,
- *  sending text and editing teams stay in Orca. */
-export const BROWSER_CALLS: Readonly<Record<string, true>> = { board: true, runDetail: true, focus: true };
+/** The calls the counter and the run report make (`call(...)` in src/ui), the only ones served to a browser: reading
+ *  the board and runs, focusing an agent, confirming a brief, answering a permission, messaging the foreman and ending a
+ *  commission. The token, the 127.0.0.1 Host check and JSON-only bodies keep other pages out. Starting commissions,
+ *  presets and team editing stay in Orca for this release. */
+export const BROWSER_CALLS = { board: true, runDetail: true, focus: true, confirmBrief: true, say: true, answer: true, endSession: true } as const satisfies Partial<Record<keyof Api, true>>;
 
 /** The handler a browser may call for `name`, from the frames' API; undefined for any call outside BROWSER_CALLS. */
 export function browserHandler(api: Readonly<Record<string, unknown>>, name: string): WebHandler | undefined {
@@ -26,9 +29,9 @@ export function browserHandler(api: Readonly<Record<string, unknown>>, name: str
 }
 
 export interface WebDeps {
-  /** The built pages: the run report (dist/run-report.html) and the board (dist/board.html). */
+  /** The built pages: the run report (dist/run-report.html) and the counter (dist/app.html). */
   reportHtml: string;
-  boardHtml: string;
+  appHtml: string;
   /** The handler for `api.<name>`, or undefined when there is none. */
   handler(name: string): WebHandler | undefined;
   log(message: string): void;
@@ -37,8 +40,10 @@ export interface WebDeps {
 export interface WebServer {
   /** Settles once the server listens (or failed to). */
   ready: Promise<void>;
-  /** The URL of a run's report, or of the board without a run, once the server listens; null before. */
+  /** The URL of a run's report, or of the counter without a run, once the server listens; null before. */
   url(runId?: string): string | null;
+  /** True once the server failed to listen, so `url` stays null for good. */
+  failed(): boolean;
   /** Tells the open browser reports what changed, as Orca's `panels.post("changed")` tells the frames. */
   post(event: string, data: unknown): void;
   close(): void;
@@ -134,6 +139,7 @@ function send(response: ServerResponse, status: number, type: string, body: stri
 export function startWebServer(deps: WebDeps, token: string = randomBytes(24).toString("base64url")): WebServer {
   const clients = new Set<ServerResponse>();
   let port: number | null = null;
+  let listenFailed = false;
   const server: Server = createServer((request, response) => {
     void route(request, response).catch((error) => {
       deps.log(`browser report: ${String(error)}`);
@@ -147,15 +153,22 @@ export function startWebServer(deps: WebDeps, token: string = randomBytes(24).to
     if (port === null || request.headers.host !== `127.0.0.1:${port}`) return send(response, 403, "text/plain; charset=utf-8", "Forbidden.");
     const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
     const [given, kind, ...rest] = url.pathname.split("/").filter(Boolean);
-    if (!given || !sameToken(given, token)) return send(response, 404, "text/plain; charset=utf-8", "Not found.");
+    // A page kept open across a worker restart has the old token: say so (same status, so nothing else is told apart).
+    if (!given || !sameToken(given, token)) return send(response, 404, "text/plain; charset=utf-8", "This page is from an earlier Atelier session. Reopen it with Atelier: Open full screen.");
     const base = `/${token}`;
     if (request.method === "GET" && kind === undefined) {
-      // The board links to its reports relatively, so it lives at the token's folder.
-      if (!url.pathname.endsWith("/")) {
-        response.writeHead(308, { location: `${base}/`, ...BASE_HEADERS });
-        return void response.end();
-      }
-      return send(response, 200, "text/html; charset=utf-8", framePage(await readFile(deps.boardHtml, "utf8"), base, null), PAGE_HEADERS);
+      // The counter lives at `/<token>/counter`; the token's folder and the bare token go there.
+      response.writeHead(308, { location: `${base}/counter`, ...BASE_HEADERS });
+      return void response.end();
+    }
+    if (request.method === "GET" && kind === "counter" && rest.length === 0) {
+      // The build writes dist/app.html; until it does, say so plainly instead of answering with a generic 500.
+      const html = await readFile(deps.appHtml, "utf8").catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (html === null) return send(response, 503, "text/plain; charset=utf-8", `The counter page is not built yet: ${deps.appHtml} is missing.`);
+      return send(response, 200, "text/html; charset=utf-8", framePage(html, base, null), PAGE_HEADERS);
     }
     if (request.method === "GET" && kind === "report" && rest.length === 1) {
       const runId = decodeURIComponent(rest[0]!);
@@ -181,7 +194,15 @@ export function startWebServer(deps: WebDeps, token: string = randomBytes(24).to
       } catch {
         return send(response, 400, "text/plain; charset=utf-8", "The body is not JSON.");
       }
-      return send(response, 200, "application/json; charset=utf-8", JSON.stringify(toJson(await handler(input)) ?? null));
+      // Handlers take an object: `null`, a number or a list would reach them and fail on the first property read.
+      if (typeof input !== "object" || input === null || Array.isArray(input)) return send(response, 400, "text/plain; charset=utf-8", "The body must be a JSON object.");
+      try {
+        return send(response, 200, "application/json; charset=utf-8", JSON.stringify(toJson(await handler(input)) ?? null));
+      } catch (error) {
+        // The page is the user's own, so it gets the cause, not a generic line; the log keeps it too.
+        deps.log(`browser report: ${name}: ${String(error)}`);
+        return send(response, 500, "text/plain; charset=utf-8", error instanceof Error ? error.message : String(error));
+      }
     }
     return send(response, 404, "text/plain; charset=utf-8", "Not found.");
   }
@@ -196,7 +217,9 @@ export function startWebServer(deps: WebDeps, token: string = randomBytes(24).to
     });
   });
   // A failed listen is logged by the error handler above; `ready` lets a caller wait on it.
-  ready.catch(() => undefined);
+  ready.catch(() => {
+    listenFailed = true;
+  });
   // Keep the event streams open through idle proxies and sleeping laptops.
   const ping = setInterval(() => {
     for (const client of clients) client.write(": ping\n\n");
@@ -205,7 +228,8 @@ export function startWebServer(deps: WebDeps, token: string = randomBytes(24).to
 
   return {
     ready,
-    url: (runId) => (port === null ? null : `http://127.0.0.1:${port}/${token}/${runId === undefined ? "" : `report/${encodeURIComponent(runId)}`}`),
+    failed: () => listenFailed,
+    url: (runId) => (port === null ? null : `http://127.0.0.1:${port}/${token}/${runId === undefined ? "counter" : `report/${encodeURIComponent(runId)}`}`),
     post(event, data) {
       const line = `data: ${JSON.stringify({ event, data })}\n\n`;
       for (const client of clients) client.write(line);

@@ -80,7 +80,7 @@ Two ways; pick one.
   then run `orca pair --mobile --address <tailscale ip>` on the host and scan the QR code.
 
 Orca Mobile then connects to the host. In a terminal on the host, `atelier board` shows what waits on you, the hands
-at work, the commissions and the measures. The browser board (`atelier board --browser`) listens on the host's own
+at work, the commissions and the measures. The browser counter (`atelier board --browser`) listens on the host's own
 loopback address only, so it opens on the host, not on the phone.
 
 `orca pair devices` lists what is paired; `orca pair revoke <id>` removes a device.

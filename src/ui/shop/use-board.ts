@@ -18,7 +18,7 @@ export function useBoard(): { view: BoardView | null; error: string | null; load
       setView(next);
       setError(null);
     }, (reason: unknown) => {
-      if (request === latest.current) setError(String(reason));
+      if (request === latest.current) setError(reason instanceof Error ? reason.message : String(reason));
     });
   }, []);
   useEffect(() => {

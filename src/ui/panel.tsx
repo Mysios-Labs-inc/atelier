@@ -6,13 +6,13 @@ import type { AppState } from "../shared/views";
 import { t } from "./i18n";
 import { Button, Icon, Segmented, Spinner } from "./kit";
 import { call, onChanged, orca } from "./orca";
-import { BoardTab } from "./panel/board";
+import { CounterTab } from "./panel/counter";
 import { SessionTab } from "./panel/session";
 import { StartTab } from "./panel/start";
 import { TeamsTab } from "./panel/teams";
 import { reloadTeamFiles } from "./panel/team-files";
 
-type Tab = "board" | "session" | "start" | "teams";
+type Tab = "counter" | "session" | "start" | "teams";
 
 /** The app state from the worker, refreshed on its change posts, on focus moves and every few seconds. */
 function useAppState(): { state: AppState | null; error: string | null; refresh(): void } {
@@ -66,12 +66,12 @@ function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const focusedPath = state?.focused?.path ?? null;
   const here = useMemo(() => (state?.leads ?? []).filter((lead) => lead.path === focusedPath), [state, focusedPath]);
-  // A workspace without a session opens on the board while other commissions run, and on Start when none do.
+  // A workspace without a session opens on the counter while other commissions run, and on Start when none do.
   const opened = useRef(false);
   useEffect(() => {
     if (!state || opened.current) return;
     opened.current = true;
-    if (!here.length) setTab(state.leads.some((lead) => !lead.ended) ? "board" : "start");
+    if (!here.length) setTab(state.leads.some((lead) => !lead.ended) ? "counter" : "start");
   }, [state, here]);
 
   if (!state) {
@@ -110,7 +110,7 @@ function App() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: "board", label: t("app.tabs.board") },
+            { value: "counter", label: t("app.tabs.counter") },
             { value: "session", label: <span className="row" style={{ "--gap": "5px", justifyContent: "center" } as React.CSSProperties}>{t("app.tabs.session")}{state.leads.some((lead) => lead.pendingBrief && !lead.pendingBrief.confirmed && !lead.ended) ? <span className="dot live" style={{ "--tone": "var(--c-brief)" } as React.CSSProperties} /> : null}</span> },
             { value: "start", label: t("app.tabs.start") },
             { value: "teams", label: t("app.tabs.teams") },
@@ -124,7 +124,7 @@ function App() {
         ) : null}
       </div>
       <div className="pad">
-        {tab === "board" ? <BoardTab /> : null}
+        {tab === "counter" ? <CounterTab /> : null}
         {tab === "session" ? <SessionTab state={state} selected={selected} onSelect={setSelected} onStart={() => setTab("start")} refresh={refresh} /> : null}
         {tab === "start" ? <StartTab state={state} onStarted={(terminalId) => { setSelected(terminalId); setTab("session"); refresh(); }} /> : null}
         {tab === "teams" ? <TeamsTab state={state} refresh={refresh} /> : null}

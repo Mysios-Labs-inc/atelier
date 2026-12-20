@@ -47,6 +47,22 @@ describe("what waits on the master", () => {
     expect(waitTitle(items[1]!, "zh")).toBe("确认需求简报：Dark mode");
   });
 
+  it("carries the recognized prompt on a permission item only, null when the screen was not recognized", () => {
+    const prompt = { lines: ["Allow tool: bash", "Command: git log -1 --oneline", "❯ Approve", "  Deny"], truncated: false };
+    const leads = [
+      on(lead("L1", { state: "blocked" })),
+      on(lead("L2", {}, [runMember("m2", { pr: pr(9, { verdict: "pass" }) })]), "web"),
+    ];
+    leads[1]!.view.members[0]!.state = "waiting";
+    const items = waitingItems(leads, new Map(), new Map([["L1", prompt], ["m2", { lines: ["Allow tool: write"], truncated: false }], ["L2", prompt]]));
+    expect(items.map((item) => [item.kind, item.terminalId, item.prompt])).toEqual([
+      ["permission", "L1", prompt],
+      ["permission", "m2", { lines: ["Allow tool: write"], truncated: false }],
+      ["merge", "L2", null],
+    ]);
+    expect(waitingItems(leads).map((item) => item.prompt)).toEqual([null, null, null]);
+  });
+
   it("leaves out drafts, merged and pending PRs, confirmed briefs, ended sessions, and a red PR the lead still owns", () => {
     const leads = [
       on(lead("L1", {}, [

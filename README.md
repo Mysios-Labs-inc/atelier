@@ -45,10 +45,13 @@ Orca shows what the plugin is granted and the command to approve it. The engine 
   A plugin update never changes a preset you already have.
 - **Caps hands across commissions:** at most `maxHands` members work at once over every open session
   (Settings → Plugins → Atelier, default 4). A lead that would go over is told to wait.
-- **The board:** what waits on you across every commission (five first), the hands working against
-  the cap, the commissions in lanes by project and the measures, in the panel's Board tab, in the
-  browser (`atelier board --browser`) and as text (`atelier board`). See
-  [`docs/DESIGN.md`](docs/DESIGN.md#the-board).
+- **The counter:** what waits on you across every commission (five first), answered where it shows:
+  allow or deny an omp permission prompt the engine recognizes on screen, confirm a brief, write to a
+  foreman, end a commission behind a confirm. Above it the shop strip (hands against the cap, waits,
+  red CI now, commissions, merges this week); beside it the commissions by project and the week's
+  measures. In the panel's Counter tab, full screen in an Orca tab ("Atelier: Open full screen") or any
+  browser on this machine (`atelier board --browser`), and as text (`atelier board`). See
+  [`docs/DESIGN.md`](docs/DESIGN.md#the-counter).
 - **Reads omp's session files:** an omp agent's last reply and turn end come from its session file
   (omp draws in the alternate screen, so its terminal shows only the status bar).
 - **Prove and review:** hands prove their work with the checks that cover it, integration tests

@@ -83,7 +83,7 @@ export const CLIENT_HELP = `${CLIENT_BIN}: run tasks with an Atelier agent team 
       --wait [seconds]            then wait as \`wait\` does
   ${CLIENT_BIN} board [--browser]                What waits on you across every commission (five first), the hands at
                                                  work, the commissions by project and the measures; --browser opens
-                                                 the live board in a tab of your default browser
+                                                 the counter, live, in a tab of your default browser
   ${CLIENT_BIN} sessions [--browser]             Team sessions and their state; --browser opens the board
   ${CLIENT_BIN} status <lead>                    A session: mode, run, members, pending brief, the lead's last reply
   ${CLIENT_BIN} wait <lead> [--timeout seconds]  Wait until the lead stops working (default 540 s): it replied,
@@ -497,7 +497,7 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       if (typeof found === "string") return fail(found);
       if (!found.pendingBrief || found.pendingBrief.confirmed) return fail("No brief waits for confirmation in that session.");
       const result = await api.confirmBrief({ terminalId: found.terminalId });
-      return result.ok ? ok([`Confirmed "${found.pendingBrief.brief.title}". The lead starts the team now.`], result) : fail("The brief could not be confirmed.");
+      return result.ok ? ok([`Confirmed "${found.pendingBrief.brief.title}". The lead starts the team now.`], result) : fail(result.error ?? "The brief could not be confirmed.");
     }
 
     case "mode": {
@@ -529,7 +529,8 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
     case "end": {
       const found = await lead(words[0]);
       if (typeof found === "string") return fail(found);
-      await api.endSession({ terminalId: found.terminalId });
+      const ended = await api.endSession({ terminalId: found.terminalId });
+      if (!ended.ok) return fail(ended.error ?? "The session could not be ended.");
       return ok([`Ended the session ${found.terminalId} and closed its run. Its agents stay open in Orca.`], { ended: true });
     }
 

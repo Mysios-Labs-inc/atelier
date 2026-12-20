@@ -94,7 +94,11 @@ function EndSession({ lead, refresh }: { lead: LeadView; refresh(): void }) {
     setBusy(true);
     setError(null);
     void call("endSession", { terminalId: lead.terminalId })
-      .then(() => { setAsking(false); refresh(); })
+      .then((result) => {
+        if (!result.ok) return setError(result.error ?? t("shop.reason.not-sent"));
+        setAsking(false);
+        refresh();
+      })
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
       .finally(() => setBusy(false));
   };
@@ -123,6 +127,7 @@ function WorktreesLeft({ lead }: { lead: LeadView }) {
 
 function BriefCallout({ lead, refresh }: { lead: LeadView; refresh(): void }) {
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+  const [error, setError] = useState<string | null>(null);
   const pending = lead.pendingBrief;
   if (!pending) return null;
   const confirmed = pending.confirmed || state === "done";
@@ -150,8 +155,23 @@ function BriefCallout({ lead, refresh }: { lead: LeadView; refresh(): void }) {
         <>
           <Button variant="primary" icon="play" block disabled={state === "busy" || lead.ended} onClick={() => {
             setState("busy");
-            void call("confirmBrief", { terminalId: lead.terminalId }).then(() => { setState("done"); refresh(); }, () => setState("idle"));
+            setError(null);
+            void call("confirmBrief", { terminalId: lead.terminalId }).then((result) => {
+              // A brief confirmed whose kickoff the foreman did not take is not done: the master must tell it.
+              if (!result.ok) {
+                setState("idle");
+                setError(result.error ?? t("shop.reason.not-sent"));
+                refresh();
+                return;
+              }
+              setState("done");
+              refresh();
+            }, (reason: unknown) => {
+              setState("idle");
+              setError(reason instanceof Error ? reason.message : String(reason));
+            });
           }}>{t("app.confirm")}</Button>
+          {error ? <span className="tiny bad">{error}</span> : null}
           <span className="tiny muted">{t("app.confirmHint")}</span>
         </>
       )}

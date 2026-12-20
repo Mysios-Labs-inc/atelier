@@ -1,0 +1,140 @@
+/* The shop (src/ui/shop, src/ui/app.tsx, the panel's Counter tab). Every rule sits under .shop: build.mjs puts every
+   stylesheet in every frame, and these must not touch the team editor or the run report. Brass means "this waits on
+   you" and nothing else; steel is working, green done, red failed, ash idle. */
+.shop {
+  --s-display: "New York", "Iowan Old Style", ui-serif, Georgia, serif;
+  --s-body: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --s-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --s-bg: #121110; --s-sheet: #191816; --s-raised: #211f1c; --s-sunk: #0d0c0b; --s-line: #2f2c28; --s-line-strong: #45413b;
+  --s-fg: #ece7df; --s-soft: #c9c2b7; --s-muted: #958d82;
+  --s-brass: #d4a24c; --s-brass-ink: #1d1508; --s-working: #79aee0; --s-done: #86bb85; --s-fail: #e2735f; --s-idle: #6b655e;
+  color: var(--s-fg);
+  font: 13px/1.5 var(--s-body);
+}
+html.light .shop {
+  --s-bg: #f4f0e9; --s-sheet: #fbf9f5; --s-raised: #ffffff; --s-sunk: #ebe5db; --s-line: #e0d8cb; --s-line-strong: #c9bfaf;
+  --s-fg: #1f1b16; --s-soft: #3d372f; --s-muted: #6e665b;
+  --s-brass: #94650f; --s-brass-ink: #fff8ea; --s-working: #2a679f; --s-done: #3a7a39; --s-fail: #b3422e; --s-idle: #8e877d;
+}
+@media (prefers-contrast: more) {
+  .shop { --s-line: #57524a; --s-line-strong: #7a736a; --s-soft: #e6e0d6; --s-muted: #c3bbae; --s-brass: #f0bd5e; }
+  html.light .shop { --s-line: #b0a593; --s-line-strong: #857a68; --s-soft: #1f1b16; --s-muted: #3d372f; --s-brass: #6e4a05; }
+}
+/* In the sidebar the shop sits on Orca's own background; full screen it has its own paper. */
+.shop.narrow { --s-bg: var(--bg); }
+.shop.full { min-height: 100vh; background: var(--s-bg); }
+html:has(.shop.full), html:has(.shop.full) body { background: var(--s-bg); }
+
+/* :where keeps this at no specificity, so .s-link and .s-more still set their own size and colour. */
+:where(.shop) button { font: inherit; color: inherit; }
+.shop :focus-visible { outline: 2px solid var(--s-working); outline-offset: 2px; }
+
+/* Head and strip */
+/* Head, strip and main share one inset, so their left edges line up at any width. */
+.shop.full { --s-inset: max(20px, calc((100% - 1200px) / 2)); }
+.s-head { display: flex; align-items: center; gap: 12px; padding: 12px var(--s-inset); border-bottom: 1px solid var(--s-line); }
+.s-mark { width: 20px; height: 20px; color: var(--s-fg); flex: none; }
+.s-brand { margin: 0; font: 500 19px/1 var(--s-display); letter-spacing: -.005em; }
+.s-nav { display: flex; gap: 2px; margin-left: 18px; }
+.s-nav a { padding: 6px 10px; border-radius: 7px; color: var(--s-muted); text-decoration: none; font-size: 13px; }
+.s-nav a:hover { color: var(--s-fg); background: var(--s-raised); }
+.s-nav a[aria-current="page"] { color: var(--s-fg); background: var(--s-raised); }
+.s-count { margin-left: 6px; font: 600 11px var(--s-mono); color: var(--s-brass); }
+.s-updated { margin-left: auto; font-size: 12px; color: var(--s-muted); }
+
+.s-strip { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; padding: 8px var(--s-inset, 20px); border-bottom: 1px solid var(--s-line); font-size: 12px; color: var(--s-muted); }
+.shop.narrow .s-strip { padding: 0 0 10px; margin-bottom: 4px; gap: 4px 14px; }
+.s-strip b { color: var(--s-fg); font: 600 12.5px var(--s-mono); margin-right: 4px; }
+.s-strip .brass b { color: var(--s-brass); }
+.s-strip .fail b { color: var(--s-fail); }
+.s-meter { display: inline-flex; gap: 3px; margin-right: 7px; vertical-align: 1px; }
+.s-meter i { width: 12px; height: 6px; border-radius: 2px; background: var(--s-line-strong); }
+.s-meter i.on { background: var(--s-working); }
+.s-meter i.wait { background: var(--s-brass); }
+
+/* Layout */
+.s-main { padding: 22px var(--s-inset) 40px; }
+.s-counter { display: grid; gap: 28px; }
+.s-counter.full { grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); align-items: start; }
+@media (max-width: 860px) { .s-counter.full { grid-template-columns: minmax(0, 1fr); } }
+.s-counter.panel { gap: 22px; }
+.s-col { display: grid; gap: 28px; min-width: 0; align-content: start; }
+.s-section { min-width: 0; }
+.s-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
+.s-title h2 { margin: 0; font: 500 18px/1.2 var(--s-display); }
+.s-title span { font-size: 12px; color: var(--s-muted); }
+.s-empty { margin: 0; color: var(--s-muted); font-size: 13px; }
+
+/* Waiting cards */
+.s-asks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.s-ask { padding: 14px 14px 12px; border-radius: 10px; background: var(--s-sheet); }
+.shop.narrow .s-ask { padding: 12px 12px 10px; }
+.s-ask.done { opacity: .62; }
+.s-ask-top { display: flex; gap: 10px; align-items: flex-start; }
+.s-ask-kind { flex: none; width: 24px; height: 22px; display: grid; place-items: center; color: var(--k); }
+.s-ask-text { min-width: 0; flex: 1; }
+.s-ask-q { font-weight: 600; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.s-ask-where { font-size: 12px; color: var(--s-muted); margin-top: 2px; overflow-wrap: anywhere; }
+.s-ask-age { flex: none; font: 11px var(--s-mono); color: var(--s-muted); padding-top: 3px; }
+.s-ask-body { margin: 10px 0 0 34px; font-size: 13px; color: var(--s-soft); }
+.shop.narrow .s-ask-body, .shop.narrow .s-ask-acts { margin-left: 0; }
+.s-prompt { margin: 0; padding: 9px 11px; border-radius: 7px; background: var(--s-sunk); font: 12px/1.45 var(--s-mono); color: var(--s-fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.s-note { margin: 0; color: var(--s-soft); overflow-wrap: anywhere; }
+.s-ask-acts { margin: 10px 0 0 34px; }
+.s-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.s-failed { margin: 8px 0 0; color: var(--s-fail); font-size: 12.5px; }
+.s-cut { margin-top: 6px; font-size: 12px; }
+.s-ask .s-failed { margin-left: 34px; }
+.shop.narrow .s-ask .s-failed { margin-left: 0; }
+
+/* Buttons: brass fill for the answer a wait asks for, a recessed fill for the rest; nothing moves on hover. */
+.s-btn { display: inline-flex; align-items: center; border: 0; background: var(--s-sunk); color: var(--s-fg); padding: 6px 12px; border-radius: 7px; font-size: 13px; line-height: 1.35; cursor: pointer; text-decoration: none; }
+.s-btn:hover { background: var(--s-line); }
+.s-btn.go { background: var(--s-brass); color: var(--s-brass-ink); font-weight: 600; }
+.s-btn.go:hover { background: color-mix(in srgb, var(--s-brass) 88%, var(--s-fg)); }
+.s-btn.danger { background: var(--s-fail); color: var(--s-bg); font-weight: 600; }
+.s-btn:disabled { opacity: .5; cursor: default; }
+.s-link { border: 0; background: none; padding: 0; color: var(--s-soft); font-size: 12px; cursor: pointer; text-decoration: underline; text-decoration-color: var(--s-line-strong); text-underline-offset: 3px; }
+.s-link:hover { color: var(--s-fg); text-decoration-color: currentColor; }
+.s-link.quiet { color: var(--s-muted); text-decoration: none; }
+.s-link.quiet:hover { color: var(--s-fail); }
+.s-more { margin-top: 8px; border: 0; background: none; padding: 2px; color: var(--s-muted); font-size: 12px; cursor: pointer; }
+.s-more:hover { color: var(--s-fg); }
+
+/* Writing to a foreman */
+.s-composer { display: grid; gap: 8px; }
+.s-composer textarea { width: 100%; resize: vertical; min-height: 64px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--s-line-strong); background: var(--s-sunk); color: var(--s-fg); font: 13px/1.45 var(--s-body); }
+.s-composer textarea:focus { outline: none; border-color: var(--s-working); }
+
+/* Commissions */
+.s-lane { margin-bottom: 14px; }
+.s-lane-name { display: flex; justify-content: space-between; font-weight: 600; font-size: 12px; color: var(--s-muted); padding: 0 2px 6px; border-bottom: 1px solid var(--s-line); }
+.s-lane-name span:last-child { font: 11px var(--s-mono); }
+.s-rows { list-style: none; margin: 0; padding: 0; }
+.s-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 9px 2px; border-bottom: 1px solid var(--s-line); }
+.s-row:last-child { border-bottom: 0; }
+.s-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-top: 6px; }
+.s-row-main { min-width: 0; }
+.s-row-t { display: block; max-width: 100%; border: 0; background: none; padding: 0; text-align: left; font-size: 13px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-row-t:hover { text-decoration: underline; text-underline-offset: 3px; }
+.s-row-s { font-size: 12px; color: var(--s-muted); }
+.s-row-s .brass { color: var(--s-brass); }
+.s-row-side { display: flex; gap: 10px; align-items: baseline; padding-top: 1px; }
+.s-chips { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 3px; }
+.s-chip { font: 11px var(--s-mono); text-decoration: none; white-space: nowrap; }
+.s-chip.done { color: var(--s-done); }
+.s-chip.fail { color: var(--s-fail); }
+.s-chip.working { color: var(--s-working); }
+.s-chip:hover { text-decoration: underline; }
+.s-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; font-size: 12.5px; color: var(--s-soft); }
+
+/* The week */
+.s-measures { margin: 0; }
+.s-measures div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 2px; border-bottom: 1px solid var(--s-line); }
+.s-measures div:last-child { border-bottom: 0; }
+.s-measures dt { color: var(--s-soft); }
+.s-measures dd { margin: 0; font: 12px var(--s-mono); color: var(--s-fg); text-align: right; }
+.s-section .s-note { margin-top: 8px; font-size: 12px; color: var(--s-muted); }
+
+.s-error { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; color: var(--s-fail); }
+.s-open { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--s-line); }

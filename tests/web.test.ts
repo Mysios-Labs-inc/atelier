@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { lanesOf, waitingItems } from "../src/shared/board";
+import type { OrcaAdapter } from "../src/worker/adapter";
+import { createApi } from "../src/worker/api";
 import { browserHandler, startWebServer, type WebServer } from "../src/worker/web";
 import type { LeadView, RunView } from "../src/shared/views";
 
@@ -36,10 +38,10 @@ describe("the browser report server", () => {
   const start = () => {
     const dir = mkdtempSync(join(tmpdir(), "oat-web-"));
     const html = join(dir, "run-report.html");
-    const board = join(dir, "board.html");
+    const counter = join(dir, "app.html");
     writeFileSync(html, `<!doctype html><html><head><style>:root{}</style></head><body><div id="root"></div><script>window.__page = typeof window.orca;</script></body></html>`);
-    writeFileSync(board, `<!doctype html><html><head></head><body><div id="root"></div><script>window.__board = 1;</script></body></html>`);
-    web = startWebServer({ reportHtml: html, boardHtml: board, handler: (name) => (name === "runDetail" ? async (input) => ({ echoed: input }) : undefined), log: () => undefined }, TOKEN);
+    writeFileSync(counter, `<!doctype html><html><head></head><body><div id="root"></div><script>window.__counter = 1;</script></body></html>`);
+    web = startWebServer({ reportHtml: html, appHtml: counter, handler: (name) => (name === "runDetail" ? async (input) => ({ echoed: input }) : undefined), log: () => undefined }, TOKEN);
     return web;
   };
 
@@ -53,16 +55,31 @@ describe("the browser report server", () => {
     expect(page.body).toContain(JSON.stringify(JSON.stringify({ agentTeamRun: "R1" })));
   });
 
-  it("serves the board at the token's folder, sending the bare token there", async () => {
+  it("serves the counter at /counter, and sends the token's folder and the bare token there", async () => {
     const server = start();
     await server.ready;
-    const board = server.url()!;
-    expect(board.endsWith(`/${TOKEN}/`)).toBe(true);
-    const page = await hit(board);
+    const counter = server.url()!;
+    expect(counter.endsWith(`/${TOKEN}/counter`)).toBe(true);
+    const page = await hit(counter);
     expect(page.status).toBe(200);
-    expect(page.body.indexOf("window.orca = Object.freeze(")).toBeLessThan(page.body.indexOf("window.__board"));
+    expect(page.body.indexOf("window.orca = Object.freeze(")).toBeLessThan(page.body.indexOf("window.__counter"));
     expect(page.body).not.toContain("agentTeamRun");
-    expect((await hit(board.slice(0, -1))).status).toBe(308);
+    const origin = new URL(counter).origin;
+    expect((await hit(`${origin}/${TOKEN}`)).status).toBe(308);
+    expect((await hit(`${origin}/${TOKEN}/`)).status).toBe(308);
+    expect((await hit(`${origin}/${TOKEN}/nope`)).status).toBe(404);
+  });
+
+  it("answers 503 with the missing file named when the counter is not built", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "oat-web-"));
+    const html = join(dir, "run-report.html");
+    writeFileSync(html, `<!doctype html><html><body></body></html>`);
+    const missing = join(dir, "app.html");
+    web = startWebServer({ reportHtml: html, appHtml: missing, handler: () => undefined, log: () => undefined }, TOKEN);
+    const origin = new URL(await listening(web)).origin;
+    const answer = await hit(`${origin}/${TOKEN}/counter`);
+    expect(answer.status).toBe(503);
+    expect(answer.body).toContain(missing);
   });
 
   it("answers only its token, its own Host, the report's calls, and JSON", async () => {
@@ -78,12 +95,38 @@ describe("the browser report server", () => {
     expect((await hit(`${api}api.runDetail`, { method: "POST", type: "application/json", body: "{not json" })).status).toBe(400);
   });
 
-  it("serves a browser only the pages' read calls, never the ones that start, send or edit", async () => {
+  it("answers a body that is not a JSON object with 400 and never calls the handler", async () => {
+    const origin = new URL(await listening(start())).origin;
+    for (const body of ["null", "[]", "7", '"text"']) {
+      expect(await hit(`${origin}/${TOKEN}/api/api.runDetail`, { method: "POST", type: "application/json", body })).toEqual({ status: 400, body: "The body must be a JSON object." });
+    }
+    expect((await hit(`${origin}/${TOKEN}/api/api.runDetail`, { method: "POST", type: "application/json", body: "" })).status).toBe(200);
+  });
+
+  it("answers a handler's error with 500 and its message, and logs it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "oat-web-"));
+    const html = join(dir, "run-report.html");
+    writeFileSync(html, "<html></html>");
+    const logs: string[] = [];
+    web = startWebServer({ reportHtml: html, appHtml: html, handler: () => async () => { throw new Error("The store is locked."); }, log: (message) => logs.push(message) }, TOKEN);
+    const origin = new URL(await listening(web)).origin;
+    expect(await hit(`${origin}/${TOKEN}/api/api.board`, { method: "POST", type: "application/json", body: "{}" })).toEqual({ status: 500, body: "The store is locked." });
+    expect(logs.join("\n")).toContain("The store is locked.");
+  });
+
+  it("tells a page with an old token to reopen the counter, with the same status as any other wrong token", async () => {
+    const origin = new URL(await listening(start())).origin;
+    const answer = await hit(`${origin}/wrong-token-wrong-token-wrong-tok/counter`);
+    expect(answer).toEqual({ status: 404, body: "This page is from an earlier Atelier session. Reopen it with Atelier: Open full screen." });
+    expect((await hit(`${origin}/wrong-token-wrong-token-wrong-tok/api/api.runDetail`, { method: "POST", type: "application/json", body: "{}" })).status).toBe(404);
+  });
+
+  it("serves a browser only the counter's calls, never the ones that start commissions, presets or team edits", async () => {
     const called: string[] = [];
-    const names = ["board", "runDetail", "focus", "state", "start", "confirmBrief", "endSession", "say", "saveTeam", "setMode", "openInBrowser", "constructor", "toString"];
+    const names = ["board", "runDetail", "focus", "state", "start", "confirmBrief", "endSession", "say", "answer", "saveTeam", "setMode", "openInBrowser", "constructor", "toString"];
     const api = Object.fromEntries(names.map((name) => [name, (input: unknown) => (called.push(name), input)]));
     const served = names.filter((name) => browserHandler(api, name));
-    expect(served).toEqual(["board", "runDetail", "focus"]);
+    expect(served).toEqual(["board", "runDetail", "focus", "confirmBrief", "endSession", "say", "answer"]);
     await browserHandler(api, "focus")!({ terminalId: "t1" });
     expect(called).toEqual(["focus"]);
   });
@@ -152,5 +195,39 @@ describe("the browser report server", () => {
       req.end();
     });
     expect(await seenEvent).toContain(`data: ${JSON.stringify({ event: "changed", data: { runs: ["R1"] } })}`);
+  });
+});
+
+describe("the full screen command", () => {
+  const fullScreenApi = (adapter: OrcaAdapter, url: () => string | null) =>
+    createApi({ adapter, store: null as never, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [], browser: { url, open: async () => undefined } });
+
+  it("opens the counter in a tab of the current worktree, shown without switching to that worktree", async () => {
+    const calls: string[][] = [];
+    const adapter = { runCli: async (args: string[]) => (calls.push(args), {}) } as unknown as OrcaAdapter;
+    const api = fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter");
+    expect(await api.openFullScreen()).toEqual({ ok: true, url: "http://127.0.0.1:9/token/counter" });
+    expect(calls).toEqual([["tab", "create", "--url", "http://127.0.0.1:9/token/counter", "--worktree", "active", "--focus"]]);
+  });
+
+  it("reports the address and the cause when the tab can't be created", async () => {
+    const adapter = { runCli: async () => { throw new Error("no desktop"); } } as unknown as OrcaAdapter;
+    const result = await fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter").openFullScreen();
+    expect(result.ok).toBe(false);
+    expect(result.url).toBe("http://127.0.0.1:9/token/counter");
+    expect(result.error).toContain("no desktop");
+  });
+
+  it("says the view is not ready before the server listens", async () => {
+    const adapter = { runCli: async () => ({}) } as unknown as OrcaAdapter;
+    expect(await fullScreenApi(adapter, () => null).openFullScreen()).toEqual({ ok: false, error: "The browser view is not available yet; try again in a moment." });
+  });
+
+  it("says the view did not start when the server never listened", async () => {
+    const calls: string[][] = [];
+    const adapter = { runCli: async (args: string[]) => (calls.push(args), {}) } as unknown as OrcaAdapter;
+    const api = createApi({ adapter, store: null as never, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [], browser: { url: () => null, open: async () => undefined, failed: () => true } });
+    expect(await api.openFullScreen()).toEqual({ ok: false, error: "The browser view did not start; see the plugin log." });
+    expect(calls).toEqual([]);
   });
 });

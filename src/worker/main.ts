@@ -72,7 +72,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   // ----- The browser view (board and run reports): only the calls in BROWSER_CALLS, over HTTP on 127.0.0.1.
   const web = startWebServer({
     reportHtml: join(pluginRoot, "dist", "run-report.html"),
-    boardHtml: join(pluginRoot, "dist", "board.html"),
+    appHtml: join(pluginRoot, "dist", "app.html"),
     handler: (name) => browserHandler(api, name),
     log: (message) => orca.log(message),
   });
@@ -81,7 +81,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   // A preset saved in the team editor reaches the panels as a change too.
   const presetEdits = new PresetEdits(orca, () => store.onChange(null));
   void presetEdits.restore().catch(() => undefined);
-  const api = createApi({ adapter, store, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url) }, presetEdits });
+  const api = createApi({ adapter, store, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url), failed: web.failed }, presetEdits, log: (message) => orca.log(message) });
   for (const [name, handler] of Object.entries(api)) {
     orca.panels.handle(`api.${name}`, async (input: { locale?: string } & Record<string, unknown>) => {
       if (input && typeof input.locale === "string") locale = input.locale;
@@ -175,6 +175,10 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     const run = store.allRuns().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
     if (!run) return locale.startsWith("zh") ? "还没有团队运行。" : "No team run yet.";
     const result = await api.openReport({ runId: run.id });
+    return result.ok ? undefined : result.error;
+  });
+  orca.commands.register("atelier.openFullScreen", async () => {
+    const result = await api.openFullScreen();
     return result.ok ? undefined : result.error;
   });
   orca.commands.register("atelier.installCommand", async () => {

@@ -37,7 +37,7 @@ const lead = (over: Partial<LeadView> = {}): LeadView => ({
 
 const project: ProjectView = { id: "p1", name: "app", path: "/code/app", kind: "git", hostId: "local", teams: [{ file: ".agents/teams/web.team.json", title: "web", errors: [], mode: "auto" }, { file: ".agents/teams/docs.team.json", title: "docs", errors: [], mode: "delegation" }] };
 
-function harness(options: { leads?: LeadView[]; projects?: ProjectView[]; states?: string[]; session?: (calls: number) => LeadView | null; members?: { state: string; collected: boolean }[][] } = {}) {
+function harness(options: { leads?: LeadView[]; projects?: ProjectView[]; states?: string[]; session?: (calls: number) => LeadView | null; members?: { state: string; collected: boolean }[][]; confirm?: { ok: boolean; notified?: boolean; error?: string }; end?: { ok: boolean; error?: string } } = {}) {
   const started: StartInput[] = [];
   const sent: [string, string][] = [];
   let clock = 0;
@@ -56,11 +56,11 @@ function harness(options: { leads?: LeadView[]; projects?: ProjectView[]; states
       return { terminalId: "term_new", workspaceId: "w1", path: input.workspacePath ?? "/wt/new", team: "the team named in the worktree" };
     },
     session: async () => (options.session ? options.session(sessionCalls++) : (options.leads ?? [])[0] ?? null),
-    confirmBrief: async () => ({ ok: true, notified: true }),
+    confirmBrief: async () => options.confirm ?? { ok: true, notified: true },
     setMode: async () => ({ ok: true }),
     runDetail: async () => (options.members ? { members: options.members[Math.min(detailCalls++, options.members.length - 1)]!.map((member, index) => ({ ...member, title: `m${index}`, retired: false })) } : null),
     openReport: async () => ({ ok: true }),
-    endSession: async () => ({ ok: true }),
+    endSession: async () => options.end ?? { ok: true },
   } as unknown as Api;
   const deps: ClientDeps = {
     api,
@@ -223,6 +223,17 @@ describe("talking to a session", () => {
     expect((await run("say", "term_q", "hi")).text).toContain('No session "term_q"');
     // One open session: no id needed.
     expect((await run("status")).text).toContain("term_abc123");
+  });
+
+  it("reports why a brief could not be confirmed and why a session could not be ended", async () => {
+    const brief = { brief: { title: "Dark mode", goal: "", requirements: [], acceptance: [], constraints: [], outOfScope: [] }, roles: [], rounds: 1, planApproval: false, tasks: [], at: "", confirmed: false };
+    const error = "Confirmed, but the foreman's terminal did not take the kickoff message: open it and tell it to start.";
+    const confirm = await harness({ leads: [lead({ pendingBrief: brief })], confirm: { ok: false, notified: false, error } }).run("confirm", "term_abc");
+    expect(confirm).toMatchObject({ isError: true });
+    expect(confirm.text).toContain(error);
+    const end = await harness({ leads: [lead()], end: { ok: false, error: "That session has already ended." } }).run("end", "term_abc");
+    expect(end).toMatchObject({ isError: true });
+    expect(end.text).toContain("That session has already ended.");
   });
 
   it("lists sessions and projects, and explains itself", async () => {

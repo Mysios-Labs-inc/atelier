@@ -1,7 +1,7 @@
 {
   "name": "atelier",
   "private": true,
-  "version": "0.7.2",
+  "version": "0.8.0",
   "type": "module",
   "description": "Agent teams for Orca: a lead agent that runs a request as a team (intake, shared task board, mailbox, plan approval, file claims) or by delegation, with members on their own agents and models, a live data-flow dashboard and a visual team editor.",
   "license": "MIT",
@@ -11,6 +11,7 @@
   "scripts": {
     "build": "node build.mjs",
     "watch": "node build.mjs --watch",
+    "harness": "node dev/build-app-harness.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

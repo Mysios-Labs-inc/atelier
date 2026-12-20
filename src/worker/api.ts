@@ -14,6 +14,7 @@ import { prCiView } from "../shared/ci";
 import { mergedReverts } from "./gh";
 import { readLedger } from "./ledger";
 import { ompUsage } from "./transcripts";
+import { answerKeys, recognizePrompt } from "./permission-prompt";
 import type { OrcaAdapter } from "./adapter";
 import { surfaceOf, type Surface } from "../shared/agents";
 import { LaunchRefused } from "./adapter";
@@ -39,9 +40,11 @@ export interface ApiDeps {
   platform?: NodeJS.Platform;
   /** The browser view: its URL (null until the worker's web server listens) for a run's report, or for the board of
    *  every session without one; and how to open a URL. */
-  browser?: { url(runId?: string): string | null; open(url: string): Promise<void> };
+  browser?: { url(runId?: string): string | null; open(url: string): Promise<void>; /** True once the server failed to listen. */ failed?(): boolean };
   /** Presets opened in the team editor (the worker's own, which follows saves after a restart; tests pass theirs). */
   presetEdits?: PresetEdits;
+  /** The worker's log, for what the counter hides from the master (a screen it could not read). */
+  log?: (message: string) => void;
 }
 
 export function runView(run: Run, memberOf: (agentId: string) => Pick<MemberSession, "agent" | "model" | "pr" | "ciError"> | undefined = () => undefined): RunView {
@@ -414,15 +417,28 @@ export function createApi(deps: ApiDeps) {
     return { ok: true, notified };
   }
 
-  async function confirmBrief(input: { terminalId: string }): Promise<{ ok: boolean; notified: boolean }> {
+  /** Briefs being confirmed now, so two clicks at once can't send the kickoff twice. */
+  const confirming = new Set<string>();
+
+  /** Confirms the brief a lead waits on and tells the lead to start; nothing is sent for a session that is gone, ended or has no brief waiting. */
+  async function confirmBrief(input: { terminalId: string }): Promise<{ ok: boolean; notified?: boolean; error?: string }> {
+    await store.load();
     const lead = store.lead(input.terminalId);
-    if (!lead?.brief) return { ok: false, notified: false };
-    await store.setPendingBrief(input.terminalId, { ...lead.brief, confirmedBy: "panel" });
-    const text = lead.language === "zh"
-      ? `${PLUGIN_MESSAGE_PREFIX} 用户在「智能体团队」面板里确认了需求简报和任务计划。现在运行 atelier-team kickoff，userConfirmation 填 "confirmed in panel"。`
-      : `${PLUGIN_MESSAGE_PREFIX} The user confirmed the brief and task plan in the Atelier panel. Run atelier-team kickoff now, with userConfirmation "confirmed in panel".`;
-    const notified = await adapter.send(input.terminalId, text);
-    return { ok: true, notified };
+    if (!lead) return { ok: false, error: "That session is gone." };
+    if (lead.endedAt) return { ok: false, error: "That session has ended." };
+    if (!lead.brief || lead.brief.confirmedBy === "panel" || confirming.has(lead.terminalId)) return { ok: false, error: "No brief waits for confirmation in that session." };
+    confirming.add(lead.terminalId);
+    try {
+      await store.setPendingBrief(lead.terminalId, { ...lead.brief, confirmedBy: "panel" });
+      const text = lead.language === "zh"
+        ? `${PLUGIN_MESSAGE_PREFIX} 用户在「智能体团队」面板里确认了需求简报和任务计划。现在运行 atelier-team kickoff，userConfirmation 填 "confirmed in panel"。`
+        : `${PLUGIN_MESSAGE_PREFIX} The user confirmed the brief and task plan in the Atelier panel. Run atelier-team kickoff now, with userConfirmation "confirmed in panel".`;
+      const notified = await adapter.send(lead.terminalId, text);
+      if (!notified) return { ok: false, notified: false, error: "Confirmed, but the foreman's terminal did not take the kickoff message: open it and tell it to start." };
+      return { ok: true, notified: true };
+    } finally {
+      confirming.delete(lead.terminalId);
+    }
   }
 
   async function openReport(input: { runId: string }): Promise<{ ok: boolean; error?: string }> {
@@ -443,18 +459,35 @@ export function createApi(deps: ApiDeps) {
     return { ok: false, error: "Orca could not open the run report." };
   }
 
-  /** The browser view's address: a run's report with `runId`, else the board. Opens it in the
+  /** Why the browser view has no address: its server failed to listen (permanent), or has not listened yet. */
+  function browserMissing(): string {
+    return deps.browser?.failed?.() ? "The browser view did not start; see the plugin log." : "The browser view is not available yet; try again in a moment.";
+  }
+
+  /** The browser view's address: a run's report with `runId`, else the counter. Opens it in the
    *  default browser unless `open` is false. */
   async function openInBrowser(input: { runId?: string; open?: boolean }): Promise<{ ok: boolean; url?: string; error?: string }> {
     if (input.runId !== undefined && !store.get(input.runId)) return { ok: false, error: "The run was not found." };
     const url = deps.browser?.url(input.runId);
-    if (!url) return { ok: false, error: "The browser view is not available yet; try again in a moment." };
+    if (!url) return { ok: false, error: browserMissing() };
     if (input.open === false) return { ok: true, url };
     try {
       await deps.browser!.open(url);
       return { ok: true, url };
     } catch (error) {
       return { ok: false, url, error: `The browser could not be opened: ${String(error)}` };
+    }
+  }
+
+  /** Opens the browser view in a new Orca browser tab of the current worktree, shown without switching to that worktree. */
+  async function openFullScreen(): Promise<{ ok: boolean; url?: string; error?: string }> {
+    const url = deps.browser?.url();
+    if (!url) return { ok: false, error: browserMissing() };
+    try {
+      await adapter.runCli(["tab", "create", "--url", url, "--worktree", "active", "--focus"], 30_000);
+      return { ok: true, url };
+    } catch (error) {
+      return { ok: false, url, error: `The browser tab could not be opened: ${String(error)}` };
     }
   }
 
@@ -512,9 +545,118 @@ export function createApi(deps: ApiDeps) {
     return next;
   }
 
+  /** The agent a terminal runs, as Orca's events report it, else as the commission launched it. */
+  function agentOf(terminalId: string): string | null {
+    return adapter.agents.get(terminalId)?.agent ?? store.member(terminalId)?.agent ?? store.lead(terminalId)?.team.lead.agent ?? null;
+  }
+
+  /** Terminals whose screen read already failed once; each is logged once, not on every board refresh. */
+  const readFailureLogged = new Set<string>();
+
+  /**
+   * The permission prompt on an agent's screen when its keys are known and the screen shows one pending, else null. A
+   * failed read is no prompt (the counter then offers "Open terminal"); the first failure per terminal is logged.
+   */
+  async function promptOf(terminalId: string): Promise<{ lines: string[]; truncated: boolean } | null> {
+    const agent = agentOf(terminalId);
+    // An agent whose keys are unknown never gets a button, so its screen is not read.
+    if (!agent || answerKeys(agent, "deny") === null) return null;
+    const screen = await adapter.readScreen(terminalId);
+    if ("error" in screen) {
+      if (!readFailureLogged.has(terminalId)) {
+        readFailureLogged.add(terminalId);
+        deps.log?.(`counter: could not read the screen of ${terminalId}: ${screen.error}`);
+      }
+      return null;
+    }
+    return recognizePrompt(agent, screen.rows);
+  }
+
+  /** Whether the terminal is a lead or a member of an open commission; a member whose lead record is missing is not. */
+  function inOpenCommission(terminalId: string): boolean {
+    const lead = store.lead(terminalId);
+    if (lead) return !lead.endedAt;
+    const member = store.member(terminalId);
+    const owner = member ? store.lead(member.leadTerminalId) : undefined;
+    return !!owner && !owner.endedAt;
+  }
+
+  /** Answers in flight, so a double click can't send a second key to whatever the first one opened. */
+  const answering = new Set<string>();
+  /** How long the screen is given to change after a key before it is read to see whether the agent took it. */
+  const ANSWER_SETTLE_MS = 300;
+
+  type AnswerResult = { ok: true } | { ok: false; reason: "not-waiting" | "not-recognized" | "not-sent" | "read-failed" | "busy"; error?: string };
+
+  /**
+   * Allows once or denies the permission prompt an agent of an open commission waits on, and only the prompt the master
+   * saw: the screen is read again right before the keys go out, and they go only when the prompt shown now is the one in
+   * `expect` (a key sent to a screen that moved on would land in the agent's input or approve another call). A prompt
+   * cut to fit the counter is never allowed, since the master did not see all of it. After the keys the screen is read
+   * once more: the answer is ok only when that prompt is gone.
+   */
+  async function answer(input: { terminalId: string; choice: "allow" | "deny"; expect: string[] }): Promise<AnswerResult> {
+    await store.load();
+    const { terminalId, choice } = input;
+    const waiting = adapter.stateOf(terminalId);
+    if (!inOpenCommission(terminalId) || (waiting !== "blocked" && waiting !== "waiting")) return { ok: false, reason: "not-waiting" };
+    const agent = agentOf(terminalId);
+    // An agent whose keys are unknown, or an answer that is neither: no prompt this plugin can answer.
+    const keys = agent && (choice === "allow" || choice === "deny") ? answerKeys(agent, choice) : null;
+    if (!agent || keys === null) return { ok: false, reason: "not-recognized" };
+    const seen = input.expect;
+    if (!Array.isArray(seen) || seen.some((row) => typeof row !== "string")) return { ok: false, reason: "not-recognized" };
+    if (answering.has(terminalId)) return { ok: false, reason: "busy" };
+    answering.add(terminalId);
+    try {
+      const before = await adapter.readScreen(terminalId);
+      if ("error" in before) return { ok: false, reason: "read-failed", error: before.error };
+      const found = recognizePrompt(agent, before.rows);
+      if (!found || !sameRows(found.lines, seen) || (choice === "allow" && found.truncated)) return { ok: false, reason: "not-recognized" };
+      const sent = await adapter.sendKeys(terminalId, keys);
+      if (!sent.ok) return { ok: false, reason: "not-sent", error: sent.error };
+      // Orca accepting the bytes does not mean the agent took them: look again before saying so.
+      await new Promise((resolve) => setTimeout(resolve, ANSWER_SETTLE_MS));
+      const after = await adapter.readScreen(terminalId);
+      if ("error" in after) return { ok: false, reason: "read-failed", error: after.error };
+      const still = recognizePrompt(agent, after.rows);
+      if (still && sameRows(still.lines, found.lines)) return { ok: false, reason: "not-sent", error: "The agent did not take the key; it may have just opened the prompt. Try again." };
+      adapter.noteWorking(terminalId);
+      boardRead = null;
+      return { ok: true };
+    } finally {
+      answering.delete(terminalId);
+    }
+  }
+
+  const sameRows = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((row, at) => row === b[at]);
+
+  const SAY_MAX = 4000;
+  /** C0 controls other than tab and newline, and DEL: Enter, Esc and the like would act on the foreman's terminal, not be typed. */
+  const SAY_CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f]/;
+
+  /**
+   * Sends the master's words to a foreman of an open commission, the way `atelier say` does. Not while the foreman waits
+   * on a permission: typing into that prompt denies the tool call. A newline would submit the message early, so line
+   * breaks and tabs become single spaces.
+   */
+  async function say(input: { terminalId: string; text: string }): Promise<{ ok: boolean; error?: string }> {
+    await store.load();
+    const lead = store.lead(input.terminalId);
+    if (!lead || lead.endedAt) return { ok: false, error: "That session is gone." };
+    if (typeof input.text === "string" && SAY_CONTROLS.test(input.text)) return { ok: false, error: "The message has control characters." };
+    const text = typeof input.text === "string" ? input.text.replace(/[\n\t]/g, " ").replace(/ {2,}/g, " ").trim() : "";
+    if (!text) return { ok: false, error: "The message is empty." };
+    if (text.length > SAY_MAX) return { ok: false, error: `The message is longer than ${SAY_MAX} characters.` };
+    const permissionWait = "The foreman waits on a permission; answer it first.";
+    // An answer in flight has just sent a key there: typing now could land in the prompt it is waiting to see leave.
+    if (answering.has(lead.terminalId) || adapter.stateOf(lead.terminalId) === "blocked" || (await promptOf(lead.terminalId))) return { ok: false, error: permissionWait };
+    return (await adapter.send(lead.terminalId, text)) ? { ok: true } : { ok: false, error: "Orca did not take the message: the foreman's terminal may be gone." };
+  }
+
   /**
    * The board: what waits on the master across every open commission, the commissions in lanes by project, the hands at
-   * work against the cap, and the measures. The panel and the browser board refresh it on every change and on a timer,
+   * work against the cap, and the measures. The panel's counter and the browser counter refresh it on every change and on a timer,
    * and each read probes Orca's agents, so concurrent reads share one, kept for a moment.
    */
   let boardRead: { at: number; view: Promise<BoardView> } | null = null;
@@ -529,7 +671,15 @@ export function createApi(deps: ApiDeps) {
       const views = await Promise.all(live.map((lead) => leadView({ ...deps, live: liveState }, lead)));
       const leads: BoardLead[] = live.map((lead, index) => ({ view: views[index]!, project: lead.projectName }));
       const ledger = await readLedger(store.dir);
-      const waiting = waitingItems(leads, readySinceOf(ledger));
+      const readySince = readySinceOf(ledger);
+      // Each agent stopped on a permission is read once, in parallel; a failed read is no prompt (the counter then offers
+      // "Open terminal").
+      const prompts = new Map<string, { lines: string[]; truncated: boolean }>();
+      await Promise.all(waitingItems(leads, readySince).filter((item) => item.kind === "permission").map(async (item) => {
+        const found = await promptOf(item.terminalId);
+        if (found) prompts.set(item.terminalId, found);
+      }));
+      const waiting = waitingItems(leads, readySince, prompts);
       const settings = await deps.settings();
       return { waiting, hands: handsAtWork(leads, settings.maxHands), lanes: lanesOf(leads, waiting), metrics: await metrics(ledger), at: new Date().toISOString() };
     })();
@@ -592,14 +742,20 @@ export function createApi(deps: ApiDeps) {
     confirmBrief,
     openReport,
     openInBrowser,
+    openFullScreen,
     board,
+    answer,
+    say,
     start,
     adopt,
-    focus: async ({ terminalId }: { terminalId: string }) => {
-      await adapter.focusTerminal(terminalId);
-      return { ok: true };
-    },
-    endSession: async ({ terminalId }: { terminalId: string }) => {
+    focus: async ({ terminalId }: { terminalId: string }): Promise<{ ok: boolean; error?: string }> =>
+      (await adapter.focusTerminal(terminalId)) ? { ok: true } : { ok: false, error: "Orca could not show that terminal: it may be closed." },
+    /** Ends a commission: only the lead id of one still open; its agents stay open in Orca. */
+    endSession: async ({ terminalId }: { terminalId: string }): Promise<{ ok: boolean; error?: string }> => {
+      await store.load();
+      const lead = store.lead(terminalId);
+      if (!lead) return { ok: false, error: "That session is gone." };
+      if (lead.endedAt) return { ok: false, error: "That session has already ended." };
       await endLeadSession(terminalId);
       return { ok: true };
     },

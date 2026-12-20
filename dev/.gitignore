@@ -4,3 +4,6 @@ fixtures.js
 sidebar.js
 run-harness.html
 sidebar-harness.html
+counter-tab.js
+counter-tab-harness.html
+app-harness.html

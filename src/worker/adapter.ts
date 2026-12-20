@@ -354,6 +354,36 @@ export class OrcaAdapter {
     }
   }
 
+  /**
+   * What a terminal shows now, as rendered rows: Orca's `--screen` read. `readTerminal` returns accumulated output, in
+   * which a program that repaints (a TUI's permission prompt) comes back as stacked fragments. An error, with its
+   * cause, for a chat and when the read fails, so a caller can tell "no screen" from "a screen with no prompt".
+   */
+  async readScreen(terminalId: string): Promise<{ rows: string[] } | { error: string }> {
+    if (isChatHandle(terminalId)) return { error: "A chat has no screen to read." };
+    try {
+      const result = await this.runCli<{ terminal: { tail?: string[]; source?: string } }>(["terminal", "read", "--terminal", terminalId, "--screen"], 15_000);
+      // Anything but the rendered screen is the accumulated stream: not something to recognize a prompt on.
+      return result.terminal.source === "screen" ? { rows: result.terminal.tail ?? [] } : { error: "Orca returned no rendered screen" };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /**
+   * Writes raw bytes into a terminal with no Enter after them (Esc, or a carriage return as Enter). Orca's CLI sends them
+   * verbatim without `--enter`; the host API's `terminal.sendText` is not documented to, so there is no fallback to it.
+   */
+  async sendKeys(terminalId: string, keys: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (isChatHandle(terminalId)) return { ok: false, error: "A chat takes no keys." };
+    try {
+      const result = await this.runCli<{ send: { accepted: boolean } }>(["terminal", "send", "--terminal", terminalId, "--text", keys], 15_000);
+      return result.send.accepted ? { ok: true } : { ok: false, error: "Orca did not accept the keys." };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
   /** Chats that refused mail as gone: their tab was closed. */
   private readonly goneChats = new Set<string>();
 
@@ -599,8 +629,14 @@ export class OrcaAdapter {
     return this.agentModels("pi");
   }
 
-  async focusTerminal(terminalId: string): Promise<void> {
-    await this.orca.host.call("terminal.focus", { terminalId }).catch(() => this.runCli(["terminal", "switch", "--terminal", terminalId]).catch(() => undefined));
+  /** Shows a terminal in Orca; false when both the host call and the CLI refused it (a closed terminal). */
+  async focusTerminal(terminalId: string): Promise<boolean> {
+    try {
+      await this.orca.host.call("terminal.focus", { terminalId });
+      return true;
+    } catch {
+      return this.runCli(["terminal", "switch", "--terminal", terminalId]).then(() => true, () => false);
+    }
   }
 
   async closeTerminal(terminalId: string): Promise<void> {

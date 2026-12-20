@@ -94,15 +94,15 @@ function redactPaths(text2) {
 var WAIT_ORDER = { permission: 0, brief: 1, ci: 2, merge: 3 };
 var NEEDS_PERSON = { blocked: true, waiting: true };
 var commissionOf = (view) => redactPaths(view.run?.title ?? view.teamTitle);
-function waitingItems(leads, readySince = /* @__PURE__ */ new Map()) {
+function waitingItems(leads, readySince = /* @__PURE__ */ new Map(), prompts = /* @__PURE__ */ new Map()) {
   const items = [];
   for (const { view, project } of leads) {
     if (view.ended) continue;
-    const base = { leadId: view.terminalId, project, commission: commissionOf(view), who: null, pr: null, brief: null, ci: null, detail: null, url: null };
+    const base = { leadId: view.terminalId, project, commission: commissionOf(view), who: null, pr: null, brief: null, ci: null, detail: null, url: null, prompt: null };
     const updated = view.run?.updatedAt ?? view.createdAt;
-    if (NEEDS_PERSON[view.state]) items.push({ ...base, kind: "permission", terminalId: view.terminalId, since: updated });
+    if (NEEDS_PERSON[view.state]) items.push({ ...base, kind: "permission", terminalId: view.terminalId, prompt: prompts.get(view.terminalId) ?? null, since: updated });
     for (const member of view.members) {
-      if (NEEDS_PERSON[member.state]) items.push({ ...base, kind: "permission", terminalId: member.terminalId, who: member.title, since: updated });
+      if (NEEDS_PERSON[member.state]) items.push({ ...base, kind: "permission", terminalId: member.terminalId, who: member.title, prompt: prompts.get(member.terminalId) ?? null, since: updated });
     }
     if (view.pendingBrief && !view.pendingBrief.confirmed) items.push({ ...base, kind: "brief", terminalId: view.terminalId, brief: view.pendingBrief.brief.title, since: view.pendingBrief.at });
     for (const member of view.run?.members ?? []) {
@@ -630,6 +630,33 @@ var OrcaAdapter = class _OrcaAdapter {
       return [];
     }
   }
+  /**
+   * What a terminal shows now, as rendered rows: Orca's `--screen` read. `readTerminal` returns accumulated output, in
+   * which a program that repaints (a TUI's permission prompt) comes back as stacked fragments. An error, with its
+   * cause, for a chat and when the read fails, so a caller can tell "no screen" from "a screen with no prompt".
+   */
+  async readScreen(terminalId) {
+    if (isChatHandle(terminalId)) return { error: "A chat has no screen to read." };
+    try {
+      const result = await this.runCli(["terminal", "read", "--terminal", terminalId, "--screen"], 15e3);
+      return result.terminal.source === "screen" ? { rows: result.terminal.tail ?? [] } : { error: "Orca returned no rendered screen" };
+    } catch (error2) {
+      return { error: error2 instanceof Error ? error2.message : String(error2) };
+    }
+  }
+  /**
+   * Writes raw bytes into a terminal with no Enter after them (Esc, or a carriage return as Enter). Orca's CLI sends them
+   * verbatim without `--enter`; the host API's `terminal.sendText` is not documented to, so there is no fallback to it.
+   */
+  async sendKeys(terminalId, keys) {
+    if (isChatHandle(terminalId)) return { ok: false, error: "A chat takes no keys." };
+    try {
+      const result = await this.runCli(["terminal", "send", "--terminal", terminalId, "--text", keys], 15e3);
+      return result.send.accepted ? { ok: true } : { ok: false, error: "Orca did not accept the keys." };
+    } catch (error2) {
+      return { ok: false, error: error2 instanceof Error ? error2.message : String(error2) };
+    }
+  }
   /** Chats that refused mail as gone: their tab was closed. */
   goneChats = /* @__PURE__ */ new Set();
   /**
@@ -847,8 +874,14 @@ var OrcaAdapter = class _OrcaAdapter {
   piModels() {
     return this.agentModels("pi");
   }
+  /** Shows a terminal in Orca; false when both the host call and the CLI refused it (a closed terminal). */
   async focusTerminal(terminalId) {
-    await this.orca.host.call("terminal.focus", { terminalId }).catch(() => this.runCli(["terminal", "switch", "--terminal", terminalId]).catch(() => void 0));
+    try {
+      await this.orca.host.call("terminal.focus", { terminalId });
+      return true;
+    } catch {
+      return this.runCli(["terminal", "switch", "--terminal", terminalId]).then(() => true, () => false);
+    }
   }
   async closeTerminal(terminalId) {
     await this.orca.host.call("terminal.close", { terminalId }).catch(() => this.runCli(["terminal", "close", "--terminal", terminalId]).catch(() => void 0));
@@ -9535,6 +9568,72 @@ function typedAfter(lines, before) {
   return messages;
 }
 
+// src/worker/permission-prompt.ts
+var SCREEN_TAIL = 40;
+var MAX_BLOCK = 8;
+var MAX_BELOW = 3;
+var HEADER = /^\s*╭─+ (Allow tool: .*?) ?─*╮\s*$/;
+var DIVIDER = /^\s*├─*┤\s*$/;
+var BOTTOM = /^\s*╰─*╯\s*$/;
+var OPTION = /^│ (❯| ) (\S.*?)\s*│\s*$/;
+var ROW = /^│ ?(.*?)\s*│\s*$/;
+function ompPrompt(screen) {
+  const rows = screen.slice(-SCREEN_TAIL).map((line) => line.trimEnd());
+  let top = -1;
+  for (let at = rows.length - 1; at >= 0; at -= 1) {
+    if (HEADER.test(rows[at])) {
+      top = at;
+      break;
+    }
+  }
+  if (top < 0) return null;
+  const header = HEADER.exec(rows[top])[1];
+  const divider = rows.findIndex((line, at) => at > top && DIVIDER.test(line));
+  if (divider < 0) return null;
+  const hint = rows[divider + 1];
+  const bottom = divider + 2;
+  if (hint === void 0 || !/⎋ deny/.test(hint) || !BOTTOM.test(rows[bottom] ?? "")) return null;
+  const below = rows.slice(bottom + 1).filter((line) => line.trim() !== "");
+  if (below.length > MAX_BELOW || below.some((line) => /[╭├│]/.test(line))) return null;
+  const body = rows.slice(top + 1, divider);
+  if (!/^│ {3}Deny\s*│$|^│ ❯ Deny\s*│$/.test(body[body.length - 1] ?? "")) return null;
+  let first = body.length - 1;
+  while (first > 0 && OPTION.test(body[first - 1])) first -= 1;
+  const options = body.slice(first).map((line) => {
+    const found2 = OPTION.exec(line);
+    return { marker: found2[1] === "❯", label: found2[2] };
+  });
+  const details = body.slice(0, first).map((line) => ROW.exec(line)?.[1] ?? line);
+  return { header, details, options };
+}
+var SECRETS = [
+  [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b/g, "‹secret›"],
+  [/\b(authorization:\s*(?:bearer|basic|token)\s+)[^\s'"]+/gi, "$1‹secret›"],
+  [/\b((?:[A-Za-z0-9_]*(?:token|secret|password|passwd|api[_-]?key))\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, "$1‹secret›"]
+];
+function maskSecrets(text2) {
+  return SECRETS.reduce((masked, [pattern, replacement]) => masked.replace(pattern, replacement), text2);
+}
+var APPROVE_ONCE = /^Approve( Once)?$/;
+function recognizePrompt(agent, lines) {
+  if (agent.trim().toLowerCase() !== "omp") return null;
+  const prompt = ompPrompt(lines);
+  if (!prompt) return null;
+  const highlighted = prompt.options.filter((option) => option.marker);
+  if (highlighted.length !== 1 || !APPROVE_ONCE.test(highlighted[0].label)) return null;
+  if (!prompt.options.some((option) => option.label === "Deny")) return null;
+  const options = prompt.options.map((option) => `${option.marker ? "❯" : " "} ${option.label}`);
+  const room = Math.max(0, MAX_BLOCK - 1 - options.length);
+  const truncated = prompt.details.length > room;
+  const kept = truncated ? prompt.details.slice(0, Math.max(0, room - 1)) : prompt.details;
+  const details = truncated ? [...kept, `… ${prompt.details.length - kept.length} more rows`] : kept;
+  return { lines: [prompt.header, ...details, ...options].map((line) => maskSecrets(redactPaths(line.trimEnd()))), truncated };
+}
+function answerKeys(agent, choice) {
+  if (agent.trim().toLowerCase() !== "omp") return null;
+  return choice === "allow" ? "\r" : "\x1B";
+}
+
 // src/shared/flow.ts
 var MAX_EVENTS = 400;
 var FOLD_MS = 9e4;
@@ -13112,13 +13211,23 @@ ${prompt}` };
     const notified = await adapter.sendIfIdle(input.terminalId, promptsFor(lead.language).modeChangedPrompt(next, team.mode));
     return { ok: true, notified };
   }
+  const confirming = /* @__PURE__ */ new Set();
   async function confirmBrief(input) {
+    await store2.load();
     const lead = store2.lead(input.terminalId);
-    if (!lead?.brief) return { ok: false, notified: false };
-    await store2.setPendingBrief(input.terminalId, { ...lead.brief, confirmedBy: "panel" });
-    const text2 = lead.language === "zh" ? `${PLUGIN_MESSAGE_PREFIX} 用户在「智能体团队」面板里确认了需求简报和任务计划。现在运行 atelier-team kickoff，userConfirmation 填 "confirmed in panel"。` : `${PLUGIN_MESSAGE_PREFIX} The user confirmed the brief and task plan in the Atelier panel. Run atelier-team kickoff now, with userConfirmation "confirmed in panel".`;
-    const notified = await adapter.send(input.terminalId, text2);
-    return { ok: true, notified };
+    if (!lead) return { ok: false, error: "That session is gone." };
+    if (lead.endedAt) return { ok: false, error: "That session has ended." };
+    if (!lead.brief || lead.brief.confirmedBy === "panel" || confirming.has(lead.terminalId)) return { ok: false, error: "No brief waits for confirmation in that session." };
+    confirming.add(lead.terminalId);
+    try {
+      await store2.setPendingBrief(lead.terminalId, { ...lead.brief, confirmedBy: "panel" });
+      const text2 = lead.language === "zh" ? `${PLUGIN_MESSAGE_PREFIX} 用户在「智能体团队」面板里确认了需求简报和任务计划。现在运行 atelier-team kickoff，userConfirmation 填 "confirmed in panel"。` : `${PLUGIN_MESSAGE_PREFIX} The user confirmed the brief and task plan in the Atelier panel. Run atelier-team kickoff now, with userConfirmation "confirmed in panel".`;
+      const notified = await adapter.send(lead.terminalId, text2);
+      if (!notified) return { ok: false, notified: false, error: "Confirmed, but the foreman's terminal did not take the kickoff message: open it and tell it to start." };
+      return { ok: true, notified: true };
+    } finally {
+      confirming.delete(lead.terminalId);
+    }
   }
   async function openReport(input) {
     const run2 = store2.get(input.runId);
@@ -13136,16 +13245,29 @@ ${prompt}` };
     }
     return { ok: false, error: "Orca could not open the run report." };
   }
+  function browserMissing() {
+    return deps.browser?.failed?.() ? "The browser view did not start; see the plugin log." : "The browser view is not available yet; try again in a moment.";
+  }
   async function openInBrowser2(input) {
     if (input.runId !== void 0 && !store2.get(input.runId)) return { ok: false, error: "The run was not found." };
     const url = deps.browser?.url(input.runId);
-    if (!url) return { ok: false, error: "The browser view is not available yet; try again in a moment." };
+    if (!url) return { ok: false, error: browserMissing() };
     if (input.open === false) return { ok: true, url };
     try {
       await deps.browser.open(url);
       return { ok: true, url };
     } catch (error2) {
       return { ok: false, url, error: `The browser could not be opened: ${String(error2)}` };
+    }
+  }
+  async function openFullScreen() {
+    const url = deps.browser?.url();
+    if (!url) return { ok: false, error: browserMissing() };
+    try {
+      await adapter.runCli(["tab", "create", "--url", url, "--worktree", "active", "--focus"], 3e4);
+      return { ok: true, url };
+    } catch (error2) {
+      return { ok: false, url, error: `The browser tab could not be opened: ${String(error2)}` };
     }
   }
   const revertReads = /* @__PURE__ */ new Map();
@@ -13194,6 +13316,78 @@ ${prompt}` };
     });
     return next;
   }
+  function agentOf(terminalId) {
+    return adapter.agents.get(terminalId)?.agent ?? store2.member(terminalId)?.agent ?? store2.lead(terminalId)?.team.lead.agent ?? null;
+  }
+  const readFailureLogged = /* @__PURE__ */ new Set();
+  async function promptOf(terminalId) {
+    const agent = agentOf(terminalId);
+    if (!agent || answerKeys(agent, "deny") === null) return null;
+    const screen = await adapter.readScreen(terminalId);
+    if ("error" in screen) {
+      if (!readFailureLogged.has(terminalId)) {
+        readFailureLogged.add(terminalId);
+        deps.log?.(`counter: could not read the screen of ${terminalId}: ${screen.error}`);
+      }
+      return null;
+    }
+    return recognizePrompt(agent, screen.rows);
+  }
+  function inOpenCommission(terminalId) {
+    const lead = store2.lead(terminalId);
+    if (lead) return !lead.endedAt;
+    const member = store2.member(terminalId);
+    const owner = member ? store2.lead(member.leadTerminalId) : void 0;
+    return !!owner && !owner.endedAt;
+  }
+  const answering = /* @__PURE__ */ new Set();
+  const ANSWER_SETTLE_MS = 300;
+  async function answer(input) {
+    await store2.load();
+    const { terminalId, choice } = input;
+    const waiting = adapter.stateOf(terminalId);
+    if (!inOpenCommission(terminalId) || waiting !== "blocked" && waiting !== "waiting") return { ok: false, reason: "not-waiting" };
+    const agent = agentOf(terminalId);
+    const keys = agent && (choice === "allow" || choice === "deny") ? answerKeys(agent, choice) : null;
+    if (!agent || keys === null) return { ok: false, reason: "not-recognized" };
+    const seen = input.expect;
+    if (!Array.isArray(seen) || seen.some((row) => typeof row !== "string")) return { ok: false, reason: "not-recognized" };
+    if (answering.has(terminalId)) return { ok: false, reason: "busy" };
+    answering.add(terminalId);
+    try {
+      const before = await adapter.readScreen(terminalId);
+      if ("error" in before) return { ok: false, reason: "read-failed", error: before.error };
+      const found2 = recognizePrompt(agent, before.rows);
+      if (!found2 || !sameRows(found2.lines, seen) || choice === "allow" && found2.truncated) return { ok: false, reason: "not-recognized" };
+      const sent = await adapter.sendKeys(terminalId, keys);
+      if (!sent.ok) return { ok: false, reason: "not-sent", error: sent.error };
+      await new Promise((resolve2) => setTimeout(resolve2, ANSWER_SETTLE_MS));
+      const after = await adapter.readScreen(terminalId);
+      if ("error" in after) return { ok: false, reason: "read-failed", error: after.error };
+      const still = recognizePrompt(agent, after.rows);
+      if (still && sameRows(still.lines, found2.lines)) return { ok: false, reason: "not-sent", error: "The agent did not take the key; it may have just opened the prompt. Try again." };
+      adapter.noteWorking(terminalId);
+      boardRead = null;
+      return { ok: true };
+    } finally {
+      answering.delete(terminalId);
+    }
+  }
+  const sameRows = (a, b) => a.length === b.length && a.every((row, at) => row === b[at]);
+  const SAY_MAX = 4e3;
+  const SAY_CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f]/;
+  async function say2(input) {
+    await store2.load();
+    const lead = store2.lead(input.terminalId);
+    if (!lead || lead.endedAt) return { ok: false, error: "That session is gone." };
+    if (typeof input.text === "string" && SAY_CONTROLS.test(input.text)) return { ok: false, error: "The message has control characters." };
+    const text2 = typeof input.text === "string" ? input.text.replace(/[\n\t]/g, " ").replace(/ {2,}/g, " ").trim() : "";
+    if (!text2) return { ok: false, error: "The message is empty." };
+    if (text2.length > SAY_MAX) return { ok: false, error: `The message is longer than ${SAY_MAX} characters.` };
+    const permissionWait = "The foreman waits on a permission; answer it first.";
+    if (answering.has(lead.terminalId) || adapter.stateOf(lead.terminalId) === "blocked" || await promptOf(lead.terminalId)) return { ok: false, error: permissionWait };
+    return await adapter.send(lead.terminalId, text2) ? { ok: true } : { ok: false, error: "Orca did not take the message: the foreman's terminal may be gone." };
+  }
   let boardRead = null;
   function board() {
     if (boardRead && Date.now() - boardRead.at < BOARD_REUSE_MS) return boardRead.view;
@@ -13206,7 +13400,13 @@ ${prompt}` };
       const views = await Promise.all(live.map((lead) => leadView({ ...deps, live: liveState }, lead)));
       const leads = live.map((lead, index) => ({ view: views[index], project: lead.projectName }));
       const ledger = await readLedger(store2.dir);
-      const waiting = waitingItems(leads, readySinceOf(ledger));
+      const readySince = readySinceOf(ledger);
+      const prompts = /* @__PURE__ */ new Map();
+      await Promise.all(waitingItems(leads, readySince).filter((item) => item.kind === "permission").map(async (item) => {
+        const found2 = await promptOf(item.terminalId);
+        if (found2) prompts.set(item.terminalId, found2);
+      }));
+      const waiting = waitingItems(leads, readySince, prompts);
       const settings = await deps.settings();
       return { waiting, hands: handsAtWork(leads, settings.maxHands), lanes: lanesOf(leads, waiting), metrics: await metrics(ledger), at: (/* @__PURE__ */ new Date()).toISOString() };
     })();
@@ -13266,14 +13466,19 @@ ${prompt}`, focus: false });
     confirmBrief,
     openReport,
     openInBrowser: openInBrowser2,
+    openFullScreen,
     board,
+    answer,
+    say: say2,
     start,
     adopt,
-    focus: async ({ terminalId }) => {
-      await adapter.focusTerminal(terminalId);
-      return { ok: true };
-    },
+    focus: async ({ terminalId }) => await adapter.focusTerminal(terminalId) ? { ok: true } : { ok: false, error: "Orca could not show that terminal: it may be closed." },
+    /** Ends a commission: only the lead id of one still open; its agents stay open in Orca. */
     endSession: async ({ terminalId }) => {
+      await store2.load();
+      const lead = store2.lead(terminalId);
+      if (!lead) return { ok: false, error: "That session is gone." };
+      if (lead.endedAt) return { ok: false, error: "That session has already ended." };
       await endLeadSession(terminalId);
       return { ok: true };
     },
@@ -13379,7 +13584,7 @@ var CLIENT_HELP = `${CLIENT_BIN}: run tasks with an Atelier agent team in Orca, 
       --wait [seconds]            then wait as \`wait\` does
   ${CLIENT_BIN} board [--browser]                What waits on you across every commission (five first), the hands at
                                                  work, the commissions by project and the measures; --browser opens
-                                                 the live board in a tab of your default browser
+                                                 the counter, live, in a tab of your default browser
   ${CLIENT_BIN} sessions [--browser]             Team sessions and their state; --browser opens the board
   ${CLIENT_BIN} status <lead>                    A session: mode, run, members, pending brief, the lead's last reply
   ${CLIENT_BIN} wait <lead> [--timeout seconds]  Wait until the lead stops working (default 540 s): it replied,
@@ -13737,7 +13942,7 @@ async function handleClient(request, deps) {
       if (typeof found2 === "string") return fail2(found2);
       if (!found2.pendingBrief || found2.pendingBrief.confirmed) return fail2("No brief waits for confirmation in that session.");
       const result = await api.confirmBrief({ terminalId: found2.terminalId });
-      return result.ok ? ok2([`Confirmed "${found2.pendingBrief.brief.title}". The lead starts the team now.`], result) : fail2("The brief could not be confirmed.");
+      return result.ok ? ok2([`Confirmed "${found2.pendingBrief.brief.title}". The lead starts the team now.`], result) : fail2(result.error ?? "The brief could not be confirmed.");
     }
     case "mode": {
       const [given, mode] = words;
@@ -13766,7 +13971,8 @@ async function handleClient(request, deps) {
     case "end": {
       const found2 = await lead(words[0]);
       if (typeof found2 === "string") return fail2(found2);
-      await api.endSession({ terminalId: found2.terminalId });
+      const ended = await api.endSession({ terminalId: found2.terminalId });
+      if (!ended.ok) return fail2(ended.error ?? "The session could not be ended.");
       return ok2([`Ended the session ${found2.terminalId} and closed its run. Its agents stay open in Orca.`], { ended: true });
     }
     default:
@@ -14054,7 +14260,7 @@ import { execFile as execFile3 } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile as readFile8 } from "node:fs/promises";
 import { createServer } from "node:http";
-var BROWSER_CALLS = { board: true, runDetail: true, focus: true };
+var BROWSER_CALLS = { board: true, runDetail: true, focus: true, confirmBrief: true, say: true, answer: true, endSession: true };
 function browserHandler(api, name2) {
   if (!Object.hasOwn(BROWSER_CALLS, name2)) return void 0;
   const handler = api[name2];
@@ -14136,6 +14342,7 @@ function send(response, status, type, body, extra = {}) {
 function startWebServer(deps, token = randomBytes(24).toString("base64url")) {
   const clients = /* @__PURE__ */ new Set();
   let port = null;
+  let listenFailed = false;
   const server = createServer((request, response) => {
     void route(request, response).catch((error2) => {
       deps.log(`browser report: ${String(error2)}`);
@@ -14147,14 +14354,19 @@ function startWebServer(deps, token = randomBytes(24).toString("base64url")) {
     if (port === null || request.headers.host !== `127.0.0.1:${port}`) return send(response, 403, "text/plain; charset=utf-8", "Forbidden.");
     const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
     const [given, kind, ...rest] = url.pathname.split("/").filter(Boolean);
-    if (!given || !sameToken(given, token)) return send(response, 404, "text/plain; charset=utf-8", "Not found.");
+    if (!given || !sameToken(given, token)) return send(response, 404, "text/plain; charset=utf-8", "This page is from an earlier Atelier session. Reopen it with Atelier: Open full screen.");
     const base = `/${token}`;
     if (request.method === "GET" && kind === void 0) {
-      if (!url.pathname.endsWith("/")) {
-        response.writeHead(308, { location: `${base}/`, ...BASE_HEADERS });
-        return void response.end();
-      }
-      return send(response, 200, "text/html; charset=utf-8", framePage(await readFile8(deps.boardHtml, "utf8"), base, null), PAGE_HEADERS);
+      response.writeHead(308, { location: `${base}/counter`, ...BASE_HEADERS });
+      return void response.end();
+    }
+    if (request.method === "GET" && kind === "counter" && rest.length === 0) {
+      const html = await readFile8(deps.appHtml, "utf8").catch((error2) => {
+        if (error2.code === "ENOENT") return null;
+        throw error2;
+      });
+      if (html === null) return send(response, 503, "text/plain; charset=utf-8", `The counter page is not built yet: ${deps.appHtml} is missing.`);
+      return send(response, 200, "text/html; charset=utf-8", framePage(html, base, null), PAGE_HEADERS);
     }
     if (request.method === "GET" && kind === "report" && rest.length === 1) {
       const runId = decodeURIComponent(rest[0]);
@@ -14179,7 +14391,13 @@ function startWebServer(deps, token = randomBytes(24).toString("base64url")) {
       } catch {
         return send(response, 400, "text/plain; charset=utf-8", "The body is not JSON.");
       }
-      return send(response, 200, "application/json; charset=utf-8", JSON.stringify(toJson(await handler(input)) ?? null));
+      if (typeof input !== "object" || input === null || Array.isArray(input)) return send(response, 400, "text/plain; charset=utf-8", "The body must be a JSON object.");
+      try {
+        return send(response, 200, "application/json; charset=utf-8", JSON.stringify(toJson(await handler(input)) ?? null));
+      } catch (error2) {
+        deps.log(`browser report: ${name2}: ${String(error2)}`);
+        return send(response, 500, "text/plain; charset=utf-8", error2 instanceof Error ? error2.message : String(error2));
+      }
     }
     return send(response, 404, "text/plain; charset=utf-8", "Not found.");
   }
@@ -14191,14 +14409,17 @@ function startWebServer(deps, token = randomBytes(24).toString("base64url")) {
       resolve2();
     });
   });
-  ready.catch(() => void 0);
+  ready.catch(() => {
+    listenFailed = true;
+  });
   const ping = setInterval(() => {
     for (const client of clients) client.write(": ping\n\n");
   }, 25e3);
   ping.unref?.();
   return {
     ready,
-    url: (runId) => port === null ? null : `http://127.0.0.1:${port}/${token}/${runId === void 0 ? "" : `report/${encodeURIComponent(runId)}`}`,
+    failed: () => listenFailed,
+    url: (runId) => port === null ? null : `http://127.0.0.1:${port}/${token}/${runId === void 0 ? "counter" : `report/${encodeURIComponent(runId)}`}`,
     post(event, data) {
       const line = `data: ${JSON.stringify({ event, data })}
 
@@ -14250,13 +14471,13 @@ async function activate(orca2) {
   };
   const web = startWebServer({
     reportHtml: join14(pluginRoot, "dist", "run-report.html"),
-    boardHtml: join14(pluginRoot, "dist", "board.html"),
+    appHtml: join14(pluginRoot, "dist", "app.html"),
     handler: (name2) => browserHandler(api, name2),
     log: (message) => orca2.log(message)
   });
   const presetEdits = new PresetEdits(orca2, () => store2.onChange(null));
   void presetEdits.restore().catch(() => void 0);
-  const api = createApi({ adapter, store: store2, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url) }, presetEdits });
+  const api = createApi({ adapter, store: store2, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url), failed: web.failed }, presetEdits, log: (message) => orca2.log(message) });
   for (const [name2, handler] of Object.entries(api)) {
     orca2.panels.handle(`api.${name2}`, async (input) => {
       if (input && typeof input.locale === "string") locale = input.locale;
@@ -14336,6 +14557,10 @@ async function activate(orca2) {
     const run2 = store2.allRuns().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
     if (!run2) return locale.startsWith("zh") ? "还没有团队运行。" : "No team run yet.";
     const result = await api.openReport({ runId: run2.id });
+    return result.ok ? void 0 : result.error;
+  });
+  orca2.commands.register("atelier.openFullScreen", async () => {
+    const result = await api.openFullScreen();
     return result.ok ? void 0 : result.error;
   });
   orca2.commands.register("atelier.installCommand", async () => {

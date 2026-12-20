@@ -353,7 +353,8 @@ export function Ticket({ leadId, place, now }: { leadId: string; place: Place; n
             <QuestionAnswer key={ticket.question.id} question={ticket.question} leadId={ticket.leadId} onDone={load} />
           </section>
         ) : null}
-        {brief ? <BriefWaits key={ticket.pendingBrief!.title} ticket={ticket} now={now} onDone={load} /> : null}
+        {/* A revised brief is a new one: keyed by when it was written, so no correction in progress carries over. */}
+        {brief ? <BriefWaits key={ticket.pendingBrief!.at} ticket={ticket} now={now} onDone={load} /> : null}
         <Controls ticket={ticket} onDone={load} />
         {ticket.run ? <Tabs run={ticket.run} now={now} place={place} /> : brief ? null : <p className="s-empty">{t("ticket.noRun")}</p>}
       </div>

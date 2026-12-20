@@ -155,6 +155,16 @@ describe("Hands", () => {
     expect(strip(lifecycleOf(input({ run }))).slice(0, 6)).toBe("PPPPPP");
   });
 
+  it("passes every hand the foreman released after its work: the normal ending, not a missing crew", () => {
+    // Seen on the sandbox's real fix commissions: each hand reported, was collected and released, and the strip used to
+    // stop at Hands with "ended before hands".
+    const released = { state: "done" as const, result: "done", collected: true, retired: true };
+    const team = worked({ status: "closed", members: [member("api", released), member("ui", released)] });
+    expect(stripOf({ run: team, ended: true })).toBe("PPPPPPPP");
+    const delegation = newRun({ mode: "delegation", status: "closed", batches: [{ round: 1, title: "fix", reason: "", at: NOW, taskIds: ["T1"], warnings: [], followUp: false, summary: "", summaryAt: null }], members: [member("fix", released)], tasks: [task("T1", { state: "done", owner: "fix" })] });
+    expect(stripOf({ run: delegation, ended: true })).toBe("PPPPPPPP");
+  });
+
   it("in delegation counts the hands that reported", () => {
     const run = newRun({ mode: "delegation", brief: null, rounds: 1, members: [member("a", { state: "done", collected: true }), member("b", { state: "working" })] });
     const split = { ...run, batches: [{ round: 1, title: "s", reason: "", at: NOW, taskIds: ["T1", "T2"], warnings: [], followUp: false, summary: "", summaryAt: null }] };

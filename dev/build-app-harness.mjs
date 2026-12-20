@@ -4,8 +4,8 @@
 // Options: `--page dist/board.html` picks another built page (default dist/app.html).
 // The fake (dev/fake-app-orca.js) must run before the page's own script, because the page reads window.orca at load.
 // Ticket route: open dev/app-harness.html#c/<leadId> (for example #c/lead-team-1, #c/lead-web-1, #c/lead-question-1).
-// The fake sets window.__ROUTE from the hash; the app does not read it yet, so the ticket data is reached through
-// api.ticket. dev/tickets.js (written by dev/build-harness.mjs) is inlined before the fake, which reads it at load.
+// The fake sets window.__ROUTE from the hash and the app opens that ticket, read through api.ticket. dev/tickets.js
+// (written by dev/build-harness.mjs) is inlined before the fake, which reads it at load.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

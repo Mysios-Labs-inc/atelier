@@ -68,7 +68,9 @@ interface Raw {
 const busy = (state: string) => state === "working" || state === "attention";
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const liveTasks = (run: Run) => run.tasks.filter((task) => task.state !== "dropped");
-const handsOf = (run: Run) => run.members.filter((member) => !member.retired);
+/** A hand the foreman released (retired) had finished: the commission's normal ending releases every hand, so a retired
+ *  hand counts as one that worked and reported, never as one missing. */
+const finished = (member: Run["members"][number]) => member.retired || !busy(member.state);
 
 /** The PRs that count: a PR closed without a merge is no longer part of the work. */
 function openPrs(hands: readonly LifecycleHand[]): LifecyclePr[] {
@@ -103,14 +105,14 @@ function plan(run: Run | null): Raw {
 
 function hands(run: Run | null): Raw {
   if (!run) return { done: false, here: "", passed: "" };
-  const members = handsOf(run);
+  const members = run.members;
   const live = liveTasks(run);
   const doneTasks = live.filter((task) => task.state === "done").length;
   // After round 1 of a team run the working hands are reviewing, which is the Review step's business.
-  const working = members.some((member) => busy(member.state)) && (run.mode === "delegation" || run.round === 1);
+  const working = members.some((member) => !finished(member)) && (run.mode === "delegation" || run.round === 1);
   const done = members.length > 0 && !working && doneTasks === live.length && (run.mode === "delegation" || live.length > 0);
   if (run.mode === "delegation") {
-    const reported = members.filter((member) => !busy(member.state)).length;
+    const reported = members.filter(finished).length;
     return { done, here: `${reported} of ${plural(members.length, "hand")} reported`, passed: `${plural(members.length, "hand")} reported` };
   }
   return {
@@ -122,10 +124,10 @@ function hands(run: Run | null): Raw {
 
 function prove(run: Run | null): Raw {
   if (!run) return { done: false, here: "", passed: "" };
-  const members = handsOf(run);
+  const members = run.members;
   const team = run.mode === "team";
   // From round 2 of a team run on, round 1 is over: the plugin starts the review only when every hand reported.
-  const reported = members.filter((member) => (team && run.round > 1) || (!busy(member.state) && (team || member.collected)));
+  const reported = members.filter((member) => member.retired || (team && run.round > 1) || (!busy(member.state) && (team || member.collected)));
   return {
     done: members.length > 0 && reported.length === members.length,
     here: `${reported.length} of ${members.length} reports in`,

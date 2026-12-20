@@ -43,7 +43,7 @@ function PhoneLink() {
   );
 }
 
-export function CounterTab({ onOpenTicket, onStart }: { onOpenTicket: OpenTicket; onStart(): void }) {
+export function CounterTab({ onOpenTicket, onStart, focus = null }: { onOpenTicket: OpenTicket; onStart(): void; focus?: string | null }) {
   const { view, error, load } = useBoard();
   // Reads fail after one worked: a bar says since when, and the answers wait (states.tsx).
   const unreached = view !== null && error !== null;
@@ -66,7 +66,7 @@ export function CounterTab({ onOpenTicket, onStart }: { onOpenTicket: OpenTicket
       {!view && !error ? <Sketch /> : null}
       {view ? (
         <Reachable.Provider value={!unreached}>
-          <Counter view={view} place="panel" now={now} onDone={load} onOpenTicket={onOpenTicket} onStart={onStart} />
+          <Counter view={view} place="panel" now={now} onDone={load} onOpenTicket={onOpenTicket} onStart={onStart} focus={focus} />
         </Reachable.Provider>
       ) : null}
       <div className="s-acts s-open">

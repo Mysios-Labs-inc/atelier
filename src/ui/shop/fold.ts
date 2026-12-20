@@ -17,6 +17,14 @@ export function restByKind(items: readonly WaitItem[]): { kind: WaitKind; items:
   return [...groups].map(([kind, grouped]) => ({ kind, items: grouped }));
 }
 
+/** The card a link from the floor shows: the most urgent one filed under that terminal, and whether it sits folded under
+ *  "Also waiting" (then its kind opens). Null when no card is filed under it any more. */
+export function focusedWait(items: readonly WaitItem[], terminalId: string | null): { item: WaitItem; folded: boolean } | null {
+  if (!terminalId) return null;
+  const index = items.findIndex((item) => item.terminalId === terminalId);
+  return index < 0 ? null : { item: items[index]!, folded: index >= DECIDE_NOW };
+}
+
 /** Past this many open commissions, a project with nothing for the master folds to one line. */
 export const LANES_FOLD_PAST = 5;
 

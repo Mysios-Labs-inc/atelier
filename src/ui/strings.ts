@@ -504,6 +504,9 @@ export const STRINGS = {
     "idle": "off the bench, idle"
    },
    "ticket": "Open the ticket",
+   "toCounter": "Its card on the Counter",
+   "piece": "on {{id}} · {{title}}",
+   "since": "given work {{ago}}",
    "pickHint": "Pick a figure to see who it is.",
    "idle_one": "idle",
    "idle_other": "idle"
@@ -1211,6 +1214,9 @@ export const STRINGS = {
     "idle": "离开工作台，空闲"
    },
    "ticket": "打开工单",
+   "toCounter": "它在柜台上的卡片",
+   "piece": "在做 {{id}} · {{title}}",
+   "since": "{{ago}}接到工作",
    "pickHint": "点一个人物，看看是谁。",
    "idle": "空闲"
   },

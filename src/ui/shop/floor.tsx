@@ -1,13 +1,15 @@
 // The floor: one room per project, a bench per commission, a figure per foreman and hand. A figure's pose says where it
 // is (at the bench working; a hand raised: it waits on the master, in brass; stopped: failed; off the bench: idle) and
-// it carries its agent's mark with its model's on the corner. Picking a figure says who it is and opens its terminal or
-// its commission's ticket, under that bench. On a bench, the hands that wait on the master or failed stand first, and
-// two or more idle ones fold to a count (fold.ts). Nothing moves: the poses change when the agents do.
+// it carries its agent's mark with its model's on the corner. Picking a figure says who it is, the piece a hand is doing
+// and when it was given work, and opens its terminal, its commission's ticket or its card on the Counter, under that
+// bench. On a bench, the hands that wait on the master or failed stand first, and two or more idle ones fold to a count
+// (fold.ts). Nothing moves: the poses change when the agents do.
 import { useContext, useState, type CSSProperties, type ReactNode } from "react";
 import type { FloorAgent, FloorView, Pose } from "../../shared/floor";
 import { t } from "../i18n";
-import { ProviderMark } from "../kit";
+import { ProviderMark, useNow } from "../kit";
 import { call } from "../orca";
+import { agoText } from "../run/common";
 import { toggled, useFocus, type OpenTicket, type Place } from "./counter";
 import { benchFigures } from "./fold";
 import { routeOf } from "./route";
@@ -49,6 +51,12 @@ function TicketLink({ leadId, place, onOpenTicket, children }: { leadId: string;
   return <a className="s-link" href={`${routeOf(location.pathname).base}c/${encodeURIComponent(leadId)}`}>{children}</a>;
 }
 
+/** The figure's card on the Counter: the sidebar switches tabs; a page goes to the counter, which shows the card. */
+function CounterLink({ terminalId, place, onOpenCounter }: { terminalId: string; place: Place; onOpenCounter?: OpenCounter }) {
+  if (place === "panel" && onOpenCounter) return <button type="button" className="s-link" onClick={() => onOpenCounter(terminalId)}>{t("floor.toCounter")}</button>;
+  return <a className="s-link" href={`${routeOf(location.pathname).base}counter?for=${encodeURIComponent(terminalId)}`}>{t("floor.toCounter")}</a>;
+}
+
 function FigureButton({ agent, picked, onPick }: { agent: FloorAgent; picked: boolean; onPick(): void }) {
   return (
     <button
@@ -68,23 +76,31 @@ function FigureButton({ agent, picked, onPick }: { agent: FloorAgent; picked: bo
   );
 }
 
-/** Who the picked figure is, under its bench: its terminal and its commission's ticket. */
-function Picked({ agent, place, onOpenTicket }: { agent: FloorAgent; place: Place; onOpenTicket?: OpenTicket }) {
+/** Who the picked figure is, under its bench: a hand's piece and when it was given work, then its terminal, its
+ *  commission's ticket and its card on the Counter when one waits. */
+function Picked({ agent, place, onOpenTicket, onOpenCounter }: { agent: FloorAgent; place: Place; onOpenTicket?: OpenTicket; onOpenCounter?: OpenCounter }) {
   const focus = useFocus();
   const reachable = useContext(Reachable);
+  const now = useNow(30_000);
+  const work = [agent.piece ? t("floor.piece", { id: agent.piece.id, title: agent.piece.title }) : null, agent.since ? t("floor.since", { ago: agoText(agent.since, now) }) : null].filter(Boolean);
   return (
     <div className="s-floor-pick">
       <span><b>{agent.role === "foreman" ? t("floor.foreman") : agent.title}</b> · {[agent.agent, agent.model].filter(Boolean).join(" ")} · {t(`floor.pose.${agent.pose}`)}</span>
+      {work.length ? <span className="s-floor-work">{work.join(" · ")}</span> : null}
       <span className="s-acts">
         <button type="button" className="s-btn sm" disabled={!reachable} onClick={() => focus.open(agent.terminalId)}>{t("shop.terminal")}</button>
         <TicketLink leadId={agent.leadId} place={place} onOpenTicket={onOpenTicket}>{t("floor.ticket")}</TicketLink>
+        {agent.onCounter ? <CounterLink terminalId={agent.terminalId} place={place} onOpenCounter={onOpenCounter} /> : null}
       </span>
       {focus.problem ? <p className="s-failed" role="alert">{focus.problem}</p> : null}
     </div>
   );
 }
 
-export function Floor({ place, onOpenTicket }: { place: Place; onOpenTicket?: OpenTicket }) {
+/** Shows the Counter with the card filed under a terminal: the sidebar's tab switch. */
+export type OpenCounter = (terminalId: string) => void;
+
+export function Floor({ place, onOpenTicket, onOpenCounter }: { place: Place; onOpenTicket?: OpenTicket; onOpenCounter?: OpenCounter }) {
   const { value: floor, error, load } = useRead<FloorView>(() => call("floor", {}), 5_000);
   const [picked, setPicked] = useState<FloorAgent | null>(null);
   // Benches whose idle hands the master opened.
@@ -129,7 +145,7 @@ export function Floor({ place, onOpenTicket }: { place: Place; onOpenTicket?: Op
                         </>
                       ) : null}
                     </div>
-                    {current?.leadId === bench.leadId ? <Picked key={current.terminalId} agent={current} place={place} onOpenTicket={onOpenTicket} /> : null}
+                    {current?.leadId === bench.leadId ? <Picked key={current.terminalId} agent={current} place={place} onOpenTicket={onOpenTicket} onOpenCounter={onOpenCounter} /> : null}
                   </div>
                 );
               }) : <p className="s-empty">{t("floor.emptyRoom")}</p>}

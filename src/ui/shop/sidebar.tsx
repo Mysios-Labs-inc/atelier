@@ -72,6 +72,8 @@ export function Sidebar() {
   const tabsRef = useTabRow(tab);
   const [selected, setSelected] = useState<string | null>(null);
   const [startWith, setStartWith] = useState<string | null>(null);
+  // A terminal whose card the floor's link asked the Counter to show; a tab picked by hand shows the Counter plain.
+  const [counterFocus, setCounterFocus] = useState<string | null>(null);
   const focusedPath = state?.focused?.path ?? null;
   const here = useMemo(() => (state?.leads ?? []).filter((lead) => lead.path === focusedPath), [state, focusedPath]);
   // A workspace without a commission opens on the counter while others run, and on Start when none do.
@@ -102,12 +104,16 @@ export function Sidebar() {
     setTab("ticket");
     refresh();
   };
+  const openCounter = (terminalId: string) => {
+    setCounterFocus(terminalId);
+    setTab("counter");
+  };
   const startWithPreset = (key: string) => {
     setStartWith(key);
     setTab("start");
   };
   const tabButton = (item: TabItem) => (
-    <button key={item.value} type="button" aria-current={tab === item.value ? "page" : undefined} onClick={() => setTab(item.value)}>
+    <button key={item.value} type="button" aria-current={tab === item.value ? "page" : undefined} onClick={() => { setCounterFocus(null); setTab(item.value); }}>
       {item.label}
       {/* A brief waits on the master: brass, still, the shop's one colour for that. */}
       {item.waits ? <span className="p-wait" aria-label={t("shop.strip.waits")} /> : null}
@@ -147,9 +153,9 @@ export function Sidebar() {
         ) : null}
       </div>
       <div className="pad">
-        {tab === "counter" ? <CounterTab onOpenTicket={openTicket} onStart={() => setTab("start")} /> : null}
+        {tab === "counter" ? <CounterTab key={counterFocus ?? ""} onOpenTicket={openTicket} onStart={() => setTab("start")} focus={counterFocus} /> : null}
         {tab === "ticket" ? <TicketPick state={state} selected={selected} onSelect={setSelected} onStart={() => setTab("start")} /> : null}
-        {tab === "floor" ? <div className="shop narrow"><Floor place="panel" onOpenTicket={openTicket} /></div> : null}
+        {tab === "floor" ? <div className="shop narrow"><Floor place="panel" onOpenTicket={openTicket} onOpenCounter={openCounter} /></div> : null}
         {tab === "dock" ? <div className="shop narrow"><Dock place="panel" onOpenTicket={openTicket} /></div> : null}
         {tab === "start" ? <div className="shop narrow"><Start place="panel" preset={startWith} sidebar={{ state, onStarted: openTicket }} /></div> : null}
         {tab === "presets" ? <div className="shop narrow"><Presets place="panel" sidebar={{ state, refresh }} onStart={startWithPreset} /></div> : null}

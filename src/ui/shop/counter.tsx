@@ -3,14 +3,14 @@
 // The same component fills the Orca sidebar (narrow) and the full screen, in an Orca tab or a browser. Past the first
 // five waits, the rest are counted by kind, each kind opening in place; in a crowded shop, projects with nothing for
 // the master fold to one line (fold.ts).
-import { useContext, useState, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { DECIDE_NOW, cardKey, waitTitle, type BoardView, type LaneCommission, type WaitItem, type WaitKind } from "../../shared/board";
 import { ExtLink } from "../ci";
 import { t } from "../i18n";
 import { Icon } from "../kit";
 import { call, isZh } from "../orca";
 import { agoText } from "../run/common";
-import { lanesInOrder, restByKind } from "./fold";
+import { focusedWait, lanesInOrder, restByKind } from "./fold";
 import { QuestionAnswer } from "./question";
 import { routeOf } from "./route";
 import { Reachable } from "./states";
@@ -80,7 +80,7 @@ function Composer({ placeholder, onSend, onCancel, busy }: { placeholder: string
   );
 }
 
-function WaitCard({ item, now, onDone }: { item: WaitItem; now: number; onDone(): void }) {
+function WaitCard({ item, now, onDone, focused = false }: { item: WaitItem; now: number; onDone(): void; focused?: boolean }) {
   const { busy, outcome, run } = useAction(onDone);
   const focus = useFocus();
   const reachable = useContext(Reachable);
@@ -160,7 +160,7 @@ function WaitCard({ item, now, onDone }: { item: WaitItem; now: number; onDone()
   }
 
   return (
-    <li className={`s-ask${done ? " done" : ""}`} style={{ "--k": kindTone(item.kind) } as CSSProperties}>
+    <li id={focused ? "s-focus" : undefined} className={`s-ask${done ? " done" : ""}${focused ? " focused" : ""}`} style={{ "--k": kindTone(item.kind) } as CSSProperties}>
       <div className="s-ask-top">
         <span className="s-ask-kind" aria-hidden="true"><Icon name={KIND_ICON[item.kind]} size={17} /></span>
         <div className="s-ask-text">
@@ -194,10 +194,23 @@ export function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
   return next;
 }
 
-export function Waiting({ items, now, onDone }: { items: readonly WaitItem[]; now: number; onDone(): void }) {
-  const [opened, setOpened] = useState<ReadonlySet<WaitKind>>(new Set());
+/** `focus`: a terminal whose card a link from the floor asked for; it is outlined, its kind opened when it folds, and
+ *  scrolled to once. */
+export function Waiting({ items, now, onDone, focus = null }: { items: readonly WaitItem[]; now: number; onDone(): void; focus?: string | null }) {
+  const target = focusedWait(items, focus);
+  const [opened, setOpened] = useState<ReadonlySet<WaitKind>>(() => new Set(target?.folded ? [target.item.kind] : []));
+  const focusKey = target ? cardKey(target.item) : null;
+  const scrolled = useRef(false);
+  useEffect(() => {
+    if (!focusKey || scrolled.current) return;
+    scrolled.current = true;
+    document.getElementById("s-focus")?.scrollIntoView({ block: "center" });
+  }, [focusKey]);
   const rest = restByKind(items);
-  const card = (item: WaitItem) => <WaitCard key={cardKey(item)} item={item} now={now} onDone={onDone} />;
+  const card = (item: WaitItem) => {
+    const key = cardKey(item);
+    return <WaitCard key={key} item={item} now={now} onDone={onDone} focused={key === focusKey} />;
+  };
   return (
     <section className="s-section" aria-labelledby="s-waiting">
       <div className="s-title"><h2 id="s-waiting">{t("shop.waiting")}</h2><span>{items.length ? t("shop.waitingHint") : null}</span></div>
@@ -335,10 +348,10 @@ export function Week({ metrics }: { metrics: BoardView["metrics"] }) {
 }
 
 /** The whole counter for one board read: waits, then commissions and the week, in one column or two. */
-export function Counter({ view, place, now, onDone, onOpenTicket, onStart }: { view: BoardView; place: Place; now: number; onDone(): void; onOpenTicket?: OpenTicket; onStart?: () => void }) {
+export function Counter({ view, place, now, onDone, onOpenTicket, onStart, focus = null }: { view: BoardView; place: Place; now: number; onDone(): void; onOpenTicket?: OpenTicket; onStart?: () => void; focus?: string | null }) {
   return (
     <div className={`s-counter ${place}`}>
-      <div className="s-col"><Waiting items={view.waiting} now={now} onDone={onDone} /></div>
+      <div className="s-col"><Waiting items={view.waiting} now={now} onDone={onDone} focus={focus} /></div>
       <div className="s-col">
         <Commissions lanes={view.lanes} place={place} onDone={onDone} onOpenTicket={onOpenTicket} onStart={onStart} />
         <Week metrics={view.metrics} />

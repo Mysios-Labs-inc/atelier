@@ -10609,11 +10609,12 @@ function poseOf(state) {
 }
 function floorOf(leads, maxHands, now2) {
   const rooms = /* @__PURE__ */ new Map();
+  const onCounter = new Set(waitingItems(leads).map((item) => item.terminalId));
   for (const { view, project } of leads) {
     if (!isOpenLead(view)) continue;
     const room = rooms.get(project) ?? { agents: [], commissions: 0 };
     room.commissions += 1;
-    room.agents.push(foremanOf(view), ...handsOf2(view));
+    room.agents.push(foremanOf(view, onCounter), ...handsOf2(view, onCounter));
     rooms.set(project, room);
   }
   const floor = [...rooms].map(([project, room]) => ({
@@ -10630,7 +10631,7 @@ function floorOf(leads, maxHands, now2) {
 function rankOf(agent) {
   return agent.role === "foreman" ? 0 : 1;
 }
-function foremanOf(view) {
+function foremanOf(view, onCounter) {
   return {
     terminalId: view.terminalId,
     leadId: view.terminalId,
@@ -10639,17 +10640,33 @@ function foremanOf(view) {
     agent: view.team.lead.agent,
     model: view.team.lead.model ?? null,
     pose: view.questionWaits ? "waits" : poseOf(view.state),
-    commission: commissionOf(view)
+    commission: commissionOf(view),
+    piece: null,
+    since: null,
+    onCounter: onCounter.has(view.terminalId)
   };
 }
-function handsOf2(view) {
+function handsOf2(view, onCounter) {
   const runMembers = new Map((view.run?.members ?? []).map((member) => [member.agentId, member]));
   const commission = commissionOf(view);
   return view.members.flatMap((member) => {
     const run2 = runMembers.get(member.terminalId);
     if (run2?.retired) return [];
     const pose = run2?.state === "failed" ? "failed" : run2?.state === "attention" ? "waits" : poseOf(member.state);
-    return [{ terminalId: member.terminalId, leadId: view.terminalId, role: "hand", title: member.title, agent: member.agent, model: member.model ?? null, pose, commission }];
+    const doing = view.run?.tasks.find((task) => task.state === "doing" && task.ownerTitle === member.title);
+    return [{
+      terminalId: member.terminalId,
+      leadId: view.terminalId,
+      role: "hand",
+      title: member.title,
+      agent: member.agent,
+      model: member.model ?? null,
+      pose,
+      commission,
+      piece: doing ? { id: doing.id, title: redactPaths(doing.title) } : null,
+      since: run2 && (pose === "working" || pose === "waits") ? run2.dispatchedAt : null,
+      onCounter: onCounter.has(member.terminalId)
+    }];
   });
 }
 
@@ -14341,7 +14358,7 @@ function runView(run2, memberOf2 = () => void 0) {
     brief: run2.brief ? { title: run2.brief.title, goal: run2.brief.goal, acceptance: run2.brief.acceptance } : null,
     members: run2.members.map((member) => {
       const record = memberOf2(member.agentId);
-      return { role: member.role, agentId: member.agentId, title: member.title, state: member.state, task: excerpt(member.task, 280), retired: member.retired, agent: record?.agent ?? null, model: record?.model ?? null, pr: record?.pr ? prCiView(record.pr) : null, ciError: record?.ciError?.message ?? null };
+      return { role: member.role, agentId: member.agentId, title: member.title, state: member.state, task: excerpt(member.task, 280), retired: member.retired, dispatchedAt: member.dispatchedAt, agent: record?.agent ?? null, model: record?.model ?? null, pr: record?.pr ? prCiView(record.pr) : null, ciError: record?.ciError?.message ?? null };
     }),
     tasks: run2.tasks.map((task) => ({ id: task.id, title: excerpt(task.title, 160), role: task.role, state: task.state, ownerTitle: task.ownerTitle, waitingOn: task.state === "todo" ? task.deps.filter((dep) => taskOf(run2, dep)?.state !== "done") : [], plan: task.plan?.status ?? null, sentBack: task.feedback !== "" && task.state !== "done" })),
     posts: run2.posts.slice(-40).map((post) => ({ seq: post.seq, round: post.round, author: post.author, kind: post.kind, text: excerpt(post.text, 600), to: post.to, at: post.at })),

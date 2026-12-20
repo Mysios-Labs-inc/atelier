@@ -10,6 +10,7 @@ import { memberOf, newRunId, normalizeRun, type PendingBrief, type Run } from ".
 import { logEvents, traceRun, type FlowParty, type NewEvent } from "../shared/flow";
 import type { CollabMode, PromptLanguage, TeamMode } from "../shared/modes";
 import type { Team } from "../shared/team";
+import type { Question } from "../shared/ticket";
 
 /**
  * Where a session's team comes from: a team file of the project (re-read on every status from `root`, the folder it
@@ -45,6 +46,8 @@ export interface LeadSession {
   roles: SessionRole[];
   brief: (PendingBrief & { confirmedBy?: "panel"; transcript?: string[] }) | null;
   agentSessionId: string | null;
+  /** The question the foreman put to the master with `atelier-team ask`, until it is answered. */
+  question?: Question | null;
   createdAt: string;
   endedAt: string | null;
 }

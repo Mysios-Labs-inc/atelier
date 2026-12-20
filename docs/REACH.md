@@ -17,8 +17,9 @@ Nothing here starts work by itself (house rule 1). The host keeps the shop open;
 ## The simplest host: the Mac you work on
 
 If your Mac stays plugged in at a desk most of the time, it can be the host. Everything a commission needs is already
-on it, and the Orca app serves other devices while it is open (after the first pairing it listens on every address,
-and still refuses public ones). What it takes:
+on it, and the Orca app serves other devices while it is open: after the first pairing it listens on every address and
+accepts localhost, LAN and tailnet clients (public ones only once a paired device has connected from one). What it
+takes:
 
 - `sudo pmset -c sleep 0 disksleep 0`, so it never sleeps on power. On battery it still sleeps, and the battery covers
   a power cut. Closing the lid sleeps it unless it runs closed with an external display (clamshell mode).

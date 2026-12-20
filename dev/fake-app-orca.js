@@ -2,11 +2,17 @@
 // realistic invented data, so the app can be checked in a plain browser without Orca.
 // Use: `node build.mjs && npm run harness`, then open dev/app-harness.html.
 // Query flags: ?theme=light (default dark), ?lang=zh (default en), ?empty=1 (a board with nothing in it).
+// Ticket route: open dev/app-harness.html#c/<leadId> (for example #c/lead-team-1). The fake sets window.__ROUTE to
+// { leadId } from the hash; the app does not read it yet, so the ticket data is reached through api.ticket.
+// Ticket data comes from dev/tickets.js, which dev/build-app-harness.mjs injects before this file.
 (function () {
   const params = new URLSearchParams(location.search);
   const dark = params.get("theme") !== "light";
   const locale = params.get("lang") === "zh" ? "zh-CN" : "en-US";
   const empty = params.get("empty") === "1";
+  const tickets = window.__TICKETS ?? {};
+  const routed = /^#c\/(.+)$/.exec(location.hash);
+  window.__ROUTE = routed ? { leadId: decodeURIComponent(routed[1]) } : null;
 
   // The app's CSS keys off these classes, as in the plugin frame (frameShim in src/worker/web.ts).
   const root = document.documentElement;
@@ -34,6 +40,9 @@
       { kind: "ci", leadId: "lead-web-1", terminalId: "t-search4", project: "acme-web", commission: "Fix the checkout totals", who: "search#4", pr: 412, brief: null, ci: "unfollowed", detail: "gh: HTTP 502", url: "https://github.com/acme/acme-web/pull/412", since: ago(30), prompt: null },
       { kind: "merge", leadId: "lead-sb-1", terminalId: "lead-sb-1", project: "atelier-sandbox", commission: "Sandbox smoke check", who: null, pr: 4, brief: null, ci: null, detail: "touches CI config", url: "https://github.com/acme/atelier-sandbox/pull/4", since: ago(95), prompt: null },
       { kind: "merge", leadId: "lead-web-1", terminalId: "lead-web-1", project: "acme-web", commission: "Fix the checkout totals", who: "builder#3", pr: 413, brief: null, ci: null, detail: null, url: "https://github.com/acme/acme-web/pull/413", since: ago(40), prompt: null },
+      // Fixture (e): a foreman's question. WaitKind in src/shared/board.ts is permission | brief | ci | merge, so this
+      // "question" kind exists only in this harness. Remove it once the real type has a question kind.
+      { kind: "question", leadId: "lead-question-1", terminalId: "lead-question-1", project: "acme-web", commission: "Pick the migration window", who: null, pr: null, brief: null, ci: null, detail: "Run the orders migration now or after the sale?", url: null, since: ago(20), prompt: null },
     ];
     return {
       waiting,
@@ -100,6 +109,9 @@
     say: () => ({ ok: true }),
     endSession: () => ({ ok: true }),
     focus: () => ({ ok: true }),
+    // The ticket for a lead id, or null when the harness has none. The check is an own-key lookup so an id like
+    // "constructor" does not hit Object.prototype.
+    ticket: ({ leadId }) => (Object.hasOwn(tickets, leadId) ? tickets[leadId] : null),
   };
 
   // The delay mimics a plugin round trip, so loading states show up in the browser as they do in Orca.

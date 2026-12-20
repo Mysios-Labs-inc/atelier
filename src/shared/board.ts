@@ -136,7 +136,13 @@ export interface BoardLead {
 /** Agent states in which it waits for a person: a permission prompt or a question. */
 const NEEDS_PERSON: Record<string, true> = { blocked: true, waiting: true };
 
-const commissionOf = (view: LeadView) => redactPaths(view.run?.title ?? view.teamTitle);
+export const commissionOf = (view: LeadView) => redactPaths(view.run?.title ?? view.teamTitle);
+
+/** A commission still open on the board: not ended, and its run active (or, with no run, a known state). */
+export function isOpenLead(view: LeadView): boolean {
+  if (view.ended) return false;
+  return view.run ? view.run.status === "active" : view.state !== "unknown";
+}
 
 /**
  * What waits on the master across every open commission, most urgent first: an agent stopped on a permission or a
@@ -205,8 +211,7 @@ export function waitTitle(item: WaitItem, lang: PromptLanguage): string {
 export function lanesOf(leads: readonly BoardLead[], waiting: readonly WaitItem[]): Lane[] {
   const byProject = new Map<string, LaneCommission[]>();
   for (const { view, project } of leads) {
-    const open = view.run ? view.run.status === "active" : view.state !== "unknown";
-    if (view.ended || !open) continue;
+    if (!isOpenLead(view)) continue;
     const tasks = { todo: 0, doing: 0, done: 0 };
     for (const task of view.run?.tasks ?? []) if (task.state !== "dropped") tasks[task.state] += 1;
     const retired = new Set((view.run?.members ?? []).filter((member) => member.retired).map((member) => member.agentId));

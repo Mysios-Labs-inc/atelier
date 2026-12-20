@@ -15,6 +15,7 @@ import { lifecycleOf, stampOf } from "../shared/lifecycle";
 import type { TicketHand, TicketView } from "../shared/ticket";
 import { createDock, liveGh, type DockGh } from "./dock";
 import { mergedReverts } from "./gh";
+import { floorOf, type FloorView } from "../shared/floor";
 import { readLedger } from "./ledger";
 import { ompUsage } from "./transcripts";
 import { answerKeys, maskQuestion, recognizePrompt } from "./permission-prompt";
@@ -788,7 +789,7 @@ export function createApi(deps: ApiDeps) {
         const still = recognizePrompt(agent, after.rows);
         if (still && sameRows(still.lines, found.lines)) continue;
         adapter.noteWorking(terminalId);
-        boardRead = null;
+        forgetReads();
         return { ok: true };
       }
       return { ok: false, reason: "not-sent", error: "The agent did not take the key; it may have just opened the prompt. Try again." };
@@ -861,7 +862,7 @@ export function createApi(deps: ApiDeps) {
       const echo = flat.length > QUESTION_ECHO_MAX ? `${flat.slice(0, QUESTION_ECHO_MAX - 1).trimEnd()}…` : flat;
       const sent = await typeToForeman(lead, `${PLUGIN_MESSAGE_PREFIX} The master answered your question "${echo}": ${chosen.label}`);
       if (!sent.ok) return sent;
-      boardRead = null;
+      forgetReads();
       try {
         // The store closes it in memory first, so this worker never offers it again; only the file may lag.
         await store.closeQuestion(lead.terminalId, open.id);
@@ -886,17 +887,35 @@ export function createApi(deps: ApiDeps) {
    * work against the cap, and the measures. The panel's counter and the browser counter refresh it on every change and on a timer,
    * and each read probes Orca's agents, so concurrent reads share one, kept for a moment.
    */
+  let leadsRead: { at: number; leads: Promise<BoardLead[]> } | null = null;
   let boardRead: { at: number; view: Promise<BoardView> } | null = null;
-  function board(): Promise<BoardView> {
-    if (boardRead && Date.now() - boardRead.at < BOARD_REUSE_MS) return boardRead.view;
-    const view = (async () => {
+  /** Drops the kept leads and board: called where a lead or its agent changes, so the next read is fresh. */
+  function forgetReads(): void {
+    leadsRead = null;
+    boardRead = null;
+  }
+  /** The open leads with their views, after probing Orca's agents; kept for a moment, as the board is. */
+  function leadsOf(): Promise<BoardLead[]> {
+    if (leadsRead && Date.now() - leadsRead.at < BOARD_REUSE_MS) return leadsRead.leads;
+    const leads = (async () => {
       await store.load();
       const workspaces = await adapter.listWorkspaces().catch(() => []);
       await refreshStates(workspaces).catch(() => undefined);
       await probeStates().catch(() => undefined);
       const live = store.leads().filter((lead) => !lead.endedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 40);
       const views = await Promise.all(live.map((lead) => leadView({ ...deps, live: liveState }, lead)));
-      const leads: BoardLead[] = live.map((lead, index) => ({ view: views[index]!, project: lead.projectName, question: lead.question ? maskQuestion(lead.question) : null }));
+      return live.map((lead, index) => ({ view: views[index]!, project: lead.projectName, question: lead.question ? maskQuestion(lead.question) : null }));
+    })();
+    leadsRead = { at: Date.now(), leads };
+    leads.catch(() => {
+      if (leadsRead?.leads === leads) leadsRead = null;
+    });
+    return leads;
+  }
+  function board(): Promise<BoardView> {
+    if (boardRead && Date.now() - boardRead.at < BOARD_REUSE_MS) return boardRead.view;
+    const view = (async () => {
+      const leads = await leadsOf();
       const ledger = await readLedger(store.dir);
       const readySince = readySinceOf(ledger);
       // Each agent stopped on a permission is read once, in parallel; a failed read is no prompt (the counter then offers
@@ -920,6 +939,12 @@ export function createApi(deps: ApiDeps) {
       if (boardRead?.view === view) boardRead = null;
     });
     return view;
+  }
+  /** The floor: every open commission's foreman and hands by project, and the hands at work against the cap. */
+  async function floor(): Promise<FloorView> {
+    const leads = await leadsOf();
+    const settings = await deps.settings();
+    return floorOf(leads, settings.maxHands, new Date().toISOString());
   }
 
   /** Opens a file of the checkout at `root` in Orca (a team file opens in the team editor). */
@@ -980,6 +1005,7 @@ export function createApi(deps: ApiDeps) {
     /** The counter's address for a phone on the tailnet. The panel's only: it is not in BROWSER_CALLS. */
     phoneUrl: async (): Promise<PhoneUrl> => (deps.phone ? deps.phone() : { url: null, reason: "off" }),
     board,
+    floor,
     ledger: ledgerScreen,
     /** The dock: the last read of every git project's issues, pull requests and runs; see dock.ts. */
     dock: dock.dock,

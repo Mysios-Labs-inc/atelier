@@ -24,6 +24,19 @@ html.light .shop {
 .shop.narrow { --s-bg: var(--bg); }
 .shop.full { min-height: 100vh; background: var(--s-bg); }
 html:has(.shop.full), html:has(.shop.full) body { background: var(--s-bg); }
+/* The sticky head's height (app.tsx measures it): a field or anchor the page scrolls to lands below it. */
+html:has(.shop.full) { scroll-padding-top: calc(var(--s-head-h, 57px) + 8px); }
+/* A row of tabs that scrolls sideways (tab-row.ts) fades out at an end that has more, as its scrollbar is hidden. */
+.shop :is([data-more-start="true"], [data-more-end="true"]) {
+  --fade-s: 0px;
+  --fade-e: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), transparent);
+          mask-image: linear-gradient(to right, transparent, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), transparent);
+}
+.shop [data-more-start="true"] { --fade-s: 28px; }
+.shop [data-more-end="true"] { --fade-e: 28px; }
+/* Such a row clips what hangs out of it, the focus ring too: drawn inside the tab there. */
+.shop :is(.s-nav a, .p-tabs button, .s-tabs button):focus-visible { outline-offset: -2px; }
 
 /* :where keeps this at no specificity, so .s-link and .s-more still set their own size and colour. */
 :where(.shop) button { font: inherit; color: inherit; }
@@ -31,8 +44,9 @@ html:has(.shop.full), html:has(.shop.full) body { background: var(--s-bg); }
 
 /* Head and strip */
 /* Head, strip and main share one inset, so their left edges line up at any width. */
-.shop.full { --s-inset: max(20px, calc((100% - 1200px) / 2)); }
-.s-head { display: flex; align-items: center; gap: 12px; padding: 12px var(--s-inset); border-bottom: 1px solid var(--s-line); }
+.shop.full { --s-inset: max(20px, calc((100% - 1200px) / 2), env(safe-area-inset-left)); }
+/* The head stays in reach while a long counter scrolls; it sits on the page's own paper. */
+.s-head { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: max(12px, env(safe-area-inset-top)) var(--s-inset) 12px; border-bottom: 1px solid var(--s-line); background: var(--s-bg); }
 .s-mark { width: 20px; height: 20px; color: var(--s-fg); flex: none; }
 .s-brand { margin: 0; font: 500 19px/1 var(--s-display); letter-spacing: -.005em; }
 .s-nav { display: flex; gap: 2px; margin-left: 18px; }
@@ -40,7 +54,18 @@ html:has(.shop.full), html:has(.shop.full) body { background: var(--s-bg); }
 .s-nav a:hover { color: var(--s-fg); background: var(--s-raised); }
 .s-nav a[aria-current="page"] { color: var(--s-fg); background: var(--s-raised); }
 .s-count { margin-left: 6px; font: 600 11px var(--s-mono); color: var(--s-brass); }
-.s-updated { margin-left: auto; font-size: 12px; color: var(--s-muted); }
+.s-updated { margin-left: auto; font-size: 12px; color: var(--s-muted); white-space: nowrap; }
+/* A phone: the brand and the time on one line, the screens on a second line that scrolls sideways (app.tsx brings the
+   current one into view), so the page itself never grows wider than the screen. */
+@media (max-width: 720px) {
+  .shop.full { --s-inset: max(16px, env(safe-area-inset-left)); }
+  .s-head { flex-wrap: wrap; row-gap: 4px; padding-bottom: 0; }
+  .s-nav { order: 3; flex: 1 0 100%; margin: 0 calc(-1 * var(--s-inset)); padding: 0 var(--s-inset) 6px; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--s-inset); }
+  .s-nav::-webkit-scrollbar { display: none; }
+  .s-nav a { flex: none; white-space: nowrap; }
+  /* The card's text and buttons take the full width, as in the sidebar. */
+  .shop.full .s-ask-body, .shop.full .s-ask-acts, .shop.full .s-ask .s-failed { margin-left: 0; }
+}
 
 .s-strip { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; padding: 8px var(--s-inset, 20px); border-bottom: 1px solid var(--s-line); font-size: 12px; color: var(--s-muted); }
 .shop.narrow .s-strip { padding: 0 0 10px; margin-bottom: 4px; gap: 4px 14px; }
@@ -53,15 +78,16 @@ html:has(.shop.full), html:has(.shop.full) body { background: var(--s-bg); }
 .s-meter i.wait { background: var(--s-brass); }
 
 /* Layout */
-.s-main { padding: 22px var(--s-inset) 40px; }
+.s-main { padding: 22px var(--s-inset) calc(40px + env(safe-area-inset-bottom)); }
 .s-counter { display: grid; gap: 28px; }
 .s-counter.full { grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); align-items: start; }
 @media (max-width: 860px) { .s-counter.full { grid-template-columns: minmax(0, 1fr); } }
 .s-counter.panel { gap: 22px; }
 .s-col { display: grid; gap: 28px; min-width: 0; align-content: start; }
 .s-section { min-width: 0; }
-.s-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
-.s-title h2 { margin: 0; font: 500 18px/1.2 var(--s-display); }
+/* A long note next to a heading goes under it rather than squeeze the heading onto two lines. */
+.s-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin: 0 0 10px; }
+.s-title h2 { flex: none; margin: 0; font: 500 18px/1.2 var(--s-display); }
 .s-title span { font-size: 12px; color: var(--s-muted); }
 .s-empty { margin: 0; color: var(--s-muted); font-size: 13px; }
 
@@ -143,3 +169,23 @@ html:has(.shop.full), html:has(.shop.full) body { background: var(--s-bg); }
 .s-phone-url { font: 11.5px/1.4 var(--s-mono); color: var(--s-fg); background: var(--s-sunk); padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
 .s-phone .s-note { color: var(--s-muted); }
 .s-btn.sm { padding: 3px 9px; font-size: 12px; }
+
+/* A finger, not a pointer (the phone): every control at least 44 px tall, the text that names a decision a size up,
+   and fields at 16 px, below which Safari zooms the page in when one is focused. The sidebar in Orca keeps its density. */
+@media (pointer: coarse) {
+  .shop .s-btn, .shop .s-btn.sm { min-height: 44px; padding: 10px 16px; font-size: 15px; justify-content: center; }
+  .shop .s-link { padding: 12px 0; margin: -12px 0; font-size: 13.5px; }
+  .shop button.s-more { min-height: 44px; font-size: 13.5px; }
+  .shop details.s-more summary { padding: 12px 0; font-size: 13.5px; }
+  .shop .s-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 14.5px; }
+  .shop .s-tabs button { min-height: 44px; font-size: 14.5px; }
+  .shop .s-option { min-height: 44px; padding: 10px 13px; }
+  .shop .s-option-l { font-size: 15px; }
+  .shop .s-option-d { font-size: 13px; }
+  .shop .s-ask-q { font-size: 15.5px; }
+  .shop .s-ask-where, .shop .s-row-s { font-size: 13px; }
+  .shop .s-row-t { font-size: 15px; padding: 4px 0; }
+  .shop .s-strip { font-size: 13px; }
+  .shop.full :is(input, select, textarea) { font-size: 16px; }
+  .shop.full select { min-height: 44px; }
+}

@@ -2,6 +2,7 @@
 // (an Orca tab from "Atelier: Open full screen", any browser on this machine, the phone) it is the full-screen pages the
 // engine serves at `/<token>/counter`, `/floor`, `/dock`, `/ledger`, `/start`, `/presets` and `/<token>/c/<leadId>` (a
 // commission's ticket).
+import { useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { t } from "./i18n";
 import { useNow } from "./kit";
@@ -18,6 +19,7 @@ import { routeOf } from "./shop/route";
 import { Sidebar } from "./shop/sidebar";
 import { Start } from "./shop/start";
 import { Strip } from "./shop/strip";
+import { useTabRow } from "./shop/tab-row";
 import { Ticket } from "./shop/ticket";
 import { useBoard } from "./shop/use-board";
 
@@ -25,12 +27,24 @@ function App() {
   const { route, base } = routeOf(location.pathname);
   const { view, error, load } = useBoard();
   const now = useNow(10_000);
+  // On a phone the screens scroll sideways, with the one open in view.
+  const nav = useTabRow(route.screen);
+  // The head stays on top as the page scrolls: what sticks under it (the Messages side column) and where the page
+  // scrolls a focused field to keep clear of its height, which grows on a phone.
+  const head = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const element = head.current;
+    if (!element) return undefined;
+    const measured = new ResizeObserver(() => document.documentElement.style.setProperty("--s-head-h", `${element.offsetHeight}px`));
+    measured.observe(element);
+    return () => measured.disconnect();
+  }, []);
   return (
     <div className="shop full">
-      <header className="s-head">
+      <header ref={head} className="s-head">
         <Mark />
         <h1 className="s-brand">Atelier</h1>
-        <nav className="s-nav" aria-label={t("shop.screens")}>
+        <nav ref={nav} className="s-nav" aria-label={t("shop.screens")}>
           {SCREENS.map((screen) => (
             <a key={screen} href={`${base}${screen}`} aria-current={route.screen === screen ? "page" : undefined}>
               {t(`shop.screen.${screen}`)}

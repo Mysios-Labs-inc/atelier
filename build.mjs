@@ -42,7 +42,7 @@ function writeFrames() {
   const css = allCss();
   for (const frame of frames) {
     const js = readFileSync(`build/frames/${frame.name}.js`, "utf8").replace(/<\/script/gi, "<\\/script");
-    writeFileSync(`dist/${frame.name}.html`, `<!doctype html>\n<html><head><meta charset="utf-8"><title>${frame.title}</title><style>${css}</style></head><body><div id="root"></div><script>${js}</script></body></html>\n`);
+    writeFileSync(`dist/${frame.name}.html`, `<!doctype html>\n<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${frame.title}</title><style>${css}</style></head><body><div id="root"></div><script>${js}</script></body></html>\n`);
   }
 }
 

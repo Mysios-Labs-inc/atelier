@@ -12,6 +12,7 @@ import { Floor } from "./floor";
 import { Mark } from "./mark";
 import { Presets } from "./presets";
 import { Start } from "./start";
+import { useTabRow } from "./tab-row";
 import { TicketPick } from "./ticket-pick";
 
 type Tab = "counter" | "ticket" | "floor" | "dock" | "start" | "presets";
@@ -65,6 +66,8 @@ function useAppState(): { state: AppState | null; error: string | null; refresh(
 export function Sidebar() {
   const { state, error, refresh } = useAppState();
   const [tab, setTab] = useState<Tab>("ticket");
+  // A narrow sidebar scrolls its tabs sideways, with the one open in view, also when another tab opens it.
+  const tabsRef = useTabRow(tab);
   const [selected, setSelected] = useState<string | null>(null);
   const [startWith, setStartWith] = useState<string | null>(null);
   const focusedPath = state?.focused?.path ?? null;
@@ -127,7 +130,7 @@ export function Sidebar() {
           </div>
           <Button icon="refresh" variant="ghost" size="sm" title={t("app.retry")} onClick={refresh} />
         </div>
-        <nav className="p-tabs" aria-label={t("shop.screens")}>
+        <nav ref={tabsRef} className="p-tabs" aria-label={t("shop.screens")}>
           {tabs.map((item) => (
             <button key={item.value} type="button" aria-current={tab === item.value ? "page" : undefined} onClick={() => setTab(item.value)}>
               {item.label}

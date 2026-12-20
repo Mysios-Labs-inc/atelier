@@ -14,6 +14,7 @@ import { FlowDiagram } from "../run/diagram";
 import { BoardPage, BriefPage, CiPage, FlowPage, PendingBrief, ReportsPage, SummaryPage } from "../run/pages";
 import { useFocus, type Place } from "./counter";
 import { QuestionAnswer } from "./question";
+import { useMedia, useTabRow } from "./tab-row";
 
 /** How often the ticket is read again when the worker reports no change: the hands' live states move on their own. */
 const POLL_MS = 5_000;
@@ -271,7 +272,12 @@ const TAB_OF: Record<ComponentPage, Tab> = { brief: "brief", tasks: "pieces", pl
 function Tabs({ run, now, place }: { run: RunDetail; now: number; place: Place }) {
   const [tab, setTab] = useState<Tab>("pieces");
   const focus = useFocus();
-  const wide = place === "full";
+  // Ensemble's pages put a side column next to their main one when wide: full screen, with room for both (a phone
+  // gets the one column, as the sidebar does). 861 px is where the ticket's own side column goes too (ticket.css).
+  const roomy = useMedia("(min-width: 861px)");
+  const wide = place === "full" && roomy;
+  // The flow diagram can open a tab past the edge of a narrow row: it scrolls into view.
+  const row = useTabRow(tab);
   const pieces = run.tasks.filter((task) => task.state !== "dropped").length || run.members.length;
   const reports = run.members.filter((member) => member.result).length;
   // A delegation foreman sums up each batch of reports: shown with them.
@@ -310,7 +316,7 @@ function Tabs({ run, now, place }: { run: RunDetail; now: number; place: Place }
   else body = <div className="atelier-panel s-legacy"><BriefPage run={run} now={now} wide={wide} /></div>;
   return (
     <div className="s-ticket-tabs">
-      <div className="s-tabs" role="tablist" aria-label={t("ticket.tabs")}>
+      <div ref={row} className="s-tabs" role="tablist" aria-label={t("ticket.tabs")}>
         {tabs.map((item) => <button key={item.value} type="button" role="tab" aria-selected={tab === item.value} onClick={() => setTab(item.value)}>{item.label}</button>)}
       </div>
       {focus.problem ? <p className="s-failed" role="alert">{focus.problem}</p> : null}

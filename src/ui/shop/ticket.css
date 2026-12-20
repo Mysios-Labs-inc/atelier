@@ -3,10 +3,11 @@
    the master (a brief, a question, a PR ready to merge). Nothing pulses. */
 .shop .s-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.s-ticket-page { display: grid; gap: 22px; }
+/* One column that may shrink below its content's widest row, so a narrow sidebar wraps it instead of growing. */
+.s-ticket-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
 .s-ticket-page.full { grid-template-columns: minmax(0, 1fr) 280px; align-items: start; }
 @media (max-width: 860px) { .s-ticket-page.full { grid-template-columns: minmax(0, 1fr); } }
-.s-ticket-main { display: grid; gap: 14px; min-width: 0; align-content: start; }
+.s-ticket-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; align-content: start; }
 
 /* The stub: a ticket with a notch on each side and a perforation above the punches. */
 .s-ticket {
@@ -24,7 +25,7 @@
 .s-ticket-crew { font-size: 12px; color: var(--s-muted); }
 .s-stamp { flex: none; font: 600 10.5px var(--s-mono); letter-spacing: .04em; text-transform: uppercase; color: var(--k); border: 1.5px solid var(--k); padding: 3px 7px; border-radius: 4px; transform: rotate(-3deg); white-space: nowrap; }
 .s-perf { border: 0; border-top: 2px dotted var(--s-line-strong); margin: 14px calc(var(--notch) * .6) 12px; }
-.s-punches { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.s-punches { container-type: inline-size; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
 .s-punch { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--s-muted); text-align: center; min-width: 0; }
 .s-punch > span:not(.s-sr) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shop.narrow .s-punch { font-size: 9.5px; gap: 4px; }
@@ -37,13 +38,21 @@
 .s-ticket.waits .s-punch.now b { border-color: var(--s-brass); background: color-mix(in srgb, var(--s-brass) 30%, transparent); }
 .s-punch.failed { color: var(--s-fail); font-weight: 600; }
 .s-punch.failed b { border: 1.5px solid var(--s-fail); background: color-mix(in srgb, var(--s-fail) 22%, transparent); }
+/* A phone (down to 320 px wide): smaller names. Too narrow even for those (a sidebar dragged to its narrowest): the
+   punches alone, each named on hover and for screen readers. */
+@container (max-width: 360px) {
+  .s-punch { font-size: 9.5px; gap: 4px; }
+}
+@container (max-width: 240px) {
+  .s-punch > span:not(.s-sr) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 .s-punch-note { margin: 10px 0 0; font-size: 12px; color: var(--s-soft); overflow-wrap: anywhere; }
 .s-punch-note.failed { color: var(--s-fail); }
 
 /* What waits on the master on this ticket: the same sheet as a counter card. */
 .s-wait-box { padding: 14px; border-radius: 10px; background: var(--s-sheet); display: grid; gap: 10px; }
 .s-wait-box h2 { margin: 0; font: 600 14px/1.35 var(--s-body); }
-.s-controls { display: grid; gap: 8px; }
+.s-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .s-mode { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--s-muted); }
 .s-mode select { font: inherit; font-size: 12.5px; color: var(--s-fg); background: var(--s-sunk); border: 1px solid var(--s-line); border-radius: 6px; padding: 4px 6px; }
 .s-left ul { margin: 4px 0 0; padding-left: 18px; font: 11.5px var(--s-mono); color: var(--s-muted); }
@@ -64,11 +73,14 @@
 .s-option-d { font-size: 12px; opacity: .82; overflow-wrap: anywhere; }
 
 /* Tabs and pieces. The selected tab is underlined in ink: brass is kept for what waits. */
-.s-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--s-line); margin: 4px 0 12px; overflow-x: auto; }
-.s-tabs button { border: 0; background: none; padding: 8px 10px; font-size: 13px; color: var(--s-muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+/* The row scrolls sideways when narrow (tab-row.ts), which clips what hangs out of it: its line is drawn inside it, so
+   the open tab's underline covers the line instead of being cut by it. */
+.s-tabs { display: flex; gap: 2px; box-shadow: inset 0 -1px var(--s-line); margin: 4px 0 12px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.s-tabs::-webkit-scrollbar { display: none; }
+.s-tabs button { flex: none; border: 0; background: none; padding: 8px 10px; font-size: 13px; color: var(--s-muted); cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
 .s-tabs button:hover { color: var(--s-fg); }
 .s-tabs button[aria-selected="true"] { color: var(--s-fg); border-bottom-color: var(--s-fg); }
-.s-pieces { display: grid; gap: 10px; }
+.s-pieces { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .s-pieces.full { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 860px) { .s-pieces.full { grid-template-columns: minmax(0, 1fr); } }
 .s-pcol h3 { margin: 0 0 8px; display: flex; justify-content: space-between; font: 600 12px var(--s-body); color: var(--s-muted); }
@@ -85,6 +97,10 @@
 
 /* Ensemble's pages inside the ticket keep their own layout; the panel skin gives them the shop's colours. */
 .s-legacy { background: transparent; }
+/* Full screen, the Messages side column sticks below the page's sticky head (app.tsx measures its height), and the
+   drawer clears a phone's notch when turned sideways. */
+.shop.full .r-board-aside { top: calc(var(--s-head-h, 57px) + 8px); }
+.shop .r-drawer { padding-right: env(safe-area-inset-right); padding-bottom: env(safe-area-inset-bottom); }
 .s-flow { display: grid; gap: 18px; }
 
 /* The side column. */

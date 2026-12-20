@@ -136,6 +136,6 @@ files and name roles, not models.
 | 1 | Method: the `atelier` omp plugin with the commission, prove, review and correct skills and the reviewer agent — done | Markdown |
 | 2 | Engine: the Atelier Orca plugin (a fork of Ensemble) with shipped presets, a global cap on hands, no permission skipping, and prove and review steps — done; run live end to end on a GitHub repository through PR, CI and merge | Code |
 | 3 | Board: what waits on the master (five first), hands against the cap, commissions in lanes by project, and the measures, in the engine's panel, the browser and `atelier board` | Code |
-| 4 | Reach: an always-on host and phone access | Setup |
+| 4 | Reach: an always-on host and phone access — the guide ([`REACH.md`](REACH.md)) and `scripts/check-host.sh` | Setup |
 
 Phases 0 and 1 deliver most of the value without any plugin code.

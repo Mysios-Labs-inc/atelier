@@ -18,6 +18,7 @@ omp supports.
 |---|---|
 | [`docs/ATELIER.md`](docs/ATELIER.md) | The house rules: roles, the eight rules, how a commission flows, what to measure |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | The design: five layers, the commission lifecycle, running several commissions at once, the roadmap |
+| [`docs/REACH.md`](docs/REACH.md) | An always-on host and your phone: `orca serve` as a service on Tailscale, and `scripts/check-host.sh` |
 | [`presets/`](presets/) | Commission presets (fix, feature, epic, review, debug, chore) as Ensemble team files |
 | [`config/`](config/) | Example omp role maps: Claude only, and Anthropic → Codex → Grok |
 | [`plugins/atelier/`](plugins/atelier/) | The omp plugin: skills and a reviewer agent for each step of a commission |
@@ -103,8 +104,8 @@ second commission ([atelier-sandbox#4](https://github.com/Mysios-Labs-inc/atelie
 went red on a CI-only rule: the plugin told the lead, the fix went back to the hand, the next push went
 green, and the plugin told the lead when the PR was merged on GitHub. The automatic rerun of an
 infrastructure failure has not run live. The board (phase 3) is built; its measures start from
-the CI events the runs still keep, then count every verdict and merge. Next: an always-on host and phone access; see
-[`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
+the CI events the runs still keep, then count every verdict and merge. For an always-on host and your phone, follow
+[`docs/REACH.md`](docs/REACH.md).
 
 ## Credits
 

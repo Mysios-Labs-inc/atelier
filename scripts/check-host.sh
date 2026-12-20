@@ -20,6 +20,7 @@ else
 fi
 
 echo "Orca"
+install="orca serve service install --pairing-address ${ip:-<tailscale ip>} --refuse-public"
 if ! command -v orca >/dev/null 2>&1; then
   bad "the orca command is missing" "install Orca, then Command palette → \"Install the orca command\""
 else
@@ -27,12 +28,13 @@ else
   if printf '%s' "$status" | grep -q '"installed": true' && printf '%s' "$status" | grep -q '"verdict": "running"'; then
     ok "orca serve runs as a service"
   else
-    bad "orca serve isn't running as a service" "orca serve service install --bind ${ip:-<tailscale ip>} --pairing-address ${ip:-<tailscale ip>} --refuse-public"
+    bad "orca serve isn't running as a service" "$install"
   fi
   unit="$HOME/Library/LaunchAgents/com.stablyai.orca.serve.plist"
   if [ -f "$unit" ]; then
-    if [ -n "$ip" ] && grep -q "<string>$ip</string>" "$unit"; then ok "the service listens on the tailnet address"; else bad "the service isn't bound to the tailnet address" "orca serve service install --bind ${ip:-<tailscale ip>} --pairing-address ${ip:-<tailscale ip>} --refuse-public"; fi
-    if grep -q '<string>--refuse-public</string>' "$unit"; then ok "the service refuses public addresses"; else bad "the service may accept public addresses" "orca serve service install --bind ${ip:-<tailscale ip>} --pairing-address ${ip:-<tailscale ip>} --refuse-public"; fi
+    if [ -n "$ip" ] && grep -q "<string>$ip</string>" "$unit"; then ok "clients are pointed at the tailnet address"; else bad "clients aren't pointed at the tailnet address" "$install"; fi
+    if grep -q '<string>--bind</string>' "$unit"; then bad "the service is pinned to one address and stops if it starts before that address is up" "$install"; fi
+    if grep -q '<string>--refuse-public</string>' "$unit"; then ok "the service refuses public addresses"; else bad "the service may accept public addresses" "$install"; fi
   fi
   if orca plugin list 2>/dev/null | grep -Eq '^mysios-labs-inc\.atelier .* running '; then ok "the Atelier engine runs"; else bad "the Atelier engine isn't running" "orca plugin install Mysios-Labs-inc/atelier@main (then approve it)"; fi
   devices=$(orca pair devices --json 2>/dev/null | grep -c '"deviceId"')

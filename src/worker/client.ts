@@ -3,13 +3,13 @@
 // with a request, waits for the foreman, confirms a brief, talks to the foreman and reads the ticket. Atelier's own
 // actions do the work, so a commission started here is the same as one started in Orca.
 //
-// Old names (`sessions`, `board`, `report`, `--team`) still work as hidden aliases through 1.0; 1.1 removes them.
+// The 1.0 names (`sessions`, `board`, `report`, `--team`) now fail with a message naming the new one.
 import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { DECIDE_NOW, waitTitle, type BoardView } from "../shared/board";
 import type { ShimRequest, ShimResponse } from "../shared/ipc";
-import { isPromptLanguage, isTeamMode, type TeamMode } from "../shared/modes";
+import { isPromptLanguage, RENAMED_MODE_WORDS, renamedName, type TeamMode } from "../shared/modes";
 import { modeOfWord, modeWord } from "../shared/presets-view";
 import { parseTeam, teamTitle } from "../shared/team";
 import type { LeadView, ProjectView, RunDetail, StartInput } from "../shared/views";
@@ -33,6 +33,7 @@ export interface ClientDeps {
 type Args = { words: string[]; flags: Record<string, string | true> };
 
 /** Flags that take a value: `--preset web`. The rest (`--open`, `--all`, `--wait`, `--no-roles`) are switches. */
+// `team` stays so `--team web` takes its value and is then refused, rather than misparsing.
 const VALUED: ReadonlySet<string> = new Set(["team", "preset", "mode", "language", "worktree", "timeout", "name"]);
 
 /** The command line after the command: `--name value`, `--name=value`, `--flag`, and the rest as words. */
@@ -257,16 +258,25 @@ function reportLines(run: RunDetail): string[] {
   return lines;
 }
 
+/** The message for a mode word renamed in 1.0 (`team`, `delegation`), else null. */
+function renamedMode(word: string | undefined): string | null {
+  const now = word ? renamedName(RENAMED_MODE_WORDS, word.toLowerCase()) : null;
+  return now ? `"${word}" was renamed to "${now}" in 1.0.` : null;
+}
+
 /** Runs one `atelier` command. */
 export async function handleClient(request: ShimRequest, deps: ClientDeps): Promise<ShimResponse> {
   const { api } = deps;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const now = deps.now ?? Date.now;
-  // The 1.0 names of three commands; hidden from help, and 1.1 removes them.
-  const OLD_COMMANDS: Record<string, string> = { sessions: "commissions", board: "counter", report: "ticket" };
+  // Three commands renamed in 1.0: an old name fails with a message naming the new one, without running.
+  const RENAMED: Readonly<Record<string, string>> = { sessions: "commissions", board: "counter", report: "ticket" };
   const typed = request.command.trim().toLowerCase();
-  const command = OLD_COMMANDS[typed] ?? typed;
+  const renamed = renamedName(RENAMED, typed);
+  if (renamed) return fail(`"${typed}" was renamed to "${renamed}" in 1.0.`);
+  const command = typed;
   const { words, flags } = parseArgs(request.input);
+  if (flags.team !== undefined) return fail('"--team" was renamed to "--preset" in 1.0.');
 
   const leads = async () => (await api.state()).leads;
   const lead = async (given: string | undefined) => pickLead(await leads(), given);
@@ -359,8 +369,14 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
     if (!given) return fail(`Usage: ${CLIENT_BIN} presets rm <name|id>`);
     const presets = await api.presets();
     const found = presets.find((entry) => entry.id === given) ?? presets.find((entry) => teamTitle(entry.team).toLowerCase() === given.toLowerCase());
-    if (!found) return fail(`No preset "${given}" (name it in full, or by id). Presets: ${presets.map((entry) => `"${teamTitle(entry.team)}" (${entry.id})`).join(", ") || "none"}.`);
-    await api.deletePreset({ id: found.id });
+    if (!found) {
+      // A stored entry this version can't read is not listed, but the Presets screen shows its id: delete by that id.
+      const gone = await api.deletePreset({ id: given });
+      if (gone.ok) return ok([`Deleted the stored preset ${given}, which this version of Atelier could not read.`], { deleted: { id: given, name: null } });
+      return fail(`No preset "${given}" (name it in full, or by id). Presets: ${presets.map((entry) => `"${teamTitle(entry.team)}" (${entry.id})`).join(", ") || "none"}.`);
+    }
+    const removed = await api.deletePreset({ id: found.id });
+    if (!removed.ok) return fail(`The preset "${teamTitle(found.team)}" (${found.id}) was already deleted.`);
     const name = teamTitle(found.team);
     return ok([`Deleted the preset "${name}" (${found.id}). Commissions started from it keep their copy of it.`], { deleted: { id: found.id, name } });
   };
@@ -381,7 +397,8 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
         if (!project.teams.length) lines.push("  no project preset yet");
       }
       if (state.presets.length) lines.push("", "Presets:", ...state.presets.map((preset) => `  ${teamTitle(preset.team)} (${preset.id}) · ${modeWord(preset.team.mode)}`));
-      return ok(lines.length ? lines : ["Orca has no projects yet."], { projects: state.projects, presets: state.presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: modeWord(preset.team.mode) })) });
+      if (state.pluginReady.problems.length) lines.push("", "Problems:", ...state.pluginReady.problems.map((problem) => `  ${problem}`));
+      return ok(lines.length ? lines : ["Orca has no projects yet."], { projects: state.projects, presets: state.presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: modeWord(preset.team.mode) })), presetsProblem: state.presetsProblem, problems: state.pluginReady.problems });
     }
 
     case "presets": {
@@ -389,8 +406,11 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       if (action === "save") return savePresetFile(rest.join(" ").trim());
       if (action === "rm") return removePreset(rest.join(" ").trim());
       if (action) return fail(`Unknown presets command "${action}": use \`${CLIENT_BIN} presets\`, \`presets save <project preset>\` or \`presets rm <name|id>\`.`);
-      const { presets } = await api.state();
-      return ok(presets.length ? presets.map(presetLine) : [`No presets yet. Save one from the Presets screen, or with \`${CLIENT_BIN} presets save <project preset>\`.`], {
+      const { presets, presetsProblem, unreadablePresets } = await api.state();
+      if (presetsProblem) return fail(presetsProblem);
+      const unreadableLines = unreadablePresets.map((entry) => `${entry.name ?? "unnamed"}${entry.id ? ` (${entry.id})` : ""} · this version of Atelier can't read it (${entry.why})${entry.id ? `; remove it with \`${CLIENT_BIN} presets rm ${entry.id}\`` : ""}`);
+      return ok(presets.length || unreadableLines.length ? [...presets.map(presetLine), ...unreadableLines] : [`No presets yet. Save one from the Presets screen, or with \`${CLIENT_BIN} presets save <project preset>\`.`], {
+        unreadable: unreadablePresets,
         presets: presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: modeWord(preset.team.mode), lead: preset.team.lead, roles: preset.team.roles.map((role) => ({ name: role.name, agent: role.agent, model: role.model })), candidates: preset.team.candidates.map((entry) => ({ name: entry.name, agent: entry.agent, model: entry.model })) })),
       });
     }
@@ -428,17 +448,14 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       const { project, path } = place;
       // A flag given without its value (`--mode --wait`) is a mistake, not a default: a bare --worktree would start in
       // the checkout itself.
-      const bare = ["preset", "team", "mode", "language", "worktree"].find((name) => flags[name] === true);
+      const bare = ["preset", "mode", "language", "worktree"].find((name) => flags[name] === true);
       if (bare) return fail(`--${bare} takes a value.`);
       const mode = text(flags.mode);
-      // The words are shared and solo; the stored names team and delegation still work (1.1 stops accepting them).
-      const chosenMode = mode ? modeOfWord(mode) ?? (isTeamMode(mode) ? mode : null) : null;
-      if (mode && !chosenMode) return fail("--mode takes auto, shared, solo or none.");
+      const chosenMode = mode ? modeOfWord(mode) : null;
+      if (mode && !chosenMode) return fail(renamedMode(mode) ?? "--mode takes auto, shared, solo or none.");
       const language = text(flags.language);
       if (language && !isPromptLanguage(language)) return fail("--language takes zh or en.");
-      // --team is the 1.0 name of --preset (it took only project presets and then stored ones, as --preset does now); 1.1 removes it.
-      if (flags.preset !== undefined && flags.team !== undefined) return fail("Give --preset once (--team is its old name).");
-      const given = flags.preset ?? flags.team;
+      const given = flags.preset;
       const wanted = text(given);
       if (given !== undefined && !wanted) return fail("--preset takes a preset's name or id (`atelier projects` and `atelier presets` list them).");
       // The preset, in this order: a project preset of the project (by name or path), a stored preset (by id, name or
@@ -458,16 +475,20 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
         team = { kind: "named", name: named, root: project.path, ...(picked && typeof picked !== "string" ? { presetId: picked.id } : {}) };
       } else {
         const chosen = wanted ?? (project.teams.length === 1 ? project.teams[0]!.file : state.settings.defaultTeam || undefined);
-        const storedNames = state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none";
+        const storedNames = state.presetsProblem ? `could not be read (${state.presetsProblem})` : state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none";
         if (!chosen) return fail(`${project.name} has ${project.teams.length ? `${project.teams.length} project presets` : "no project preset"}: name one with --preset (project presets: ${project.teams.map((team) => team.title).join(", ") || "none"}; presets: ${storedNames}).`);
         const key = chosen.toLowerCase();
         file = project.teams.find((team) => team.file === chosen || team.title.toLowerCase() === key || team.file.toLowerCase().endsWith(`/${key}.team.json`));
         // Before 1.0, --preset named a stored preset only: a --preset name that is also an unrelated stored preset is
         // asked again, not decided by the order. A project preset copied from that stored preset is the project's
-        // version of it, and --team always meant the project's file.
+        // version of it.
         const twin = file && text(flags.preset) && !chosen.includes("/") ? state.presets.find((entry) => entry.id === chosen || teamTitle(entry.team).toLowerCase() === key) : undefined;
         if (file && twin && file.presetId !== twin.id) return fail(`"${chosen}" is both a project preset (${file.file}) and a stored preset (${twin.id}): name the project preset by its file, or the stored one by its id.`);
         let picked: (typeof state.presets)[number] | string | undefined;
+        // The stored presets could not be read, or this one can't be by this version: say why, not that it does not exist.
+        if (!file && state.presetsProblem) return fail(state.presetsProblem);
+        const stuck = file ? undefined : state.unreadablePresets.find((entry) => entry.id === chosen || entry.name?.toLowerCase() === key);
+        if (stuck) return fail(`This version of Atelier can't read the stored preset "${stuck.name ?? stuck.id}" (${stuck.why}).`);
         if (!file) {
           picked = pickPreset(state.presets, chosen);
           preset = typeof picked === "string" ? undefined : picked;
@@ -530,9 +551,8 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       const [given, mode] = words;
       const found = await lead(given);
       if (typeof found === "string") return fail(found);
-      // The words are shared and solo; the stored names team and delegation still work (1.1 stops accepting them).
-      const chosen = modeOfWord(mode) ?? (isTeamMode(mode) ? mode : null);
-      if (!chosen) return fail(`Usage: ${CLIENT_BIN} mode <foreman> <auto|shared|solo|none>`);
+      const chosen = modeOfWord(mode);
+      if (!chosen) return fail(renamedMode(mode) ?? `Usage: ${CLIENT_BIN} mode <foreman> <auto|shared|solo|none>`);
       const result = await api.setMode({ terminalId: found.terminalId, mode: chosen });
       return result.ok ? ok([`The commission runs in ${modeWord(chosen)} mode now.`], result) : fail(result.error ?? "The mode could not be changed.");
     }

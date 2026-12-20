@@ -64,7 +64,7 @@ export function isTeamMode(value: unknown): value is TeamMode {
 /** The command agents run; the plugin puts it on their PATH. */
 export const TEAM_BIN = "atelier-team";
 
-/** Foreman commands, as agents type them. The old names (`delegate`, `tasks`) still work: see COMMAND_ALIASES. */
+/** Foreman commands, as agents type them. */
 export const LEAD_TOOLS = {
   status: `${TEAM_BIN} status`,
   role: `${TEAM_BIN} role`,
@@ -81,7 +81,7 @@ export const LEAD_TOOLS = {
   ask: `${TEAM_BIN} ask`,
 } as const;
 
-/** Hand commands, as agents type them. The old name (`task`) still works: see COMMAND_ALIASES. */
+/** Hand commands, as agents type them. */
 export const MEMBER_TOOLS = {
   read: `${TEAM_BIN} read`,
   post: `${TEAM_BIN} post`,
@@ -90,8 +90,12 @@ export const MEMBER_TOOLS = {
   report: `${TEAM_BIN} report`,
 } as const;
 
-/** The 1.0 command names an agent started before the update still calls. Hidden from help; 1.1 removes them. */
-export const COMMAND_ALIASES: Readonly<Record<string, string>> = { delegate: "hand", tasks: "pieces", task: "piece" };
+/** The atelier-team commands renamed in 1.0, by their old name: an old name fails with a message naming the new one. */
+export const RENAMED_COMMANDS: Readonly<Record<string, string>> = { delegate: "hand", tasks: "pieces", task: "piece" };
+/** The mode words renamed in 1.0 (still the stored names of the modes), by their old name. */
+export const RENAMED_MODE_WORDS: Readonly<Record<string, string>> = { team: "shared", delegation: "solo" };
+/** The new name of an old one in `table`, else null. Own keys only, so a word like "constructor" is no old name. */
+export const renamedName = (table: Readonly<Record<string, string>>, old: string): string | null => (Object.hasOwn(table, old) ? table[old]! : null);
 
 /** Prefix of every message the plugin types into an agent, so they can be told from the user's own. */
 export const PLUGIN_MESSAGE_PREFIX = "[atelier]";

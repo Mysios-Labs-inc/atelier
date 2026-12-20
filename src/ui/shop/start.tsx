@@ -40,13 +40,15 @@ export function PresetChoice({ card, on, onPick }: { card: PresetCard; on: boole
     <button type="button" className={`s-preset-pick${on ? " on" : ""}`} aria-pressed={on} disabled={blocked} onClick={onPick}>
       <span className="s-preset-head">
         <b>{card.name}</b>
-        <span className="s-chip">{t(`presets.mode.${card.mode}`)}</span>
+        {card.unreadable ? null : <span className="s-chip">{t(`presets.mode.${card.mode}`)}</span>}
       </span>
-      <span className="s-preset-who">
-        <ProviderMark agent={card.foreman.agent} model={card.foreman.model} className="s-preset-mark" />
-        <span>{t("presets.foreman", { who: [card.foreman.agent, card.foreman.model].filter(Boolean).join(" ") })}</span>
-        <span>· {t("presets.hands", { count: card.hands.length })}</span>
-      </span>
+      {card.unreadable ? null : (
+        <span className="s-preset-who">
+          <ProviderMark agent={card.foreman.agent} model={card.foreman.model} className="s-preset-mark" />
+          <span>{t("presets.foreman", { who: [card.foreman.agent, card.foreman.model].filter(Boolean).join(" ") })}</span>
+          <span>· {t("presets.hands", { count: card.hands.length })}</span>
+        </span>
+      )}
       {card.project ? <span className="s-note">{t("presets.inProject", { project: card.project })}</span> : null}
       {blocked ? <span className="s-failed">{card.problems[0]}</span> : null}
     </button>

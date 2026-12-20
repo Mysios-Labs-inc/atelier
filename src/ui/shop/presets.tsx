@@ -44,7 +44,9 @@ function CardActions({ card, sidebar, onChanged }: { card: PresetCard; sidebar: 
       </div>
     );
   }
-  const id = card.id!;
+  // An entry this version can't read has no team to edit, copy or rename: it can only go, and only when it has an id.
+  const id = card.id;
+  if (!id) return problem ? <p className="s-failed" role="alert">{problem}</p> : null;
   if (renaming !== null) {
     const save = () => report(
       call("renamePreset", { id, name: renaming }).then((result) => {
@@ -68,8 +70,17 @@ function CardActions({ card, sidebar, onChanged }: { card: PresetCard; sidebar: 
     return (
       <div className="s-confirm">
         <span>{t("presets.deleteAsk", { name: card.name })}</span>
-        <button type="button" className="s-btn danger sm" onClick={() => report(call("deletePreset", { id }), () => { setDeleting(false); onChanged(); })}>{t("presets.delete")}</button>
+        {/* Deleted meanwhile (from the CLI or another window) is deleted all the same. */}
+        <button type="button" className="s-btn danger sm" onClick={() => report(call("deletePreset", { id }).then((result) => (result.ok || result.error === "missing" ? { ok: true } : result)), () => { setDeleting(false); onChanged(); })}>{t("presets.delete")}</button>
         <button type="button" className="s-btn sm" onClick={() => setDeleting(false)}>{t("shop.cancel")}</button>
+        {problem ? <p className="s-failed" role="alert">{problem}</p> : null}
+      </div>
+    );
+  }
+  if (card.unreadable) {
+    return (
+      <div className="s-acts">
+        <button type="button" className="s-link quiet" onClick={() => setDeleting(true)}>{t("presets.delete")}</button>
         {problem ? <p className="s-failed" role="alert">{problem}</p> : null}
       </div>
     );
@@ -103,6 +114,16 @@ function CardActions({ card, sidebar, onChanged }: { card: PresetCard; sidebar: 
 }
 
 function Card({ card, place, sidebar, onStart, onChanged }: { card: PresetCard; place: Place; sidebar?: SidebarPresets; onStart(key: string): void; onChanged(): void }) {
+  // An entry this version can't read has no mode, foreman or hands to show: its name, why, and delete.
+  if (card.unreadable) {
+    return (
+      <article className="s-preset" aria-label={card.name}>
+        <div className="s-preset-head"><b>{card.name}</b></div>
+        <ul className="s-preset-problems">{card.problems.map((problem) => <li key={problem} className="s-failed">{problem}</li>)}</ul>
+        {sidebar ? <CardActions card={card} sidebar={sidebar} onChanged={onChanged} /> : null}
+      </article>
+    );
+  }
   return (
     <article className="s-preset" aria-label={card.name}>
       <div className="s-preset-head">

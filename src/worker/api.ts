@@ -28,7 +28,7 @@ import { isChatHandle, surfaceOf, type Surface } from "../shared/agents";
 import { LaunchRefused } from "./adapter";
 import { advance, endLeadSession, resolveModel } from "./collab";
 import { newLaunchId, type LeadSession, type MemberSession, type Store, type TeamSource } from "./store";
-import { readPresets, saveTeamFile, teamFiles, teamOfLead, updatePresets } from "./teams";
+import { cannotRead, readPresets, readPresetsOrProblem, readPresetStore, saveTeamFile, teamFiles, teamOfLead, updatePresets } from "./teams";
 import { modelChoices } from "./model-choices";
 import { baseName, isWslPath } from "../shared/paths";
 import { OrcaModels } from "./orca-models";
@@ -260,6 +260,8 @@ export function createApi(deps: ApiDeps) {
     const agents = focusedId ? await adapter.listAgents(focusedId) : [];
     for (const row of agents) if (row.terminalId && !adapter.agents.has(row.terminalId)) adapter.agents.set(row.terminalId, { ...row, terminalId: row.terminalId, workspaceId: focusedId, at: Date.now() });
     const leads = await Promise.all(store.leads().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 40).map((lead) => leadView({ ...deps, live: liveState }, lead)));
+    // The sidebar still opens when the stored presets can't be read; the problem shows with the plugin's others.
+    const presetRead = await readPresetsOrProblem(orca);
     const inFocus = (lead: LeadView) => (focusedPath ? lead.path === focusedPath : false);
     leads.sort((a, b) => Number(inFocus(b)) - Number(inFocus(a)) || Number(a.ended) - Number(b.ended) || b.createdAt.localeCompare(a.createdAt));
     return {
@@ -277,10 +279,12 @@ export function createApi(deps: ApiDeps) {
       leads,
       planners: store.planners().filter((job) => job.root === focusedPath).sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 5),
       projects: projectList,
-      presets: await readPresets(orca),
+      presets: presetRead.presets,
+      presetsProblem: presetRead.problem,
+      unreadablePresets: presetRead.unreadable.map(({ id, name, why }) => ({ id, name, why })),
       settings,
       locale: deps.locale(),
-      pluginReady: { cli: adapter.cliPath !== null, problems: deps.problems() },
+      pluginReady: { cli: adapter.cliPath !== null, problems: presetRead.problem ? [...deps.problems(), presetRead.problem] : deps.problems() },
     };
   }
 
@@ -409,8 +413,12 @@ export function createApi(deps: ApiDeps) {
       const titlesOf = (list: { file: string; title: string }[]) => list.map((entry) => entry.title).join(", ") || "none";
       const seen = new Set<string>();
       const all = lists.flat().filter((entry) => !seen.has(entry.file) && seen.add(entry.file));
-      const presets = (await readPresets(orca)).map((entry) => teamTitle(entry.team)).join(", ") || "none";
+      const stored = await readPresetStore(orca);
+      const presets = stored.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none";
       const project = baseName(choice.root);
+      // A stored entry this version can't read, by name or id: say so, not that there is no such preset.
+      const stuck = wanted ? stored.unreadable.find((entry) => entry.id === wanted || entry.name?.toLowerCase() === wanted.toLowerCase()) : undefined;
+      if (stuck) throw new Error(cannotRead(stuck));
       if (wanted) throw new Error(`No preset "${wanted}" for ${project}. Project presets: ${titlesOf(all)}; presets: ${presets}.`);
       throw new Error(`${project} has ${here.length ? `${here.length} project presets` : "no project preset"}: name one with --preset (project presets: ${titlesOf(here)}; presets: ${presets}).`);
     }
@@ -975,10 +983,11 @@ export function createApi(deps: ApiDeps) {
     }
   }
 
-  const dock = createDock({ gh: deps.dockGh ?? liveGh, store, get dir() { return store.dir; }, projects, presets: () => readPresets(orca), start, log: (message) => deps.log?.(message) });
+  // Strict: a failed project list fails the read, so the lanes keep what they showed and say why, not vanish.
+  const dock = createDock({ gh: deps.dockGh ?? liveGh, store, get dir() { return store.dir; }, projects: () => projects(true), presets: () => readPresets(orca), start, log: (message) => deps.log?.(message) });
   const commissions = createCommission({
     projects: () => projects(true),
-    presets: () => readPresets(orca),
+    presets: () => readPresetStore(orca),
     start,
     // In the project's checkout, or a new worktree of it (whose lead names the project).
     foremanSince: (sinceMs, path) => store.leads().find((lead) => Date.parse(lead.createdAt) >= sinceMs && (lead.path === path || lead.projectName === baseName(path)))?.terminalId ?? null,
@@ -1101,8 +1110,13 @@ export function createApi(deps: ApiDeps) {
       const opened = await openFileAt(root, file);
       return opened.ok ? { ok: true as const, file } : { ok: false as const, error: opened.error ?? "Orca could not open the preset." };
     },
-    deletePreset: async ({ id }: { id: string }) => {
-      await updatePresets(orca, (list) => ({ presets: list.filter((item) => item.id !== id), result: undefined }));
+    /** Deletes the stored preset with this id, also one this version can't read; "missing": none has it (gone already). */
+    deletePreset: async ({ id }: { id: string }): Promise<{ ok: true } | { ok: false; error: "missing" }> => {
+      const found = await updatePresets(orca, (list, unreadable) => {
+        const has = list.some((item) => item.id === id) || unreadable.some((entry) => entry.id === id);
+        return { presets: has ? list.filter((item) => item.id !== id) : null, result: has, drop: id };
+      });
+      if (!found) return { ok: false, error: "missing" };
       await presetEdits.forget(id);
       return { ok: true };
     },

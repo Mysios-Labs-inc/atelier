@@ -34,9 +34,9 @@ Everything the team does is recorded as a **data flow**: who wrote into which pa
 
 ### Screenshots
 
-**Piece board** of a commission (Kanban by state, role filter, plans and sent-back pieces, the piece's history):
+**Pieces** of a commission by stage (waiting, building, in CI, done), each with its hand, its plan and the files it holds:
 
-![Task board in Kanban columns To do, In progress, Done and Dropped, with plan approval and sent-back badges](images/task-board.png)
+![A commission's pieces in four columns, Waiting, Building, In CI and Done, each piece with its hand, plan state and held files](images/pieces.png)
 
 **The ticket in the light theme**: a commission in CI, with a red PR and the failing step on its piece:
 
@@ -96,7 +96,7 @@ atelier counter --browser          # what waits on you, across every commission,
 atelier commissions | status <foreman> | mode <foreman> <auto|shared|solo|none> | end <foreman>
 ```
 
-`start` takes `--preset`, which looks a name up in this order: a project preset of the project (its name or its `.agents/teams/…` path), then a stored preset (its id, its name in any case, or a unique start of its name). A name that is both a project preset and an unrelated stored preset is refused, so give the file or the id; a project preset copied from that stored preset is used. A stored preset works in any project, even one without a project preset. Also `--mode auto|shared|solo|none`, `--language` and `--worktree <name>` (a new bench; a project preset the project's checkout does not have, such as one merged on the remote but not pulled yet, is looked up in the new bench, and a preset found in neither removes the bench again). Without `--preset` it uses the project's only project preset, else the "Default preset" setting; `<foreman>` is the id `start` prints, and a prefix is enough. Add `--json` to any command for JSON. Commissions started this way are ordinary commissions: they show on the counter and on their ticket. The 0.x names `sessions`, `board`, `report`, `--team` and the mode names `team` and `delegation` still work through 1.0.
+`start` takes `--preset`, which looks a name up in this order: a project preset of the project (its name or its `.agents/teams/…` path), then a stored preset (its id, its name in any case, or a unique start of its name). A name that is both a project preset and an unrelated stored preset is refused, so give the file or the id; a project preset copied from that stored preset is used. A stored preset works in any project, even one without a project preset. Also `--mode auto|shared|solo|none`, `--language` and `--worktree <name>` (a new bench; a project preset the project's checkout does not have, such as one merged on the remote but not pulled yet, is looked up in the new bench, and a preset found in neither removes the bench again). Without `--preset` it uses the project's only project preset, else the "Default preset" setting; `<foreman>` is the id `start` prints, and a prefix is enough. Add `--json` to any command for JSON. Commissions started this way are ordinary commissions: they show on the counter and on their ticket.
 
 `presets save <project preset>` keeps a project preset as a stored preset, from the terminal: the path is relative to where you run it (or absolute), the file is checked as the Presets screen checks it (an invalid one is refused with its problems), and a preset of the same name (`--name`, else the preset's name, else the file's) is updated instead of added twice. `--no-roles` leaves out the fixed roles, whose folders belong to one project, and keeps the foreman and the candidates. `presets rm` deletes a stored preset named in full or by id; commissions started from it keep their copy of it.
 
@@ -253,13 +253,13 @@ atelier counter --browser          # 在浏览器标签页里查看所有委托�
 atelier commissions | status <foreman> | mode <foreman> <auto|shared|solo|none> | end <foreman>
 ```
 
-`start` 用 `--preset` 按这个顺序查找名称：先找项目里的项目预设（名称或 `.agents/teams/…` 路径），再找已保存的预设（id、不区分大小写的名称，或能唯一区分的名称开头）。已保存的预设在任何项目里都能用，没有项目预设的项目也可以。另外支持 `--mode auto|shared|solo|none`、`--language` 和 `--worktree <名称>`（新建工作台；项目检出目录里没有的项目预设，比如已合并到远端但还没拉取的，会到新工作台里查找，两处都没有时会把新工作台删掉）。不带 `--preset` 时用项目里唯一的项目预设，否则用「默认预设」设置；`<foreman>` 是 `start` 打印的 id，写前缀即可。任何命令加 `--json` 输出 JSON。这样开始的委托就是普通委托：会显示在柜台和它的工单上。0.x 的名称 `sessions`、`board`、`report`、`--team` 以及模式名 `team`、`delegation` 在 1.0 期间仍然可用。
+`start` 用 `--preset` 按这个顺序查找名称：先找项目里的项目预设（名称或 `.agents/teams/…` 路径），再找已保存的预设（id、不区分大小写的名称，或能唯一区分的名称开头）。已保存的预设在任何项目里都能用，没有项目预设的项目也可以。另外支持 `--mode auto|shared|solo|none`、`--language` 和 `--worktree <名称>`（新建工作台；项目检出目录里没有的项目预设，比如已合并到远端但还没拉取的，会到新工作台里查找，两处都没有时会把新工作台删掉）。不带 `--preset` 时用项目里唯一的项目预设，否则用「默认预设」设置；`<foreman>` 是 `start` 打印的 id，写前缀即可。任何命令加 `--json` 输出 JSON。这样开始的委托就是普通委托：会显示在柜台和它的工单上。
 
 `presets save <项目预设>` 在终端里把项目预设存为预设：路径相对于运行命令的目录（也可写绝对路径），文件按「预设」界面的规则校验（不合格会被拒绝并列出问题），已有同名预设（名称取 `--name`，否则取预设名，再否则取文件名）时更新它而不是再加一个。`--no-roles` 不保存固定角色（它们的目录只属于一个项目），保留工头和候选帮手。`presets rm` 删除按完整名称或 id 指定的预设；已用它开始的委托保留自己的副本。
 
 ### 原理
 
-Orca 插件不能给 agent 加工具，所以插件通过 `agent.launch.before` 钩子把一个命令 `atelier-team` 放进 Orca 启动的每个 agent 的 PATH。工头运行 `atelier-team status`、`atelier-team hand '<json>'`、`brief`、`kickoff`、`wait`……，帮手运行 `read`、`task`、`post`、`claim`、`report`。每次调用经 Unix socket 发给插件的 worker，worker 按调用者所在的 Orca 终端（`ORCA_TERMINAL_HANDLE`）识别身份。socket 放在只有你本人能打开的 `~/.orca-ensemble` 目录里（Windows 上是命名管道），`atelier-team` 和 `atelier` 只连接属于你本人的 socket，同一台机器上的其他用户无法冒充插件。`atelier-team help [命令]` 列出命令和 JSON 字段。
+Orca 插件不能给 agent 加工具，所以插件通过 `agent.launch.before` 钩子把一个命令 `atelier-team` 放进 Orca 启动的每个 agent 的 PATH。工头运行 `atelier-team status`、`atelier-team hand '<json>'`、`brief`、`kickoff`、`wait`……，帮手运行 `read`、`piece`、`post`、`claim`、`report`。每次调用经 Unix socket 发给插件的 worker，worker 按调用者所在的 Orca 终端（`ORCA_TERMINAL_HANDLE`）识别身份。socket 放在只有你本人能打开的 `~/.orca-ensemble` 目录里（Windows 上是命名管道），`atelier-team` 和 `atelier` 只连接属于你本人的 socket，同一台机器上的其他用户无法冒充插件。`atelier-team help [命令]` 列出命令和 JSON 字段。
 
 - 帮手用 `orca agent launch`（图形界面或终端、角色的模型和推理强度）启动在工头的检出目录里；启动钩子把每次启动和它的终端对应起来，并以追加系统提示的方式给 Claude 常驻指令（其他 agent 在第一条消息里收到）。
 - 给空闲 agent 的消息用 `orca terminal send` 输入，绝不打断进行中的回合；给忙碌 agent 的消息会附在它下一次 `atelier-team` 命令的输出里。

@@ -75,14 +75,70 @@ export async function saveTeamFile(root: string, team: Team, file?: string): Pro
 
 const PRESETS_KEY = "presets";
 
-export async function readPresets(orca: OrcaWorker): Promise<Preset[]> {
-  const value = await orca.storage.get(PRESETS_KEY).catch(() => null);
-  const list = Array.isArray(value) ? value : [];
-  return list.flatMap((entry) => {
-    const parsed = PresetSchema.safeParse(entry);
-    return parsed.success ? [parsed.data] : [];
-  });
+/** A stored entry this version of Atelier can't read. It is written back as it is on every change, so no change loses
+ *  it, and the Presets screen lists it with why. */
+export interface UnreadablePreset {
+  id: string | null;
+  name: string | null;
+  why: string;
+  entry: unknown;
 }
+
+const textField = (entry: unknown, key: string): string | null => {
+  if (!entry || typeof entry !== "object" || !(key in entry)) return null;
+  const value: unknown = Reflect.get(entry, key);
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+};
+
+/**
+ * Everything stored under the presets key. A storage read that fails rejects: taken as "no presets", the screens would
+ * show none and the next change (a save, a rename, the shipped presets added at start) would write the list back
+ * without them.
+ */
+export async function readPresetStore(orca: OrcaWorker): Promise<{ presets: Preset[]; unreadable: UnreadablePreset[] }> {
+  let value: unknown;
+  try {
+    value = await orca.storage.get(PRESETS_KEY);
+  } catch (error) {
+    throw new Error(`Could not read the stored presets: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (value === null || value === undefined) return { presets: [], unreadable: [] };
+  if (!Array.isArray(value)) throw new Error("The stored presets are not a list, so Atelier leaves them as they are and changes none.");
+  const presets: Preset[] = [];
+  const unreadable: UnreadablePreset[] = [];
+  for (const entry of value) {
+    const parsed = PresetSchema.safeParse(entry);
+    if (parsed.success) {
+      presets.push(parsed.data);
+      continue;
+    }
+    const issue = parsed.error.issues[0];
+    const team: unknown = entry && typeof entry === "object" && "team" in entry ? Reflect.get(entry, "team") : null;
+    unreadable.push({
+      id: textField(entry, "id"),
+      name: textField(team, "name"),
+      why: issue ? `${issue.path.join(".") || "the entry"}: ${issue.message}` : "it does not match a preset",
+      entry,
+    });
+  }
+  return { presets, unreadable };
+}
+
+/** The stored presets this version can read; rejects when storage can't be read (see readPresetStore). */
+export async function readPresets(orca: OrcaWorker): Promise<Preset[]> {
+  return (await readPresetStore(orca)).presets;
+}
+
+/** The stored presets, or why storage could not be read: for the places that go on without them and say why. */
+export function readPresetsOrProblem(orca: OrcaWorker): Promise<{ presets: Preset[]; unreadable: UnreadablePreset[]; problem: string | null }> {
+  return readPresetStore(orca).then(
+    (stored) => ({ ...stored, problem: null }),
+    (error: unknown) => ({ presets: [], unreadable: [], problem: error instanceof Error ? error.message : String(error) }),
+  );
+}
+
+/** Why a stored entry this version can't read was not used. */
+export const cannotRead = (entry: UnreadablePreset) => `This version of Atelier can't read the stored preset "${entry.name ?? entry.id ?? "unnamed"}" (${entry.why})`;
 
 export async function writePresets(orca: OrcaWorker, presets: readonly Preset[]): Promise<void> {
   await orca.storage.set(PRESETS_KEY, toJson(presets.map((preset) => PresetSchema.parse(preset))));
@@ -94,11 +150,16 @@ let presetQueue: Promise<unknown> = Promise.resolve();
 /**
  * Changes the presets one change at a time: `change` gets the stored list and returns the list to store (null: no
  * write) and what the caller gets back. Every preset write goes through here (the panel, the CLI, an editor's save).
+ * Entries this version can't read are written back unchanged, except the one whose id is `drop`.
  */
-export function updatePresets<T>(orca: OrcaWorker, change: (list: Preset[]) => { presets: Preset[] | null; result: T }): Promise<T> {
+export function updatePresets<T>(orca: OrcaWorker, change: (list: Preset[], unreadable: readonly UnreadablePreset[]) => { presets: Preset[] | null; result: T; drop?: string }): Promise<T> {
   const next = presetQueue.catch(() => undefined).then(async () => {
-    const { presets, result } = change(await readPresets(orca));
-    if (presets) await writePresets(orca, presets);
+    const stored = await readPresetStore(orca);
+    const { presets, result, drop } = change(stored.presets, stored.unreadable);
+    if (presets) {
+      const kept = stored.unreadable.filter((entry) => drop === undefined || entry.id !== drop).map((entry) => entry.entry);
+      await orca.storage.set(PRESETS_KEY, [...toJson(presets.map((preset) => PresetSchema.parse(preset))), ...kept]);
+    }
     return result;
   });
   presetQueue = next;
@@ -114,7 +175,14 @@ const SEEDED_KEY = "seededPresets";
  * added again; one whose name a stored preset already has is left out for good, so the user's own preset wins.
  */
 export async function seedPresets(orca: OrcaWorker, folder: string): Promise<{ added: string[]; skipped: string[] }> {
-  const stored = await orca.storage.get(SEEDED_KEY).catch(() => null);
+  // Read strictly: taken as "none added yet", a failed read would bring back the shipped presets the user deleted.
+  let stored: unknown;
+  try {
+    stored = await orca.storage.get(SEEDED_KEY);
+  } catch (error) {
+    throw new Error(`Could not read which shipped presets were already added: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (stored !== null && stored !== undefined && !Array.isArray(stored)) throw new Error("The list of shipped presets already added is not a list, so none is added.");
   const seeded = new Set(Array.isArray(stored) ? stored.filter((entry): entry is string => typeof entry === "string") : []);
   const shipped: Team[] = [];
   for (const name of (await readdir(folder).catch(() => [] as string[])).filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
@@ -122,8 +190,9 @@ export async function seedPresets(orca: OrcaWorker, folder: string): Promise<{ a
     if (parsed.ok && !seeded.has(teamTitle(parsed.team))) shipped.push(parsed.team);
   }
   if (!shipped.length) return { added: [], skipped: [] };
-  const outcome = await updatePresets(orca, (list) => {
-    const taken = new Set(list.map((preset) => teamTitle(preset.team).toLowerCase()));
+  const outcome = await updatePresets(orca, (list, unreadable) => {
+    // A stored entry this version can't read still holds its name: no second preset of that name is added.
+    const taken = new Set([...list.map((preset) => teamTitle(preset.team).toLowerCase()), ...unreadable.flatMap((entry) => (entry.name ? [entry.name.toLowerCase()] : []))]);
     const added = shipped.filter((team) => !taken.has(teamTitle(team).toLowerCase()));
     const skipped = shipped.filter((team) => taken.has(teamTitle(team).toLowerCase())).map((team) => teamTitle(team));
     const now = new Date().toISOString();
@@ -148,8 +217,12 @@ export async function teamOfLead(orca: OrcaWorker, lead: LeadSession): Promise<{
     return { team: lead.team, source: `${source.file} (unreadable now; using the copy taken when the commission started)` };
   }
   if (source.kind === "preset") {
-    const preset = (await readPresets(orca)).find((entry) => entry.id === source.presetId);
+    const read = await readPresetsOrProblem(orca);
+    if (read.problem) return { team: lead.team, source: `the preset as it was when the commission started (${read.problem})` };
+    const preset = read.presets.find((entry) => entry.id === source.presetId);
     if (preset) return { team: { ...preset.team, preset: { id: preset.id, name: teamTitle(preset.team) } }, source: `the preset "${teamTitle(preset.team)}"` };
+    const stuck = read.unreadable.find((entry) => entry.id === source.presetId);
+    if (stuck) return { team: lead.team, source: `the preset as it was when the commission started (${cannotRead(stuck)})` };
     return { team: lead.team, source: "a preset that was deleted (using the copy taken when the commission started)" };
   }
   return { team: lead.team, source: "the preset chosen when the commission started" };
@@ -160,7 +233,8 @@ export async function teamOfLead(orca: OrcaWorker, lead: LeadSession): Promise<{
 export async function resolveNamedTeam(orca: OrcaWorker, root: string, name: string, defaultTeam: string): Promise<{ team: Team; source: TeamSource } | { problem: string } | null> {
   const all = await teamFiles(root);
   const files = all.filter((entry) => entry.team);
-  const presets = await readPresets(orca);
+  const read = await readPresetsOrProblem(orca);
+  const presets = read.presets;
   const wanted = (name || defaultTeam).trim().toLowerCase();
   const match = (title: string, file?: string) => title.toLowerCase() === wanted || (file ?? "").toLowerCase().endsWith(`/${wanted}${TEAM_SUFFIX}`);
   if (wanted) {
@@ -171,9 +245,14 @@ export async function resolveNamedTeam(orca: OrcaWorker, root: string, name: str
     if (file) return { team: file.team!, source: { kind: "file", file: file.file } };
     const preset = presets.find((entry) => match(teamTitle(entry.team)) || entry.id === wanted);
     if (preset) return { team: { ...preset.team, preset: { id: preset.id, name: teamTitle(preset.team) } }, source: { kind: "preset", presetId: preset.id } };
+    // The name may be a stored preset that could not be read: say so rather than starting without it.
+    const stuck = read.unreadable.find((entry) => (entry.name !== null && match(entry.name)) || entry.id === wanted);
+    if (stuck) return { problem: cannotRead(stuck) };
+    if (read.problem) return { problem: read.problem };
     if (name) return null;
   }
   if (files.length === 1) return { team: files[0]!.team!, source: { kind: "file", file: files[0]!.file } };
+  if (!files.length && read.problem) return { problem: read.problem };
   if (!files.length && presets.length === 1) return { team: { ...presets[0]!.team, preset: { id: presets[0]!.id, name: teamTitle(presets[0]!.team) } }, source: { kind: "preset", presetId: presets[0]!.id } };
   return null;
 }

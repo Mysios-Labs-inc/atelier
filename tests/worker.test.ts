@@ -381,22 +381,28 @@ describe("team mode through atelier-team", () => {
 });
 
 describe("the 1.0 command names", () => {
-  it("still work for an agent started before the update, but the help lists only the new names", async () => {
+  it("refuse the 0.x names with the new one, and the help lists only the new names", async () => {
     await store.setLead(lead("delegation"));
     const leadHelp = (await shim("lead1", "help")).text;
     expect(leadHelp).toMatch(/^ {2}hand {2}Hand out pieces$/m);
     expect(leadHelp).toMatch(/^ {2}pieces {2}/m);
     expect(leadHelp).not.toMatch(/^ {2}(delegate|tasks) /m);
-    // Help asked for an old name explains the new command.
-    expect((await shim("lead1", "help", { command: "delegate" })).text).toContain("atelier-team hand: Hand out pieces");
-    const handed = await shim("lead1", "delegate", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
+    // A removed name is refused with the new one, and runs nothing, even with a payload the new command takes.
+    const payload = { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" };
+    expect(await shim("lead1", "delegate", payload)).toMatchObject({ isError: true, text: '"delegate" was renamed to "hand" in 1.0.' });
+    expect(fake.launched).toEqual([]);
+    expect(await shim("lead1", "tasks")).toMatchObject({ isError: true, text: '"tasks" was renamed to "pieces" in 1.0.' });
+    expect(await shim("lead1", "help", { command: "delegate" })).toMatchObject({ isError: true, text: '"delegate" was renamed to "hand" in 1.0.' });
+    // A word that is a property of every object is no old name.
+    expect((await shim("lead1", "constructor")).text).toContain('Unknown command "constructor"');
+    const handed = await shim("lead1", "hand", payload);
     expect(handed.isError).toBe(false);
     expect(handed.text).toContain("- writer (claude/haiku): started");
     // An unknown name is reported as typed.
     expect((await shim("lead1", "nope")).text).toContain('Unknown command "nope"');
   });
 
-  it("let a hand and a pieces board of a shared bench work under the old names", async () => {
+  it("runs the piece and pieces commands of a shared bench under their new names", async () => {
     await store.setLead(lead("team"));
     await shim("lead1", "brief", { brief: { title: "Todo", goal: "A todo list", requirements: ["three items"], acceptance: ["three lines"] }, tasks: [{ title: "Write the list", role: "writer" }], roles: ["writer"] });
     await store.setPendingBrief("lead1", { ...store.pendingBrief("lead1")!, confirmedBy: "panel" });
@@ -404,8 +410,8 @@ describe("the 1.0 command names", () => {
     const writer = fake.launched.find((entry) => entry.prompt.includes('You are "writer"'))!.terminalId;
     expect((await shim(writer, "help")).text).toMatch(/^ {2}piece {2}/m);
     expect((await shim(writer, "help")).text).not.toMatch(/^ {2}task /m);
-    expect((await shim(writer, "task", { action: "claim" })).text).toContain("T1 is yours");
-    expect((await shim("lead1", "tasks", { changes: [{ id: "T1", state: "todo" }] })).isError).toBe(false);
+    expect((await shim(writer, "piece", { action: "claim" })).text).toContain("T1 is yours");
+    expect((await shim("lead1", "pieces", { changes: [{ id: "T1", state: "todo" }] })).isError).toBe(false);
   });
 });
 
@@ -814,11 +820,14 @@ describe("the launch hook", () => {
     const repo = mkdtempSync(join(tmpdir(), "oat-repo-"));
     mkdirSync(join(repo, ".agents", "teams"), { recursive: true });
     writeFileSync(join(repo, ".agents", "teams", "web.team.json"), JSON.stringify(team("auto")));
-    expect(parseDirective("@atelier web delegation\nAdd a toggle")).toEqual({ name: "web", mode: "delegation", request: "Add a toggle" });
+    // "delegation" is no longer a mode word, so it stays in the name; the foreman is told the new word.
+    expect(parseDirective("@atelier web delegation\nAdd a toggle")).toEqual({ name: "web delegation", mode: null, request: "Add a toggle" });
+    const old = await onAgentLaunch(deps(), { agent: "claude", workspaceId: `p::${repo}`, terminalId: "t4", command: `claude '@atelier web delegation\nAdd a dark mode toggle'`, env: {} });
+    expect(shellWords(old.command).at(-1)).toContain('"delegation" was renamed to "solo" in 1.0');
     // The shop's words name the same modes.
     expect(parseDirective("@atelier web solo\nAdd a toggle")).toEqual({ name: "web", mode: "delegation", request: "Add a toggle" });
     expect(parseDirective("@atelier Fast pair Shared\nAdd a toggle")).toEqual({ name: "Fast pair", mode: "team", request: "Add a toggle" });
-    const event = await onAgentLaunch(deps(), { agent: "claude", workspaceId: `p::${repo}`, terminalId: "t5", command: `claude '@atelier web delegation\nAdd a dark mode toggle'`, env: {} });
+    const event = await onAgentLaunch(deps(), { agent: "claude", workspaceId: `p::${repo}`, terminalId: "t5", command: `claude '@atelier web solo\nAdd a dark mode toggle'`, env: {} });
     const words = shellWords(event.command);
     expect(words.at(-1)).toContain("You are the foreman of the commission");
     expect(words.at(-1)).toContain("Add a dark mode toggle");

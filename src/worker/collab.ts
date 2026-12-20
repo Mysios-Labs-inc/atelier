@@ -13,7 +13,7 @@ import {
 import { classifyFailure, decidingChecks, gateMerge, instaboxStopOf, instaboxStopTail, logTail, noticeDue, noticeKey, prCiView, verdictOf, type CiFailure, type PrCi } from "../shared/ci";
 import { logEvents, type FlowParty, type NewEvent } from "../shared/flow";
 import { modeWord } from "../shared/presets-view";
-import { allowsMode, COMMAND_ALIASES, effectiveMode, isPromptLanguage, LEAD_TOOLS, MEMBER_TOOLS, MODE_SPECS, PLUGIN_MESSAGE_PREFIX, TEAM_BIN, type CollabMode, type PromptLanguage, type TeamMode } from "../shared/modes";
+import { allowsMode, RENAMED_COMMANDS, renamedName, effectiveMode, isPromptLanguage, LEAD_TOOLS, MEMBER_TOOLS, MODE_SPECS, PLUGIN_MESSAGE_PREFIX, TEAM_BIN, type CollabMode, type PromptLanguage, type TeamMode } from "../shared/modes";
 import type { RoleNote } from "../shared/prompt";
 import { promptsFor } from "../shared/prompts";
 import type { ShimRequest, ShimResponse } from "../shared/ipc";
@@ -2758,18 +2758,19 @@ export async function handleShim(request: ShimRequest, caller: ShellCaller | nul
     return { isError: true, text: lang === "zh" ? "这个终端不属于任何委托。请在 Atelier 里启动委托，或在新 agent 的第一条消息开头写 @atelier。" : "This terminal is not part of a commission. Start a commission from Atelier, or begin a new agent's first prompt with @atelier." };
   }
   noteAgentWorking(terminalId);
-  // The 1.0 names (`delegate`, `tasks`, `task`) still work for a foreman started before the update; 1.1 removes them.
   const typed = request.command.trim().toLowerCase();
-  const name = COMMAND_ALIASES[typed] ?? typed;
-  if (!name || name === "help" || name === "--help" || name === "-h") {
+  const renamed = renamedName(RENAMED_COMMANDS, typed);
+  if (renamed) return { isError: true, text: `"${typed}" was renamed to "${renamed}" in 1.0.` };
+  if (!typed || typed === "help" || typed === "--help" || typed === "-h") {
     const given = request.input && typeof request.input === "object" && "command" in request.input ? request.input.command : undefined;
     const topic = typeof given === "string" ? given.trim().toLowerCase() : "";
-    const asked = COMMAND_ALIASES[topic] ?? topic;
-    const tool = topic ? tools.find((entry) => entry.name === `${TEAM_BIN} ${asked}` || entry.name === asked) : undefined;
+    const renamedTopic = renamedName(RENAMED_COMMANDS, topic);
+    if (renamedTopic) return { isError: true, text: `"${topic}" was renamed to "${renamedTopic}" in 1.0.` };
+    const tool = topic ? tools.find((entry) => entry.name === `${TEAM_BIN} ${topic}` || entry.name === topic) : undefined;
     if (tool) return { isError: false, text: [`${tool.name}: ${tool.title}`, tool.description, "", lang === "zh" ? "字段（JSON）：" : "Fields (JSON):", ...fieldsOf(tool.input)].join("\n") };
     return { isError: false, text: [lang === "zh" ? "命令（`atelier-team <命令> '<json>'`，长文本用 stdin）：" : "Commands (`atelier-team <command> '<json>'`, or the JSON on stdin):", ...tools.map((entry) => `  ${entry.name.replace(`${TEAM_BIN} `, "")}  ${entry.title}`), "", lang === "zh" ? "`atelier-team help <命令>` 查看字段。" : "`atelier-team help <command>` shows its fields."].join("\n") };
   }
-  const tool = tools.find((entry) => entry.name === `${TEAM_BIN} ${name}`);
+  const tool = tools.find((entry) => entry.name === `${TEAM_BIN} ${typed}`);
   if (!tool) return { isError: true, text: `${lang === "zh" ? "未知命令" : "Unknown command"} "${typed}". ${lang === "zh" ? "可用命令" : "Commands"}: ${tools.map((entry) => entry.name.replace(`${TEAM_BIN} `, "")).join(", ")}.` };
   const parsed = tool.input.safeParse(request.input ?? {});
   if (!parsed.success) {

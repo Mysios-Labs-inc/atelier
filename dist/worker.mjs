@@ -70,7 +70,9 @@ var MEMBER_TOOLS = {
   piece: `${TEAM_BIN} piece`,
   report: `${TEAM_BIN} report`
 };
-var COMMAND_ALIASES = { delegate: "hand", tasks: "pieces", task: "piece" };
+var RENAMED_COMMANDS = { delegate: "hand", tasks: "pieces", task: "piece" };
+var RENAMED_MODE_WORDS = { team: "shared", delegation: "solo" };
+var renamedName = (table, old) => Object.hasOwn(table, old) ? table[old] : null;
 var PLUGIN_MESSAGE_PREFIX = "[atelier]";
 var LEGACY_MESSAGE_PREFIX = "[atelier-team]";
 var PROMPT_LANGUAGES = ["zh", "en"];
@@ -9538,22 +9540,58 @@ async function saveTeamFile(root, team, file) {
   return relative;
 }
 var PRESETS_KEY = "presets";
-async function readPresets(orca2) {
-  const value = await orca2.storage.get(PRESETS_KEY).catch(() => null);
-  const list = Array.isArray(value) ? value : [];
-  return list.flatMap((entry) => {
+var textField = (entry, key2) => {
+  if (!entry || typeof entry !== "object" || !(key2 in entry)) return null;
+  const value = Reflect.get(entry, key2);
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+};
+async function readPresetStore(orca2) {
+  let value;
+  try {
+    value = await orca2.storage.get(PRESETS_KEY);
+  } catch (error2) {
+    throw new Error(`Could not read the stored presets: ${error2 instanceof Error ? error2.message : String(error2)}`);
+  }
+  if (value === null || value === void 0) return { presets: [], unreadable: [] };
+  if (!Array.isArray(value)) throw new Error("The stored presets are not a list, so Atelier leaves them as they are and changes none.");
+  const presets = [];
+  const unreadable = [];
+  for (const entry of value) {
     const parsed = PresetSchema.safeParse(entry);
-    return parsed.success ? [parsed.data] : [];
-  });
+    if (parsed.success) {
+      presets.push(parsed.data);
+      continue;
+    }
+    const issue2 = parsed.error.issues[0];
+    const team = entry && typeof entry === "object" && "team" in entry ? Reflect.get(entry, "team") : null;
+    unreadable.push({
+      id: textField(entry, "id"),
+      name: textField(team, "name"),
+      why: issue2 ? `${issue2.path.join(".") || "the entry"}: ${issue2.message}` : "it does not match a preset",
+      entry
+    });
+  }
+  return { presets, unreadable };
 }
-async function writePresets(orca2, presets) {
-  await orca2.storage.set(PRESETS_KEY, toJson(presets.map((preset) => PresetSchema.parse(preset))));
+async function readPresets(orca2) {
+  return (await readPresetStore(orca2)).presets;
 }
+function readPresetsOrProblem(orca2) {
+  return readPresetStore(orca2).then(
+    (stored) => ({ ...stored, problem: null }),
+    (error2) => ({ presets: [], unreadable: [], problem: error2 instanceof Error ? error2.message : String(error2) })
+  );
+}
+var cannotRead = (entry) => `This version of Atelier can't read the stored preset "${entry.name ?? entry.id ?? "unnamed"}" (${entry.why})`;
 var presetQueue = Promise.resolve();
 function updatePresets(orca2, change) {
   const next = presetQueue.catch(() => void 0).then(async () => {
-    const { presets, result } = change(await readPresets(orca2));
-    if (presets) await writePresets(orca2, presets);
+    const stored = await readPresetStore(orca2);
+    const { presets, result, drop } = change(stored.presets, stored.unreadable);
+    if (presets) {
+      const kept = stored.unreadable.filter((entry) => drop === void 0 || entry.id !== drop).map((entry) => entry.entry);
+      await orca2.storage.set(PRESETS_KEY, [...toJson(presets.map((preset) => PresetSchema.parse(preset))), ...kept]);
+    }
     return result;
   });
   presetQueue = next;
@@ -9561,7 +9599,13 @@ function updatePresets(orca2, change) {
 }
 var SEEDED_KEY = "seededPresets";
 async function seedPresets(orca2, folder) {
-  const stored = await orca2.storage.get(SEEDED_KEY).catch(() => null);
+  let stored;
+  try {
+    stored = await orca2.storage.get(SEEDED_KEY);
+  } catch (error2) {
+    throw new Error(`Could not read which shipped presets were already added: ${error2 instanceof Error ? error2.message : String(error2)}`);
+  }
+  if (stored !== null && stored !== void 0 && !Array.isArray(stored)) throw new Error("The list of shipped presets already added is not a list, so none is added.");
   const seeded = new Set(Array.isArray(stored) ? stored.filter((entry) => typeof entry === "string") : []);
   const shipped = [];
   for (const name2 of (await readdir(folder).catch(() => [])).filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
@@ -9569,8 +9613,8 @@ async function seedPresets(orca2, folder) {
     if (parsed.ok && !seeded.has(teamTitle(parsed.team))) shipped.push(parsed.team);
   }
   if (!shipped.length) return { added: [], skipped: [] };
-  const outcome = await updatePresets(orca2, (list) => {
-    const taken = new Set(list.map((preset) => teamTitle(preset.team).toLowerCase()));
+  const outcome = await updatePresets(orca2, (list, unreadable) => {
+    const taken = /* @__PURE__ */ new Set([...list.map((preset) => teamTitle(preset.team).toLowerCase()), ...unreadable.flatMap((entry) => entry.name ? [entry.name.toLowerCase()] : [])]);
     const added = shipped.filter((team) => !taken.has(teamTitle(team).toLowerCase()));
     const skipped = shipped.filter((team) => taken.has(teamTitle(team).toLowerCase())).map((team) => teamTitle(team));
     const now2 = (/* @__PURE__ */ new Date()).toISOString();
@@ -9590,8 +9634,12 @@ async function teamOfLead(orca2, lead) {
     return { team: lead.team, source: `${source.file} (unreadable now; using the copy taken when the commission started)` };
   }
   if (source.kind === "preset") {
-    const preset = (await readPresets(orca2)).find((entry) => entry.id === source.presetId);
+    const read = await readPresetsOrProblem(orca2);
+    if (read.problem) return { team: lead.team, source: `the preset as it was when the commission started (${read.problem})` };
+    const preset = read.presets.find((entry) => entry.id === source.presetId);
     if (preset) return { team: { ...preset.team, preset: { id: preset.id, name: teamTitle(preset.team) } }, source: `the preset "${teamTitle(preset.team)}"` };
+    const stuck = read.unreadable.find((entry) => entry.id === source.presetId);
+    if (stuck) return { team: lead.team, source: `the preset as it was when the commission started (${cannotRead(stuck)})` };
     return { team: lead.team, source: "a preset that was deleted (using the copy taken when the commission started)" };
   }
   return { team: lead.team, source: "the preset chosen when the commission started" };
@@ -9599,7 +9647,8 @@ async function teamOfLead(orca2, lead) {
 async function resolveNamedTeam(orca2, root, name2, defaultTeam) {
   const all = await teamFiles(root);
   const files = all.filter((entry) => entry.team);
-  const presets = await readPresets(orca2);
+  const read = await readPresetsOrProblem(orca2);
+  const presets = read.presets;
   const wanted = (name2 || defaultTeam).trim().toLowerCase();
   const match = (title, file) => title.toLowerCase() === wanted || (file ?? "").toLowerCase().endsWith(`/${wanted}${TEAM_SUFFIX}`);
   if (wanted) {
@@ -9609,9 +9658,13 @@ async function resolveNamedTeam(orca2, root, name2, defaultTeam) {
     if (file) return { team: file.team, source: { kind: "file", file: file.file } };
     const preset = presets.find((entry) => match(teamTitle(entry.team)) || entry.id === wanted);
     if (preset) return { team: { ...preset.team, preset: { id: preset.id, name: teamTitle(preset.team) } }, source: { kind: "preset", presetId: preset.id } };
+    const stuck = read.unreadable.find((entry) => entry.name !== null && match(entry.name) || entry.id === wanted);
+    if (stuck) return { problem: cannotRead(stuck) };
+    if (read.problem) return { problem: read.problem };
     if (name2) return null;
   }
   if (files.length === 1) return { team: files[0].team, source: { kind: "file", file: files[0].file } };
+  if (!files.length && read.problem) return { problem: read.problem };
   if (!files.length && presets.length === 1) return { team: { ...presets[0].team, preset: { id: presets[0].id, name: teamTitle(presets[0].team) } }, source: { kind: "preset", presetId: presets[0].id } };
   return null;
 }
@@ -9624,7 +9677,7 @@ function handsOf(team) {
   const hand = (entry, fixed) => ({ name: entry.name, agent: entry.agent, model: entry.model ?? null, effort: entry.effort ?? null, fixed });
   return [...team.roles.map((role) => hand(role, true)), ...team.candidates.map((candidate) => hand(candidate, false))];
 }
-function cardOf(base, name2, team, problems) {
+function cardOf(base, name2, team, problems, unreadable = false) {
   return {
     ...base,
     name: name2,
@@ -9633,7 +9686,8 @@ function cardOf(base, name2, team, problems) {
     language: team?.language ?? null,
     foreman: team ? { agent: team.lead.agent, model: team.lead.model ?? null, effort: team.lead.effort ?? null } : { agent: "", model: null, effort: null },
     hands: team ? handsOf(team) : [],
-    problems
+    problems,
+    unreadable
   };
 }
 function startProjects(projects) {
@@ -9643,9 +9697,13 @@ function startProjects(projects) {
 }
 function createCommission(deps) {
   async function snapshot() {
-    const [presets, projects] = await Promise.all([deps.presets(), deps.projects()]);
+    const [{ presets, unreadable }, projects] = await Promise.all([deps.presets(), deps.projects()]);
     const stored = presets.map((preset) => cardOf({ key: `preset:${preset.id}`, kind: "preset", project: null, file: null, id: preset.id }, teamTitle(preset.team), preset.team, [])).sort((a, b) => a.name.localeCompare(b.name));
     const cards = [...stored];
+    unreadable.forEach((entry, index) => {
+      const why = `This version of Atelier can't read this stored preset (${entry.why}). It is kept as it is: ${entry.id ? `update Atelier, or delete it (its id is ${entry.id})` : "update Atelier to use it"}.`;
+      cards.push(cardOf({ key: `preset:${entry.id ?? `unreadable-${index}`}`, kind: "preset", project: null, file: null, id: entry.id }, entry.name ?? entry.id ?? "Unnamed preset", null, [why], true));
+    });
     for (const project of projects) {
       for (const file of await teamFiles(project.path)) {
         cards.push(cardOf({ key: `file:${project.name}:${file.file}`, kind: "project", project: project.name, file: file.file, id: null }, file.title, file.team, file.errors));
@@ -13689,16 +13747,18 @@ ${parsed2.errors.map((error2) => `- ${error2}`).join("\n")}` };
   }
   noteAgentWorking(terminalId);
   const typed = request.command.trim().toLowerCase();
-  const name2 = COMMAND_ALIASES[typed] ?? typed;
-  if (!name2 || name2 === "help" || name2 === "--help" || name2 === "-h") {
+  const renamed = renamedName(RENAMED_COMMANDS, typed);
+  if (renamed) return { isError: true, text: `"${typed}" was renamed to "${renamed}" in 1.0.` };
+  if (!typed || typed === "help" || typed === "--help" || typed === "-h") {
     const given = request.input && typeof request.input === "object" && "command" in request.input ? request.input.command : void 0;
     const topic = typeof given === "string" ? given.trim().toLowerCase() : "";
-    const asked = COMMAND_ALIASES[topic] ?? topic;
-    const tool2 = topic ? tools.find((entry) => entry.name === `${TEAM_BIN} ${asked}` || entry.name === asked) : void 0;
+    const renamedTopic = renamedName(RENAMED_COMMANDS, topic);
+    if (renamedTopic) return { isError: true, text: `"${topic}" was renamed to "${renamedTopic}" in 1.0.` };
+    const tool2 = topic ? tools.find((entry) => entry.name === `${TEAM_BIN} ${topic}` || entry.name === topic) : void 0;
     if (tool2) return { isError: false, text: [`${tool2.name}: ${tool2.title}`, tool2.description, "", lang === "zh" ? "字段（JSON）：" : "Fields (JSON):", ...fieldsOf(tool2.input)].join("\n") };
     return { isError: false, text: [lang === "zh" ? "命令（`atelier-team <命令> '<json>'`，长文本用 stdin）：" : "Commands (`atelier-team <command> '<json>'`, or the JSON on stdin):", ...tools.map((entry) => `  ${entry.name.replace(`${TEAM_BIN} `, "")}  ${entry.title}`), "", lang === "zh" ? "`atelier-team help <命令>` 查看字段。" : "`atelier-team help <command>` shows its fields."].join("\n") };
   }
-  const tool = tools.find((entry) => entry.name === `${TEAM_BIN} ${name2}`);
+  const tool = tools.find((entry) => entry.name === `${TEAM_BIN} ${typed}`);
   if (!tool) return { isError: true, text: `${lang === "zh" ? "未知命令" : "Unknown command"} "${typed}". ${lang === "zh" ? "可用命令" : "Commands"}: ${tools.map((entry) => entry.name.replace(`${TEAM_BIN} `, "")).join(", ")}.` };
   const parsed = tool.input.safeParse(request.input ?? {});
   if (!parsed.success) {
@@ -14177,6 +14237,7 @@ function createApi(deps) {
     const agents = focusedId ? await adapter.listAgents(focusedId) : [];
     for (const row of agents) if (row.terminalId && !adapter.agents.has(row.terminalId)) adapter.agents.set(row.terminalId, { ...row, terminalId: row.terminalId, workspaceId: focusedId, at: Date.now() });
     const leads = await Promise.all(store2.leads().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 40).map((lead) => leadView({ ...deps, live: liveState }, lead)));
+    const presetRead = await readPresetsOrProblem(orca2);
     const inFocus = (lead) => focusedPath ? lead.path === focusedPath : false;
     leads.sort((a, b) => Number(inFocus(b)) - Number(inFocus(a)) || Number(a.ended) - Number(b.ended) || b.createdAt.localeCompare(a.createdAt));
     return {
@@ -14194,10 +14255,12 @@ function createApi(deps) {
       leads,
       planners: store2.planners().filter((job) => job.root === focusedPath).sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 5),
       projects: projectList,
-      presets: await readPresets(orca2),
+      presets: presetRead.presets,
+      presetsProblem: presetRead.problem,
+      unreadablePresets: presetRead.unreadable.map(({ id, name: name2, why }) => ({ id, name: name2, why })),
       settings,
       locale: deps.locale(),
-      pluginReady: { cli: adapter.cliPath !== null, problems: deps.problems() }
+      pluginReady: { cli: adapter.cliPath !== null, problems: presetRead.problem ? [...deps.problems(), presetRead.problem] : deps.problems() }
     };
   }
   async function startLead(input) {
@@ -14303,8 +14366,11 @@ ${prompt}` };
       const titlesOf = (list) => list.map((entry) => entry.title).join(", ") || "none";
       const seen = /* @__PURE__ */ new Set();
       const all = lists.flat().filter((entry) => !seen.has(entry.file) && seen.add(entry.file));
-      const presets = (await readPresets(orca2)).map((entry) => teamTitle(entry.team)).join(", ") || "none";
+      const stored = await readPresetStore(orca2);
+      const presets = stored.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none";
       const project = baseName(choice.root);
+      const stuck = wanted ? stored.unreadable.find((entry) => entry.id === wanted || entry.name?.toLowerCase() === wanted.toLowerCase()) : void 0;
+      if (stuck) throw new Error(cannotRead(stuck));
       if (wanted) throw new Error(`No preset "${wanted}" for ${project}. Project presets: ${titlesOf(all)}; presets: ${presets}.`);
       throw new Error(`${project} has ${here.length ? `${here.length} project presets` : "no project preset"}: name one with --preset (project presets: ${titlesOf(here)}; presets: ${presets}).`);
     }
@@ -14724,10 +14790,10 @@ ${prompt}` };
   }
   const dock = createDock({ gh: deps.dockGh ?? liveGh, store: store2, get dir() {
     return store2.dir;
-  }, projects, presets: () => readPresets(orca2), start, log: (message2) => deps.log?.(message2) });
+  }, projects: () => projects(true), presets: () => readPresets(orca2), start, log: (message2) => deps.log?.(message2) });
   const commissions = createCommission({
     projects: () => projects(true),
-    presets: () => readPresets(orca2),
+    presets: () => readPresetStore(orca2),
     start,
     // In the project's checkout, or a new worktree of it (whose lead names the project).
     foremanSince: (sinceMs, path) => store2.leads().find((lead) => Date.parse(lead.createdAt) >= sinceMs && (lead.path === path || lead.projectName === baseName(path)))?.terminalId ?? null,
@@ -14846,8 +14912,13 @@ ${prompt}`, focus: false });
       const opened = await openFileAt(root, file);
       return opened.ok ? { ok: true, file } : { ok: false, error: opened.error ?? "Orca could not open the preset." };
     },
+    /** Deletes the stored preset with this id, also one this version can't read; "missing": none has it (gone already). */
     deletePreset: async ({ id }) => {
-      await updatePresets(orca2, (list) => ({ presets: list.filter((item) => item.id !== id), result: void 0 }));
+      const found2 = await updatePresets(orca2, (list, unreadable) => {
+        const has = list.some((item) => item.id === id) || unreadable.some((entry) => entry.id === id);
+        return { presets: has ? list.filter((item) => item.id !== id) : null, result: has, drop: id };
+      });
+      if (!found2) return { ok: false, error: "missing" };
       await presetEdits.forget(id);
       return { ok: true };
     }
@@ -15056,14 +15127,21 @@ function reportLines(run2) {
   }
   return lines;
 }
+function renamedMode(word) {
+  const now2 = word ? renamedName(RENAMED_MODE_WORDS, word.toLowerCase()) : null;
+  return now2 ? `"${word}" was renamed to "${now2}" in 1.0.` : null;
+}
 async function handleClient(request, deps) {
   const { api } = deps;
   const sleep2 = deps.sleep ?? ((ms) => new Promise((resolve2) => setTimeout(resolve2, ms)));
   const now2 = deps.now ?? Date.now;
-  const OLD_COMMANDS = { sessions: "commissions", board: "counter", report: "ticket" };
+  const RENAMED = { sessions: "commissions", board: "counter", report: "ticket" };
   const typed = request.command.trim().toLowerCase();
-  const command = OLD_COMMANDS[typed] ?? typed;
+  const renamed = renamedName(RENAMED, typed);
+  if (renamed) return fail2(`"${typed}" was renamed to "${renamed}" in 1.0.`);
+  const command = typed;
   const { words, flags } = parseArgs(request.input);
+  if (flags.team !== void 0) return fail2('"--team" was renamed to "--preset" in 1.0.');
   const leads = async () => (await api.state()).leads;
   const lead = async (given) => pickLead(await leads(), given);
   const waitFor = async (terminalId, seconds) => {
@@ -15136,8 +15214,13 @@ async function handleClient(request, deps) {
     if (!given) return fail2(`Usage: ${CLIENT_BIN} presets rm <name|id>`);
     const presets = await api.presets();
     const found2 = presets.find((entry) => entry.id === given) ?? presets.find((entry) => teamTitle(entry.team).toLowerCase() === given.toLowerCase());
-    if (!found2) return fail2(`No preset "${given}" (name it in full, or by id). Presets: ${presets.map((entry) => `"${teamTitle(entry.team)}" (${entry.id})`).join(", ") || "none"}.`);
-    await api.deletePreset({ id: found2.id });
+    if (!found2) {
+      const gone = await api.deletePreset({ id: given });
+      if (gone.ok) return ok2([`Deleted the stored preset ${given}, which this version of Atelier could not read.`], { deleted: { id: given, name: null } });
+      return fail2(`No preset "${given}" (name it in full, or by id). Presets: ${presets.map((entry) => `"${teamTitle(entry.team)}" (${entry.id})`).join(", ") || "none"}.`);
+    }
+    const removed = await api.deletePreset({ id: found2.id });
+    if (!removed.ok) return fail2(`The preset "${teamTitle(found2.team)}" (${found2.id}) was already deleted.`);
     const name2 = teamTitle(found2.team);
     return ok2([`Deleted the preset "${name2}" (${found2.id}). Commissions started from it keep their copy of it.`], { deleted: { id: found2.id, name: name2 } });
   };
@@ -15156,15 +15239,19 @@ async function handleClient(request, deps) {
         if (!project.teams.length) lines.push("  no project preset yet");
       }
       if (state.presets.length) lines.push("", "Presets:", ...state.presets.map((preset) => `  ${teamTitle(preset.team)} (${preset.id}) · ${modeWord(preset.team.mode)}`));
-      return ok2(lines.length ? lines : ["Orca has no projects yet."], { projects: state.projects, presets: state.presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: modeWord(preset.team.mode) })) });
+      if (state.pluginReady.problems.length) lines.push("", "Problems:", ...state.pluginReady.problems.map((problem) => `  ${problem}`));
+      return ok2(lines.length ? lines : ["Orca has no projects yet."], { projects: state.projects, presets: state.presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: modeWord(preset.team.mode) })), presetsProblem: state.presetsProblem, problems: state.pluginReady.problems });
     }
     case "presets": {
       const [action, ...rest] = words;
       if (action === "save") return savePresetFile(rest.join(" ").trim());
       if (action === "rm") return removePreset(rest.join(" ").trim());
       if (action) return fail2(`Unknown presets command "${action}": use \`${CLIENT_BIN} presets\`, \`presets save <project preset>\` or \`presets rm <name|id>\`.`);
-      const { presets } = await api.state();
-      return ok2(presets.length ? presets.map(presetLine) : [`No presets yet. Save one from the Presets screen, or with \`${CLIENT_BIN} presets save <project preset>\`.`], {
+      const { presets, presetsProblem, unreadablePresets } = await api.state();
+      if (presetsProblem) return fail2(presetsProblem);
+      const unreadableLines = unreadablePresets.map((entry) => `${entry.name ?? "unnamed"}${entry.id ? ` (${entry.id})` : ""} · this version of Atelier can't read it (${entry.why})${entry.id ? `; remove it with \`${CLIENT_BIN} presets rm ${entry.id}\`` : ""}`);
+      return ok2(presets.length || unreadableLines.length ? [...presets.map(presetLine), ...unreadableLines] : [`No presets yet. Save one from the Presets screen, or with \`${CLIENT_BIN} presets save <project preset>\`.`], {
+        unreadable: unreadablePresets,
         presets: presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: modeWord(preset.team.mode), lead: preset.team.lead, roles: preset.team.roles.map((role) => ({ name: role.name, agent: role.agent, model: role.model })), candidates: preset.team.candidates.map((entry) => ({ name: entry.name, agent: entry.agent, model: entry.model })) }))
       });
     }
@@ -15197,15 +15284,14 @@ async function handleClient(request, deps) {
       const place = placeOf(state.projects, await deps.workspaces().catch(() => []), where);
       if (!place) return fail2(`Orca has no project at ${where}. Add the folder to Orca first; \`atelier projects\` lists them.`);
       const { project, path } = place;
-      const bare = ["preset", "team", "mode", "language", "worktree"].find((name2) => flags[name2] === true);
+      const bare = ["preset", "mode", "language", "worktree"].find((name2) => flags[name2] === true);
       if (bare) return fail2(`--${bare} takes a value.`);
       const mode = text(flags.mode);
-      const chosenMode = mode ? modeOfWord(mode) ?? (isTeamMode(mode) ? mode : null) : null;
-      if (mode && !chosenMode) return fail2("--mode takes auto, shared, solo or none.");
+      const chosenMode = mode ? modeOfWord(mode) : null;
+      if (mode && !chosenMode) return fail2(renamedMode(mode) ?? "--mode takes auto, shared, solo or none.");
       const language = text(flags.language);
       if (language && !isPromptLanguage(language)) return fail2("--language takes zh or en.");
-      if (flags.preset !== void 0 && flags.team !== void 0) return fail2("Give --preset once (--team is its old name).");
-      const given = flags.preset ?? flags.team;
+      const given = flags.preset;
       const wanted = text(given);
       if (given !== void 0 && !wanted) return fail2("--preset takes a preset's name or id (`atelier projects` and `atelier presets` list them).");
       const worktree = text(flags.worktree);
@@ -15220,13 +15306,16 @@ async function handleClient(request, deps) {
         team = { kind: "named", name: named, root: project.path, ...picked && typeof picked !== "string" ? { presetId: picked.id } : {} };
       } else {
         const chosen = wanted ?? (project.teams.length === 1 ? project.teams[0].file : state.settings.defaultTeam || void 0);
-        const storedNames = state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none";
+        const storedNames = state.presetsProblem ? `could not be read (${state.presetsProblem})` : state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none";
         if (!chosen) return fail2(`${project.name} has ${project.teams.length ? `${project.teams.length} project presets` : "no project preset"}: name one with --preset (project presets: ${project.teams.map((team2) => team2.title).join(", ") || "none"}; presets: ${storedNames}).`);
         const key2 = chosen.toLowerCase();
         file = project.teams.find((team2) => team2.file === chosen || team2.title.toLowerCase() === key2 || team2.file.toLowerCase().endsWith(`/${key2}.team.json`));
         const twin = file && text(flags.preset) && !chosen.includes("/") ? state.presets.find((entry) => entry.id === chosen || teamTitle(entry.team).toLowerCase() === key2) : void 0;
         if (file && twin && file.presetId !== twin.id) return fail2(`"${chosen}" is both a project preset (${file.file}) and a stored preset (${twin.id}): name the project preset by its file, or the stored one by its id.`);
         let picked;
+        if (!file && state.presetsProblem) return fail2(state.presetsProblem);
+        const stuck = file ? void 0 : state.unreadablePresets.find((entry) => entry.id === chosen || entry.name?.toLowerCase() === key2);
+        if (stuck) return fail2(`This version of Atelier can't read the stored preset "${stuck.name ?? stuck.id}" (${stuck.why}).`);
         if (!file) {
           picked = pickPreset(state.presets, chosen);
           preset = typeof picked === "string" ? void 0 : picked;
@@ -15283,8 +15372,8 @@ async function handleClient(request, deps) {
       const [given, mode] = words;
       const found2 = await lead(given);
       if (typeof found2 === "string") return fail2(found2);
-      const chosen = modeOfWord(mode) ?? (isTeamMode(mode) ? mode : null);
-      if (!chosen) return fail2(`Usage: ${CLIENT_BIN} mode <foreman> <auto|shared|solo|none>`);
+      const chosen = modeOfWord(mode);
+      if (!chosen) return fail2(renamedMode(mode) ?? `Usage: ${CLIENT_BIN} mode <foreman> <auto|shared|solo|none>`);
       const result = await api.setMode({ terminalId: found2.terminalId, mode: chosen });
       return result.ok ? ok2([`The commission runs in ${modeWord(chosen)} mode now.`], result) : fail2(result.error ?? "The mode could not be changed.");
     }
@@ -15410,7 +15499,7 @@ function parseDirective(prompt) {
   if (!match) return null;
   const words = (match[1] ?? "").trim().split(/\s+/).filter(Boolean);
   const last = words.at(-1)?.toLowerCase();
-  const mode = last === void 0 ? null : modeOfWord(last) ?? (isTeamMode(last) ? last : null);
+  const mode = last === void 0 ? null : modeOfWord(last);
   if (mode) words.pop();
   return { name: words.join(" "), mode, request: prompt.slice(match[0].length).trim() };
 }
@@ -15431,7 +15520,13 @@ async function nativeLead(deps, input) {
   } else {
     team = { ...blankTeam(input.directive.name || "ad hoc"), lead: { agent: input.agent, model: void 0, effort: void 0 }, candidates: [{ name: input.agent, agent: input.agent, model: void 0, effort: void 0, notes: "" }] };
     source = { kind: "inline" };
-    note = found2 ? `${found2.problem}. The foreman works with one candidate hand, ${input.agent}.` : input.directive.name ? `No preset named "${input.directive.name}" was found; the foreman works with one candidate hand, ${input.agent}.` : "No preset was chosen (this project has no single project preset and no default preset); the foreman works with one candidate hand.";
+    const lastWord = input.directive.name.split(/\s+/).at(-1)?.toLowerCase() ?? "";
+    const now2 = renamedName(RENAMED_MODE_WORDS, lastWord);
+    const renamed = now2 ? ` "${lastWord}" was renamed to "${now2}" in 1.0: end the line with "${now2}" to choose the mode.` : "";
+    note = found2 ? `${found2.problem.replace(/\.$/, "")}.${renamed} The foreman works with one candidate hand, ${input.agent}.` : input.directive.name ? `No preset named "${input.directive.name}" was found;${renamed ? `${renamed} For now` : ""} the foreman works with one candidate hand, ${input.agent}.` : "No preset was chosen (this project has no single project preset and no default preset); the foreman works with one candidate hand.";
+    if (found2 || input.directive.name) {
+      void Promise.resolve().then(() => deps.orca.host.call("notifications.show", { title: "Atelier", body: note.slice(0, 1e3) })).catch((error2) => deps.orca.log(`@atelier: could not show why the preset was not used: ${String(error2)}`));
+    }
   }
   const override = input.directive.mode && input.directive.mode !== team.mode ? input.directive.mode : null;
   const language = team.language ?? (settings.language === "zh" || settings.language === "en" ? settings.language : languageFromLocale(deps.locale()));
@@ -15975,11 +16070,14 @@ async function activate(orca2) {
   await store2.load();
   void seedLedger(store2.dir, ledgerFromRuns(store2.allRuns(), (leadId) => store2.lead(leadId)?.projectName ?? "")).catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} could not start the board's ledger: ${String(error2)}`));
   initCollaboration(adapter, store2, (lead) => teamOfLead(orca2, lead), join18(pluginRoot, "bin", "atelier-team"));
+  const problems = [];
   void seedPresets(orca2, join18(pluginRoot, "presets")).then(({ added, skipped }) => {
     if (added.length) orca2.log(`${PLUGIN_MESSAGE_PREFIX} added the shipped presets: ${added.join(", ")}`);
     if (skipped.length) orca2.log(`${PLUGIN_MESSAGE_PREFIX} kept your own presets named ${skipped.join(", ")} instead of the shipped ones`);
-  }).catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} could not add the shipped presets: ${String(error2)}`));
-  const problems = [];
+  }).catch((error2) => {
+    orca2.log(`${PLUGIN_MESSAGE_PREFIX} could not add the shipped presets: ${String(error2)}`);
+    problems.push(`Could not add the shipped presets: ${error2 instanceof Error ? error2.message : String(error2)}`);
+  });
   if (!adapter.cliPath) problems.push("The orca CLI was not found beside Orca, so hands can't be started or messaged in the background.");
   const settings = async () => {
     const read = (await orca2.host.call("settings.get", {}).catch(() => ({ settings: {} }))).settings;
@@ -16031,7 +16129,7 @@ async function activate(orca2) {
   });
   const api = createApi({ adapter, store: store2, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url), failed: web.failed }, phone: tailnet.refresh, presetEdits, log: (message2) => orca2.log(message2) });
   void tailnet.refresh();
-  const readDock = () => api.refreshDock().catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} dock: could not read GitHub: ${String(error2)}`));
+  const readDock = () => api.refreshDock().catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} dock: the read failed: ${String(error2)}`));
   void readDock();
   const dockTimer = setInterval(() => void readDock(), 6e4);
   dockTimer.unref();

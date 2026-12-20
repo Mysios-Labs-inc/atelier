@@ -13,6 +13,8 @@
   const dark = params.get("theme") !== "light";
   const locale = params.get("lang") === "zh" ? "zh-CN" : "en-US";
   const empty = params.get("empty") === "1";
+  // ?unreadable=1: a stored preset this version can't read (written by a newer Atelier).
+  const unreadable = params.get("unreadable") === "1";
   // The same tickets with the strip's notes in Chinese, for ?lang=zh (dev/make-fixtures.ts).
   const tickets = (locale === "zh-CN" ? window.__TICKETS_ZH : window.__TICKETS) ?? {};
   const routed = /^#(c\/.+|floor|dock|ledger|start|presets)$/.exec(location.hash);
@@ -262,6 +264,7 @@
         card("feature", { goal: "Name the data shape, split into independent pieces, prove each with the checks that cover it.", mode: "shared", hands: [presetHand("api", "claude", "claude-sonnet-5-5", true), presetHand("web", "codex", "gpt-5.6", true), presetHand("builder", "omp", "@task")] }),
         card("review", { goal: "A scout reads, reviewers try to break the change; only proven findings are kept.", foreman: { agent: "omp", model: "@plan", effort: "high" }, hands: [presetHand("scout", "omp", "@smol"), presetHand("lens", "gemini", "gemini-3-pro")] }),
         card("debug", { goal: "Hypotheses written down and tested directly.", foreman: { agent: "omp", model: "@slow", effort: null }, hands: [presetHand("racer", "omp", "@task")], problems: ["roles[0].folders: the folder web/ is not in this project"] }),
+        ...(unreadable ? [{ ...card("future", { hands: [], foreman: { agent: "", model: null, effort: null }, problems: ["This version of Atelier can't read this stored preset (team.version: Invalid literal value, expected 1). It is kept as it is: update Atelier, or delete it."] }), unreadable: true }] : []),
         { ...card("web team", { mode: "auto", hands: [presetHand("ui", "claude", "claude-opus-5-5", true)] }), key: "file:acme-web:.agents/teams/web.team.json", kind: "project", project: "acme-web", file: ".agents/teams/web.team.json", id: null },
       ],
       projects: [{ name: "acme-api", git: true }, { name: "acme-web", git: true }, { name: "notes", git: false }],
@@ -273,10 +276,12 @@
     const lead = (terminalId, title) => ({ terminalId, teamTitle: title, workspaceName: "web", path: "/work/acme-web", ended: false, createdAt: new Date(Date.now() - 3_600_000).toISOString(), run: { title }, pendingBrief: null, questionWaits: false });
     return {
       focused: { workspaceId: "acme-web::/work/acme-web", name: "acme-web", branch: "main", path: "/work/acme-web", projectId: "acme-web", projectPath: "/work/acme-web", projectName: "acme-web", projectKind: "git", agents: [{ terminalId: "t-loose", title: "claude", agent: "claude", role: null, state: "done" }] },
-      leads: empty ? [] : [lead("lead-team-1", "Fix the checkout totals"), lead("lead-question-1", "Rate-limit the export endpoint")],
+      leads: empty ? [] : [lead("lead-question-1", "Pick the migration window"), lead("lead-team-1", "Dark mode for the settings page")],
       planners: [],
       projects: [{ id: "acme-web", name: "acme-web", path: "/work/acme-web", kind: "git", hostId: "local", teams: [] }, { id: "acme-api", name: "acme-api", path: "/work/acme-api", kind: "git", hostId: "local", teams: [] }],
       presets: [],
+      presetsProblem: null,
+      unreadablePresets: [],
       settings: { language: "auto", directive: true, defaultTeam: "", maxHands: 4 },
       locale,
       pluginReady: { cli: true, problems: [] },
@@ -294,7 +299,7 @@
     phoneUrl: () => ({ url: null, reason: "off" }),
     editPreset: () => ({ ok: false, error: "No Orca editor in the harness." }),
     renamePreset: ({ name }) => (String(name).trim().toLowerCase() === "fix" ? { ok: false, error: "taken" } : { ok: true }),
-    deletePreset: () => undefined,
+    deletePreset: () => ({ ok: true }),
     createTeam: () => ({ opened: true }),
     planTeam: () => ({ ok: true }),
     openTeamFile: () => ({ ok: false, error: "No Orca editor in the harness." }),

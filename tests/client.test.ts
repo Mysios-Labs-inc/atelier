@@ -38,7 +38,7 @@ const lead = (over: Partial<LeadView> = {}): LeadView => ({
 
 const project: ProjectView = { id: "p1", name: "app", path: "/code/app", kind: "git", hostId: "local", teams: [{ file: ".agents/teams/web.team.json", title: "web", errors: [], mode: "auto" }, { file: ".agents/teams/docs.team.json", title: "docs", errors: [], mode: "delegation" }] };
 
-function harness(options: { leads?: LeadView[]; projects?: ProjectView[]; states?: string[]; session?: (calls: number) => LeadView | null; members?: { state: string; collected: boolean }[][]; confirm?: { ok: boolean; notified?: boolean; error?: string }; end?: { ok: boolean; error?: string } } = {}) {
+function harness(options: { presetsProblem?: string; stored?: string[]; unreadable?: { id: string | null; name: string | null; why: string }[]; leads?: LeadView[]; projects?: ProjectView[]; states?: string[]; session?: (calls: number) => LeadView | null; members?: { state: string; collected: boolean }[][]; confirm?: { ok: boolean; notified?: boolean; error?: string }; end?: { ok: boolean; error?: string } } = {}) {
   const started: StartInput[] = [];
   const sent: [string, string][] = [];
   const modes: unknown[] = [];
@@ -52,7 +52,14 @@ function harness(options: { leads?: LeadView[]; projects?: ProjectView[]; states
       { id: "p-9", team: { ...team, name: "Fast pair", candidates: [{ name: "", agent: "codex", model: "gpt-5.5", notes: "" }] }, updatedAt: "" },
       { id: "p-7", team: { ...team, name: "Fast review", mode: "delegation" }, updatedAt: "" },
       { id: "p-5", team: { ...team, name: "web" }, updatedAt: "" },
-    ], settings: { language: "auto", directive: true, defaultTeam: "", maxHands: 4 } }),
+    ].filter(() => !options.presetsProblem), presetsProblem: options.presetsProblem ?? null, unreadablePresets: options.unreadable ?? [], pluginReady: { cli: true, problems: options.presetsProblem ? [options.presetsProblem] : [] }, settings: { language: "auto", directive: true, defaultTeam: "", maxHands: 4 } }),
+    presets: async () => [],
+    deletePreset: async ({ id }: { id: string }) => {
+      const at = (options.stored ?? []).indexOf(id);
+      if (at < 0) return { ok: false, error: "missing" };
+      options.stored!.splice(at, 1);
+      return { ok: true };
+    },
     start: async (input: StartInput) => {
       started.push(input);
       return { terminalId: "term_new", workspaceId: "w1", path: input.workspacePath ?? "/wt/new", team: "the team named in the worktree" };
@@ -84,7 +91,7 @@ describe("atelier's arguments", () => {
   it("takes values only for flags that have them, so a switch never swallows the request", () => {
     expect(parseArgs({ args: ["~/app", "--team", "web", "--wait", "Add", "dark mode"] })).toEqual({ words: ["~/app", "Add", "dark mode"], flags: { team: "web", wait: true } });
     expect(parseArgs({ args: ["--wait", "120", "x"] })).toEqual({ words: ["x"], flags: { wait: "120" } });
-    expect(parseArgs({ args: ["--mode=team", "--", "--not-a-flag"] })).toEqual({ words: ["--not-a-flag"], flags: { mode: "team" } });
+    expect(parseArgs({ args: ["--mode=shared", "--", "--not-a-flag"] })).toEqual({ words: ["--not-a-flag"], flags: { mode: "shared" } });
   });
 });
 
@@ -129,8 +136,7 @@ describe("starting a commission", () => {
     expect(started.map((input) => input.team)).toEqual([{ kind: "file", file: ".agents/teams/web.team.json", root: "/code/app" }, { kind: "preset", presetId: "p-5" }]);
   });
 
-  it("takes the project's copy of a stored preset by their shared name, and --team the project's file as before", async () => {
-    expect((await harness().run("start", "/code/app", "--team", "web", "Do it")).isError).toBe(false);
+  it("takes the project's copy of a stored preset by their shared name", async () => {
     // "Copy to project" made the project's web from the stored web (p-5).
     const copied: ProjectView = { ...project, teams: project.teams.map((entry) => (entry.title === "web" ? { ...entry, presetId: "p-5" } : entry)) };
     const { run, started } = harness({ projects: [copied] });
@@ -167,19 +173,18 @@ describe("starting from a preset", () => {
     expect(started.map((input) => input.team)).toEqual([{ kind: "preset", presetId: "p-7" }, { kind: "preset", presetId: "p-9" }, { kind: "preset", presetId: "p-9" }]);
   });
 
-  it("takes a project preset or a stored preset by name, and --team is the old name of --preset", async () => {
+  it("takes a project preset or a stored preset by name", async () => {
     const { run, started } = harness();
     await run("start", "/code/app", "--preset", "docs", "Do it");
-    await run("start", "/code/app", "--team", "docs", "Do it");
     await run("start", "/code/app", "--preset", "p-5", "Do it");
-    expect(started.map((input) => input.team)).toEqual([{ kind: "file", file: ".agents/teams/docs.team.json", root: "/code/app" }, { kind: "file", file: ".agents/teams/docs.team.json", root: "/code/app" }, { kind: "preset", presetId: "p-5" }]);
+    expect(started.map((input) => input.team)).toEqual([{ kind: "file", file: ".agents/teams/docs.team.json", root: "/code/app" }, { kind: "preset", presetId: "p-5" }]);
   });
 
   it("refuses an ambiguous or unknown preset, both flags, and an empty --preset", async () => {
     const { run, started } = harness();
     expect((await run("start", "/code/app", "--preset", "fast", "Do it")).text).toContain('"fast" matches 2 presets');
     expect((await run("start", "/code/app", "--preset", "nope", "Do it")).text).toContain('No preset "nope" for app.');
-    expect((await run("start", "/code/app", "--preset", "p-9", "--team", "web", "Do it")).text).toContain("--team is its old name");
+    expect((await run("start", "/code/app", "--preset", "p-9", "--team", "web", "Do it")).text).toContain('"--team" was renamed to "--preset" in 1.0.');
     expect((await run("start", "/code/app", "Do it", "--preset")).isError).toBe(true);
     expect(started).toEqual([]);
   });
@@ -192,18 +197,40 @@ describe("starting from a preset", () => {
   });
 });
 
+describe("stored presets that can't be read", () => {
+  it("say why instead of listing none or calling a preset missing", async () => {
+    const problem = "Could not read the stored presets: disk busy";
+    const { run, started } = harness({ presetsProblem: problem });
+    expect(await run("presets")).toMatchObject({ isError: true, text: problem });
+    expect(await run("start", "/code/app", "--preset", "Fast pair", "Do it")).toMatchObject({ isError: true, text: problem });
+    expect(started).toEqual([]);
+    expect((await run("projects")).text).toContain(`Problems:\n  ${problem}`);
+  });
+
+  it("list one this version can't read, and refuse to start it by name with why", async () => {
+    const { run, started } = harness({ unreadable: [{ id: "p-future", name: "future", why: "team.version: expected 1" }] });
+    expect((await run("presets")).text).toContain("future (p-future) · this version of Atelier can't read it (team.version: expected 1); remove it with `atelier presets rm p-future`");
+    expect(await run("start", "/code/app", "--preset", "future", "Do it")).toMatchObject({ isError: true, text: 'This version of Atelier can\'t read the stored preset "future" (team.version: expected 1).' });
+    expect(started).toEqual([]);
+  });
+
+  it("delete one this version can't read by the id the Presets screen shows", async () => {
+    const stored = ["p-future"];
+    const { run } = harness({ stored });
+    expect((await run("presets", "rm", "p-future")).text).toContain("Deleted the stored preset p-future");
+    expect(stored).toEqual([]);
+    expect((await run("presets", "rm", "p-future")).isError).toBe(true);
+  });
+});
+
 describe("the old names", () => {
-  it("still work as hidden aliases: sessions, board, report and --team", async () => {
+  it("are refused with the new name, without running: sessions, board, report and --team", async () => {
     const { run, started } = harness({ leads: [lead()] });
-    expect((await run("sessions")).text).toBe((await run("commissions")).text);
-    expect((await run("board")).text).toBe((await run("counter")).text);
-    expect((await run("counter")).text).toContain("Nothing waits on you.");
-    // A commission still at its brief has a ticket to open, under either name.
-    expect((await run("report", "term_abc", "--open")).text).toBe((await run("ticket", "term_abc", "--open")).text);
-    expect((await run("report", "term_abc", "--open")).text).toContain("Opened the commission's ticket in Orca.");
-    await run("start", "/code/app", "--team", "docs", "Write the docs");
-    await run("start", "/code/app", "--preset", "docs", "Write the docs");
-    expect(started[0]!.team).toEqual(started[1]!.team);
+    expect(await run("sessions")).toMatchObject({ isError: true, text: '"sessions" was renamed to "commissions" in 1.0.' });
+    expect(await run("board")).toMatchObject({ isError: true, text: '"board" was renamed to "counter" in 1.0.' });
+    expect(await run("report", "term_abc")).toMatchObject({ isError: true, text: '"report" was renamed to "ticket" in 1.0.' });
+    expect(await run("start", "/code/app", "--team", "docs", "Write the docs")).toMatchObject({ isError: true, text: '"--team" was renamed to "--preset" in 1.0.' });
+    expect(started).toEqual([]);
   });
 
   it("are not in the help, which names the commission words instead", async () => {
@@ -218,18 +245,21 @@ describe("the old names", () => {
 });
 
 describe("the mode words", () => {
-  it("map --mode shared and solo to the stored team and delegation, and still take the old words", async () => {
+  it("map --mode shared and solo to the stored team and delegation, and refuse the old words", async () => {
     const { run, started } = harness();
-    for (const mode of ["shared", "solo", "team", "delegation", "auto", "none"]) await run("start", "/code/app", "--preset", "docs", "--mode", mode, "Do it");
-    expect(started.map((input) => input.mode)).toEqual(["team", "delegation", "team", "delegation", "auto", "none"]);
+    for (const mode of ["shared", "solo", "auto", "none"]) await run("start", "/code/app", "--preset", "docs", "--mode", mode, "Do it");
+    expect(started.map((input) => input.mode)).toEqual(["team", "delegation", "auto", "none"]);
+    expect((await run("start", "/code/app", "--preset", "docs", "--mode", "team", "Do it")).text).toBe('"team" was renamed to "shared" in 1.0.');
+    expect((await run("start", "/code/app", "--preset", "docs", "--mode", "everyone", "Do it")).text).toContain("--mode takes auto, shared, solo or none.");
+    expect(started).toHaveLength(4);
   });
 
   it("switches a commission's mode by the same words, and says which it is in", async () => {
     const { run, modes } = harness({ leads: [lead()] });
     expect((await run("mode", "term_abc", "solo")).text).toContain("The commission runs in solo mode now.");
     expect((await run("mode", "term_abc", "shared")).text).toContain("shared mode");
-    expect((await run("mode", "term_abc", "delegation")).text).toContain("solo mode");
-    expect(modes.map((input) => Reflect.get(Object(input), "mode"))).toEqual(["delegation", "team", "delegation"]);
+    expect(modes.map((input) => Reflect.get(Object(input), "mode"))).toEqual(["delegation", "team"]);
+    expect((await run("mode", "term_abc", "delegation")).text).toBe('"delegation" was renamed to "solo" in 1.0.');
     expect((await run("mode", "term_abc", "everyone")).text).toContain("<auto|shared|solo|none>");
   });
 });

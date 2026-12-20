@@ -56,14 +56,18 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   void seedLedger(store.dir, ledgerFromRuns(store.allRuns(), (leadId) => store.lead(leadId)?.projectName ?? ""))
     .catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} could not start the board's ledger: ${String(error)}`));
   initCollaboration(adapter, store, (lead) => teamOfLead(orca, lead), join(pluginRoot, "bin", "atelier-team"));
+  // What the sidebar shows as the plugin's problems; read each time the state is.
+  const problems: string[] = [];
   // The commission presets shipped in presets/ (fix, feature, epic, review, debug, chore), added once each.
   void seedPresets(orca, join(pluginRoot, "presets"))
     .then(({ added, skipped }) => {
       if (added.length) orca.log(`${PLUGIN_MESSAGE_PREFIX} added the shipped presets: ${added.join(", ")}`);
       if (skipped.length) orca.log(`${PLUGIN_MESSAGE_PREFIX} kept your own presets named ${skipped.join(", ")} instead of the shipped ones`);
     })
-    .catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} could not add the shipped presets: ${String(error)}`));
-  const problems: string[] = [];
+    .catch((error) => {
+      orca.log(`${PLUGIN_MESSAGE_PREFIX} could not add the shipped presets: ${String(error)}`);
+      problems.push(`Could not add the shipped presets: ${error instanceof Error ? error.message : String(error)}`);
+    });
   if (!adapter.cliPath) problems.push("The orca CLI was not found beside Orca, so hands can't be started or messaged in the background.");
 
   const settings = async (): Promise<AppState["settings"]> => {
@@ -134,7 +138,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   const api = createApi({ adapter, store, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url), failed: web.failed }, phone: tailnet.refresh, presetEdits, log: (message) => orca.log(message) });
   void tailnet.refresh();
   // The dock reads GitHub once a minute, from the start; one read at a time (dock.ts).
-  const readDock = () => api.refreshDock().catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} dock: could not read GitHub: ${String(error)}`));
+  const readDock = () => api.refreshDock().catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} dock: the read failed: ${String(error)}`));
   void readDock();
   const dockTimer = setInterval(() => void readDock(), 60_000);
   dockTimer.unref();

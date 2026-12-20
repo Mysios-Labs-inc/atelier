@@ -6,13 +6,14 @@ import { isPromptLanguage, type PromptLanguage } from "../shared/modes";
 import { modeOfWord, modeWord, type CommissionInput, type CommissionResult, type PresetCard, type PresetHand, type PresetsView, type StartProject } from "../shared/presets-view";
 import { teamTitle, type Preset, type Team } from "../shared/team";
 import type { ProjectView, StartInput } from "../shared/views";
-import { teamFiles } from "./teams";
+import { teamFiles, type UnreadablePreset } from "./teams";
 
 export const MAX_REQUEST_CHARS = 20_000;
 export const MAX_WORKTREE_CHARS = 100;
 
 export interface CommissionDeps {
-  presets: () => Promise<Preset[]>;
+  /** The stored presets, and the entries this version can't read; rejects when storage can't be read. */
+  presets: () => Promise<{ presets: Preset[]; unreadable: readonly UnreadablePreset[] }>;
   /** Orca's projects; rejects when Orca can't list them (an empty list would read as "no projects"). */
   projects: () => Promise<ProjectView[]>;
   start: (input: StartInput) => Promise<{ terminalId: string }>;
@@ -31,7 +32,7 @@ function handsOf(team: Team): PresetHand[] {
   return [...team.roles.map((role) => hand(role, true)), ...team.candidates.map((candidate) => hand(candidate, false))];
 }
 
-function cardOf(base: Pick<PresetCard, "key" | "kind" | "project" | "file" | "id">, name: string, team: Team | null, problems: string[]): PresetCard {
+function cardOf(base: Pick<PresetCard, "key" | "kind" | "project" | "file" | "id">, name: string, team: Team | null, problems: string[], unreadable = false): PresetCard {
   return {
     ...base,
     name,
@@ -41,6 +42,7 @@ function cardOf(base: Pick<PresetCard, "key" | "kind" | "project" | "file" | "id
     foreman: team ? { agent: team.lead.agent, model: team.lead.model ?? null, effort: team.lead.effort ?? null } : { agent: "", model: null, effort: null },
     hands: team ? handsOf(team) : [],
     problems,
+    unreadable,
   };
 }
 
@@ -54,11 +56,16 @@ export function startProjects(projects: readonly ProjectView[]): StartProject[] 
 export function createCommission(deps: CommissionDeps) {
   /** The cards and the projects they came from, read once: `commission` checks against the same list it starts in. */
   async function snapshot(): Promise<{ view: PresetsView; projects: ProjectView[] }> {
-    const [presets, projects] = await Promise.all([deps.presets(), deps.projects()]);
+    const [{ presets, unreadable }, projects] = await Promise.all([deps.presets(), deps.projects()]);
     const stored = presets
       .map((preset) => cardOf({ key: `preset:${preset.id}`, kind: "preset", project: null, file: null, id: preset.id }, teamTitle(preset.team), preset.team, []))
       .sort((a, b) => a.name.localeCompare(b.name));
     const cards = [...stored];
+    unreadable.forEach((entry, index) => {
+      // With no id there is nothing to delete it by: say so rather than offer what can't be done.
+      const why = `This version of Atelier can't read this stored preset (${entry.why}). It is kept as it is: ${entry.id ? `update Atelier, or delete it (its id is ${entry.id})` : "update Atelier to use it"}.`;
+      cards.push(cardOf({ key: `preset:${entry.id ?? `unreadable-${index}`}`, kind: "preset", project: null, file: null, id: entry.id }, entry.name ?? entry.id ?? "Unnamed preset", null, [why], true));
+    });
     for (const project of projects) {
       for (const file of await teamFiles(project.path)) {
         cards.push(cardOf({ key: `file:${project.name}:${file.file}`, kind: "project", project: project.name, file: file.file, id: null }, file.title, file.team, file.errors));

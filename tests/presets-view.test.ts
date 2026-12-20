@@ -6,6 +6,7 @@ import type { CommissionInput } from "../src/shared/presets-view";
 import { blankTeam, TEAMS_DIR, type Preset, type Team } from "../src/shared/team";
 import type { ProjectView, StartInput } from "../src/shared/views";
 import { createCommission, MAX_REQUEST_CHARS } from "../src/worker/commission";
+import type { UnreadablePreset } from "../src/worker/teams";
 
 const T0 = "2026-12-01T10:00:00.000Z";
 
@@ -23,6 +24,7 @@ let root: string;
 let starts: StartInput[];
 let logs: string[];
 let presets: Preset[];
+let unreadable: UnreadablePreset[];
 let projects: ProjectView[];
 let gate: Promise<void> | null;
 /** Called when a start begins, before it waits on `gate`. */
@@ -38,7 +40,7 @@ const view = (name: string, path: string, kind: "git" | "folder" = "git"): Proje
 
 function build() {
   return createCommission({
-    presets: async () => presets,
+    presets: async () => ({ presets, unreadable }),
     projects: async () => projects,
     start: async (input) => {
       starts.push(input);
@@ -60,6 +62,7 @@ beforeEach(() => {
   gate = null;
   entered = null;
   presets = [stored("p1", "Fix"), stored("p0", "Audit", { mode: "delegation" })];
+  unreadable = [];
   projects = [view("web", projectDir("web", { release: team("Release", { mode: "team", language: "zh" }), broken: "{ not json" })), view("notes", projectDir("notes"), "folder")];
 });
 
@@ -76,6 +79,15 @@ describe("the preset cards", () => {
     ]);
     expect(release).toMatchObject({ kind: "project", project: "web", file: `${TEAMS_DIR}/release.team.json`, id: null, name: "Release", mode: "shared", language: "zh" });
     expect(startable).toEqual([{ name: "web", git: true }, { name: "notes", git: false }]);
+  });
+
+  it("shows a stored preset this version can't read, says why, and won't start it", async () => {
+    unreadable = [{ id: "p9", name: "Future", why: "team.version: Invalid literal value, expected 1", entry: { id: "p9" } }];
+    const card = (await build().presetCards()).presets.find((entry) => entry.key === "preset:p9");
+    expect(card).toMatchObject({ kind: "preset", id: "p9", name: "Future", unreadable: true });
+    expect(card!.problems[0]).toContain("team.version");
+    expect(await build().commission(ask({ preset: "preset:p9" }))).toMatchObject({ ok: false, error: expect.stringContaining("can't start") });
+    expect(starts).toEqual([]);
   });
 
   it("shows why a project file can't start, and leaves out projects whose name is not unique", async () => {
@@ -140,7 +152,7 @@ describe("starting a commission", () => {
   });
 
   it("names the foreman that started anyway when the start fails after launching it", async () => {
-    const commissions = createCommission({ presets: async () => presets, projects: async () => projects, start: async () => Promise.reject(new Error("the index could not be written")), foremanSince: (_, path) => (path === projects[0]!.path ? "term_late" : null), log: () => undefined });
+    const commissions = createCommission({ presets: async () => ({ presets, unreadable }), projects: async () => projects, start: async () => Promise.reject(new Error("the index could not be written")), foremanSince: (_, path) => (path === projects[0]!.path ? "term_late" : null), log: () => undefined });
     const result = await commissions.commission(ask());
     expect(result).toMatchObject({ ok: false, leadId: "term_late" });
     expect(result.error).toMatch(/its foreman is running: open its ticket/);
@@ -152,7 +164,7 @@ describe("starting a commission", () => {
   });
 
   it("names a foreman running in a new worktree after its start failed", async () => {
-    const commissions = createCommission({ presets: async () => presets, projects: async () => projects, start: async () => Promise.reject(new Error("timed out")), foremanSince: (_, path) => (path === projects[0]!.path ? "term_wt" : null), log: () => undefined });
+    const commissions = createCommission({ presets: async () => ({ presets, unreadable }), projects: async () => projects, start: async () => Promise.reject(new Error("timed out")), foremanSince: (_, path) => (path === projects[0]!.path ? "term_wt" : null), log: () => undefined });
     expect(await commissions.commission(ask({ worktree: "fix/login" }))).toMatchObject({ ok: false, leadId: "term_wt" });
   });
 
@@ -168,7 +180,7 @@ describe("starting a commission", () => {
   });
 
   it("says why a start failed and lets the master try again", async () => {
-    const commissions = createCommission({ presets: async () => presets, projects: async () => projects, start: async () => Promise.reject(new Error("Orca is not running.")), foremanSince: () => null, log: (message) => logs.push(message) });
+    const commissions = createCommission({ presets: async () => ({ presets, unreadable }), projects: async () => projects, start: async () => Promise.reject(new Error("Orca is not running.")), foremanSince: () => null, log: (message) => logs.push(message) });
     const result = await commissions.commission(ask());
     // No foreman found: the reason, and where to look in case one did open.
     expect(result).toEqual({ ok: false, error: "The commission could not start: Orca is not running. If a foreman did open, it shows on the floor: check there before trying again." });

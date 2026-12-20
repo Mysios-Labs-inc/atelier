@@ -128,6 +128,10 @@ export interface AppState {
   planners: { terminalId: string; file: string; goal: string; status: "planning" | "done" | "failed"; errors: string[]; startedAt: string }[];
   projects: ProjectView[];
   presets: Preset[];
+  /** Why the stored presets could not be read (then `presets` is empty but not "none"); null when they were. */
+  presetsProblem: string | null;
+  /** Stored entries this version of Atelier can't read (kept as they are), with why. */
+  unreadablePresets: { id: string | null; name: string | null; why: string }[];
   settings: { language: "auto" | PromptLanguage; directive: boolean; defaultTeam: string; maxHands: number };
   locale: string;
   pluginReady: { cli: boolean; problems: string[] };

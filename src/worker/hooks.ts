@@ -4,7 +4,7 @@
 import { posix, win32 } from "node:path";
 import { cliModelArgs } from "../shared/agents";
 import { modeOfWord } from "../shared/presets-view";
-import { isTeamMode, languageFromLocale, PLUGIN_MESSAGE_PREFIX, type TeamMode } from "../shared/modes";
+import { languageFromLocale, PLUGIN_MESSAGE_PREFIX, RENAMED_MODE_WORDS, renamedName, type TeamMode } from "../shared/modes";
 import { baseName, ENV, isWslPath } from "../shared/paths";
 import { promptsFor } from "../shared/prompts";
 import { blankTeam, teamTitle, type Team } from "../shared/team";
@@ -66,7 +66,7 @@ export function shellQuote(word: string): string {
 }
 
 export const LAUNCH_MARKER = /^\[atelier:(L[0-9A-F]{8})\]\n?/;
-/** `@atelier [preset] [mode]` on the first line of a new agent's first prompt; the mode is auto, shared, solo or none (team and delegation still work). */
+/** `@atelier [preset] [mode]` on the first line of a new agent's first prompt; the mode is auto, shared, solo or none. */
 export const TEAM_DIRECTIVE = /^@atelier(?:[ \t]+([^\n]*))?(?:\n|$)/i;
 
 export function parseDirective(prompt: string): { name: string; mode: TeamMode | null; request: string } | null {
@@ -74,7 +74,7 @@ export function parseDirective(prompt: string): { name: string; mode: TeamMode |
   if (!match) return null;
   const words = (match[1] ?? "").trim().split(/\s+/).filter(Boolean);
   const last = words.at(-1)?.toLowerCase();
-  const mode = last === undefined ? null : modeOfWord(last) ?? (isTeamMode(last) ? last : null);
+  const mode = last === undefined ? null : modeOfWord(last);
   if (mode) words.pop();
   return { name: words.join(" "), mode, request: prompt.slice(match[0].length).trim() };
 }
@@ -113,7 +113,18 @@ export async function nativeLead(deps: HookDeps, input: { terminalId: string; wo
     // user started, and the foreman is told why.
     team = { ...blankTeam(input.directive.name || "ad hoc"), lead: { agent: input.agent, model: undefined, effort: undefined }, candidates: [{ name: input.agent, agent: input.agent, model: undefined, effort: undefined, notes: "" }] };
     source = { kind: "inline" };
-    note = found ? `${found.problem}. The foreman works with one candidate hand, ${input.agent}.` : input.directive.name ? `No preset named "${input.directive.name}" was found; the foreman works with one candidate hand, ${input.agent}.` : "No preset was chosen (this project has no single project preset and no default preset); the foreman works with one candidate hand.";
+    // The 0.x mode words are no longer modes, so `@atelier web delegation` looks for a preset "web delegation". It is
+    // not cut off here, since a preset may really be called "web team": the note names the new word instead.
+    const lastWord = input.directive.name.split(/\s+/).at(-1)?.toLowerCase() ?? "";
+    const now = renamedName(RENAMED_MODE_WORDS, lastWord);
+    const renamed = now ? ` "${lastWord}" was renamed to "${now}" in 1.0: end the line with "${now}" to choose the mode.` : "";
+    note = found ? `${found.problem.replace(/\.$/, "")}.${renamed} The foreman works with one candidate hand, ${input.agent}.` : input.directive.name ? `No preset named "${input.directive.name}" was found;${renamed ? `${renamed} For now` : ""} the foreman works with one candidate hand, ${input.agent}.` : "No preset was chosen (this project has no single project preset and no default preset); the foreman works with one candidate hand.";
+    // The foreman reads the note; when the master named a preset that was not used, they hear why too.
+    if (found || input.directive.name) {
+      void Promise.resolve()
+        .then(() => deps.orca.host.call("notifications.show", { title: "Atelier", body: note.slice(0, 1000) }))
+        .catch((error: unknown) => deps.orca.log(`@atelier: could not show why the preset was not used: ${String(error)}`));
+    }
   }
   const override = input.directive.mode && input.directive.mode !== team.mode ? input.directive.mode : null;
   const language = team.language ?? (settings.language === "zh" || settings.language === "en" ? settings.language : languageFromLocale(deps.locale()));

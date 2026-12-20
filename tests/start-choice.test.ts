@@ -3,7 +3,7 @@ import type { PresetCard, PresetsView } from "../src/shared/presets-view";
 import { chooseStart } from "../src/ui/shop/start-choice";
 
 const card = (key: string, over: Partial<PresetCard> = {}): PresetCard => ({
-  key, kind: "preset", project: null, file: null, id: key, name: key, goal: "", mode: "solo", language: null, foreman: { agent: "omp", model: "@plan", effort: null }, hands: [], problems: [], ...over,
+  key, kind: "preset", project: null, file: null, id: key, name: key, goal: "", mode: "solo", language: null, foreman: { agent: "omp", model: "@plan", effort: null }, hands: [], problems: [], unreadable: false, ...over,
 });
 const view: PresetsView = {
   presets: [

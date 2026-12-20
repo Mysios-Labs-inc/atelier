@@ -1021,7 +1021,7 @@ describe("a PR closed without merging", () => {
   });
 });
 
-describe("atelier report", () => {
+describe("atelier ticket", () => {
   it("shows each member's PR, and carries the PR views in --json", async () => {
     checks([check("Validate & Test", "fail")], 1);
     testFailure();
@@ -1029,7 +1029,7 @@ describe("atelier report", () => {
     const detail = { id: "run_ci", title: "t", mode: "delegation", status: "active", round: 1, rounds: 1, reason: "", brief: null, batches: [], tasks: [], members: [{ title: "auth#1", role: "api", agent: "claude", model: null, state: "working", result: null, retired: false, pr: prCiView(prOf()) }] };
     const api = { state: async () => ({ leads: [{ terminalId: "lead1", run: { id: "run_ci" } }] }), runDetail: async () => detail } as unknown as Api;
     const deps = { api, lastReply: async () => null, send: async () => true, state: () => null, workspaces: async () => [] };
-    const answer = await handleClient({ command: "report", input: { args: ["lead1"] }, terminalId: null, workspaceId: null, userDataPath: null, cwd: "/", client: true }, deps);
+    const answer = await handleClient({ command: "ticket", input: { args: ["lead1"] }, terminalId: null, workspaceId: null, userDataPath: null, cwd: "/", client: true }, deps);
     expect(answer.text).toMatch(/PR #12 checks failed \(0\/1 passed, 1 failed\) · failed at job Tests \(api\), step Run the tests · https:\/\/github\.com\/MRCORD\/app\/pull\/12/);
     expect((answer.data as { run: typeof detail }).run.members[0]!.pr).toMatchObject({ number: 12, verdict: "fail", failure: { job: "Tests (api)" } });
   });

@@ -86,7 +86,8 @@ loopback address only, so by default it opens on the host, not on the phone.
 To open the counter on the phone, turn on "Counter on your tailnet" in Settings → Plugins → Atelier. The counter then
 also listens on the host's Tailscale address (port 47700 unless you change it), and a phone on the same tailnet opens
 the link the Counter tab shows in Safari; bookmark it. The link keeps its token across restarts. To get a new link,
-delete `tailnet-token` in the engine's data folder (`~/.atelier/<id>/`). Anyone on your tailnet who has the link can act
+delete `tailnet-token` in the engine's data folder (`~/.atelier/<id>/`); the old link stops working on the next
+setting change, when the Counter tab opens, or within two minutes. Anyone on your tailnet who has the link can act
 as you do on this Mac, so share the tailnet and the link with care.
 
 `orca pair devices` lists what is paired; `orca pair revoke <id>` removes a device.

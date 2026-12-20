@@ -34,7 +34,6 @@ const targets = [
 const frames = [
   { name: "panel", entry: "src/ui/panel.tsx", title: "Atelier" },
   { name: "team-editor", entry: "src/ui/team-editor.tsx", title: "Team" },
-  { name: "run-report", entry: "src/ui/run-report.tsx", title: "Run report" },
   { name: "app", entry: "src/ui/app.tsx", title: "Atelier" },
 ];
 for (const frame of frames) {

@@ -70,10 +70,14 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     return { language, directive: read.nativeDirective !== false, defaultTeam: typeof read.defaultTeam === "string" ? read.defaultTeam : "", maxHands: maxHandsOf(read.maxHands) };
   };
 
-  // ----- The browser view (board and run reports): only the calls in BROWSER_CALLS, over HTTP on 127.0.0.1.
+  // ----- The browser view (board and tickets): only the calls in BROWSER_CALLS, over HTTP on 127.0.0.1.
+  const leadOfRun = async (runId: string) => {
+    await store.load();
+    return store.get(runId)?.leadAgentId ?? null;
+  };
   const web = startWebServer({
-    reportHtml: join(pluginRoot, "dist", "run-report.html"),
     appHtml: join(pluginRoot, "dist", "app.html"),
+    leadOfRun,
     handler: (name) => browserHandler(api, name),
     log: (message) => orca.log(message),
   });
@@ -95,7 +99,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     interfaces: () => networkInterfaces(),
     loadToken: () => loadTailnetToken(dataDir(pluginRoot), (message) => orca.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`)),
     start: (options) =>
-      startWebServer({ reportHtml: join(pluginRoot, "dist", "run-report.html"), appHtml: join(pluginRoot, "dist", "app.html"), handler: (name) => browserHandler(api, name), log: (message) => orca.log(message) }, options),
+      startWebServer({ appHtml: join(pluginRoot, "dist", "app.html"), leadOfRun, handler: (name) => browserHandler(api, name), log: (message) => orca.log(message) }, options),
     // `settings.onDidChange` is in Orca's worker API but not in OrcaWorker's typing (adapter.ts), so it is looked up, not assumed.
     watch: (handler) => {
       const subscribe: unknown = Reflect.get(orca.settings, "onDidChange");
@@ -208,9 +212,10 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
 
   // ----- Commands
   orca.commands.register("atelier.openLatestReport", async () => {
+    await store.load();
     const run = store.allRuns().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
     if (!run) return locale.startsWith("zh") ? "还没有团队运行。" : "No team run yet.";
-    const result = await api.openReport({ runId: run.id });
+    const result = await api.openTicket({ leadId: run.leadAgentId });
     return result.ok ? undefined : result.error;
   });
   orca.commands.register("atelier.openFullScreen", async () => {

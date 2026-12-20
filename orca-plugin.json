@@ -5,7 +5,7 @@
   "id": "atelier",
   "name": "Atelier",
   "version": "0.8.4",
-  "description": "Run a commission with a foreman and a few hands: intake and a brief you confirm, hands in their own worktrees on the model role their preset names, review, CI watch, a run report, and a counter of what waits on you across every commission, answered from the sidebar, an Orca tab or the browser. Built on Ensemble by DueGin. Start from the panel, the atelier command, or @atelier in any new agent.",
+  "description": "Run a commission with a foreman and a few hands: intake and a brief you confirm, hands in their own worktrees on the model role their preset names, review, CI watch, a ticket per commission, and a counter of what waits on you across every commission, answered from the sidebar, an Orca tab or the browser. Built on Ensemble by DueGin. Start from the panel, the atelier command, or @atelier in any new agent.",
   "author": {
     "name": "Mysios Labs inc"
   },
@@ -57,21 +57,12 @@
         ],
         "entry": "dist/team-editor.html",
         "priority": "default"
-      },
-      {
-        "id": "run",
-        "title": "Run report",
-        "extensions": [
-          ".team-run.json"
-        ],
-        "entry": "dist/run-report.html",
-        "priority": "default"
       }
     ],
     "commands": [
       {
         "id": "atelier.openLatestReport",
-        "title": "Atelier: Open the latest run report"
+        "title": "Atelier: Open the latest ticket"
       },
       {
         "id": "atelier.openFullScreen",

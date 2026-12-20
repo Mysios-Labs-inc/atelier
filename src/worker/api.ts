@@ -1,8 +1,7 @@
-// What the panel, the team editor and the run report ask the worker for (`plugin.request`).
+// What the panel, the team editor and the ticket ask the worker for (`plugin.request`).
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { excerpt, taskOf, type Run } from "../shared/collab";
+import { excerpt, runFinished, taskOf, type Run } from "../shared/collab";
 import { effectiveMode, isPromptLanguage, isTeamMode, languageFromLocale, PLUGIN_MESSAGE_PREFIX, type PromptLanguage, type TeamMode } from "../shared/modes";
 import { promptsFor } from "../shared/prompts";
 import { plannerPrompt } from "../shared/planner";
@@ -11,6 +10,8 @@ import { blankTeam, checkTeam, newPresetId, teamTitle, type Preset, type Team } 
 import type { AppState, LeadView, MemberWorktreeView, PendingBriefView, ProjectView, RunDetail, RunView, StartInput } from "../shared/views";
 import { handsAtWork, lanesOf, metricsOf, readySinceOf, revertedBy, waitingItems, type BoardLead, type BoardMetrics, type BoardView, type LedgerEntry } from "../shared/board";
 import { prCiView } from "../shared/ci";
+import { lifecycleOf, stampOf } from "../shared/lifecycle";
+import type { TicketHand, TicketView } from "../shared/ticket";
 import { mergedReverts } from "./gh";
 import { readLedger } from "./ledger";
 import { ompUsage } from "./transcripts";
@@ -21,7 +22,7 @@ import { surfaceOf, type Surface } from "../shared/agents";
 import { LaunchRefused } from "./adapter";
 import { advance, endLeadSession, resolveModel } from "./collab";
 import { newLaunchId, type LeadSession, type MemberSession, type Store, type TeamSource } from "./store";
-import { ensureIgnored, readPresets, saveTeamFile, teamFiles, teamOfLead, updatePresets } from "./teams";
+import { readPresets, saveTeamFile, teamFiles, teamOfLead, updatePresets } from "./teams";
 import { modelChoices } from "./model-choices";
 import { baseName, isWslPath } from "../shared/paths";
 import { OrcaModels } from "./orca-models";
@@ -42,9 +43,9 @@ export interface ApiDeps {
   problems(): string[];
   /** The platform the worker and its agents run on; the worker's own unless a test sets it. */
   platform?: NodeJS.Platform;
-  /** The browser view: its URL (null until the worker's web server listens) for a run's report, or for the board of
-   *  every session without one; and how to open a URL. */
-  browser?: { url(runId?: string): string | null; open(url: string): Promise<void>; /** True once the server failed to listen. */ failed?(): boolean };
+  /** The browser view: its URL (null until the worker's web server listens) for a page under the token (`c/<lead>` is a
+   *  commission's ticket), or for the counter without one; and how to open a URL. */
+  browser?: { url(route?: string): string | null; open(url: string): Promise<void>; /** True once the server failed to listen. */ failed?(): boolean };
   /** The counter's address on the master's tailnet (the worker's own, which starts or stops that server by the settings). */
   phone?: () => Promise<PhoneUrl>;
   /** Presets opened in the team editor (the worker's own, which follows saves after a restart; tests pass theirs). */
@@ -173,15 +174,6 @@ const METRICS_REUSE_MS = 60_000;
 /** How long GitHub's revert PRs are kept per repository. */
 const REVERTS_REUSE_MS = 10 * 60_000;
 const MONTH_MS = 28 * 86_400_000;
-
-/** Writes the small file the run report opens on, in the lead's checkout, and returns its path there. */
-async function runReportFile(lead: LeadSession, runId: string): Promise<string> {
-  const relative = `.agents/runs/${runId}.team-run.json`;
-  await mkdir(join(lead.path, ".agents", "runs"), { recursive: true });
-  await ensureIgnored(lead.path);
-  await writeFile(join(lead.path, relative), JSON.stringify({ agentTeamRun: runId, note: "Opens the Atelier run report. The run itself is kept by the plugin." }, null, 2) + "\n");
-  return relative;
-}
 
 const toLanguage = (value: unknown, fallback: PromptLanguage): PromptLanguage => (isPromptLanguage(value) ? value : fallback);
 
@@ -452,34 +444,17 @@ export function createApi(deps: ApiDeps) {
     }
   }
 
-  async function openReport(input: { runId: string }): Promise<{ ok: boolean; error?: string }> {
-    const run = store.get(input.runId);
-    const lead = run ? store.lead(run.leadAgentId) : undefined;
-    if (!run || !lead) return { ok: false, error: "The run was not found." };
-    const file = await runReportFile(lead, run.id);
-    const workspaces = await adapter.listWorkspaces().catch(() => []);
-    const ids = [...new Set([workspaces.find((row) => row.path === lead.path)?.id, lead.workspaceId].filter((id): id is string => !!id))];
-    for (const workspaceId of ids) {
-      try {
-        await adapter.openFile(workspaceId, file);
-        return { ok: true };
-      } catch {
-        // Try the next id form.
-      }
-    }
-    return { ok: false, error: "Orca could not open the run report." };
-  }
-
   /** Why the browser view has no address: its server failed to listen (permanent), or has not listened yet. */
   function browserMissing(): string {
     return deps.browser?.failed?.() ? "The browser view did not start; see the plugin log." : "The browser view is not available yet; try again in a moment.";
   }
 
-  /** The browser view's address: a run's report with `runId`, else the counter. Opens it in the
+  /** The browser view's address: the ticket of a run's commission with `runId`, else the counter. Opens it in the
    *  default browser unless `open` is false. */
   async function openInBrowser(input: { runId?: string; open?: boolean }): Promise<{ ok: boolean; url?: string; error?: string }> {
-    if (input.runId !== undefined && !store.get(input.runId)) return { ok: false, error: "The run was not found." };
-    const url = deps.browser?.url(input.runId);
+    const run = input.runId === undefined ? undefined : store.get(input.runId);
+    if (input.runId !== undefined && !run) return { ok: false, error: "The run was not found." };
+    const url = deps.browser?.url(run ? `c/${encodeURIComponent(run.leadAgentId)}` : undefined);
     if (!url) return { ok: false, error: browserMissing() };
     if (input.open === false) return { ok: true, url };
     try {
@@ -490,22 +465,34 @@ export function createApi(deps: ApiDeps) {
     }
   }
 
-  /** Opens the browser view in a new Orca browser tab of the current worktree, shown without switching to that worktree. */
-  async function openFullScreen(): Promise<{ ok: boolean; url?: string; error?: string }> {
-    const url = deps.browser?.url();
+  /**
+   * Opens a page of the browser view (the counter, or a ticket at `route`) in a new Orca browser tab of the current
+   * worktree, shown without switching to that worktree. `page` names it in the messages.
+   */
+  async function openTab(route: string | undefined, page: "counter" | "ticket"): Promise<{ ok: boolean; url?: string; error?: string }> {
+    const url = deps.browser?.url(route);
     if (!url) return { ok: false, error: browserMissing() };
     // The CLI resolves `--worktree active` through the caller's folder, and the worker runs in the plugin's own folder,
     // which no workspace contains (seen live: "No Orca workspace contains the current directory"). So the tab goes to
     // the workspace Orca shows now, named by its path as the other CLI calls here name workspaces.
     const focusedId = (await adapter.focusedWorkspace().catch(() => null))?.workspaceId ?? null;
     const { path } = focusedOf(focusedId, focusedId ? await adapter.listWorkspaces().catch(() => []) : []);
-    if (!path) return { ok: false, url, error: "Open a workspace in Orca first: the counter opens as a tab of the workspace you are in." };
+    if (!path) return { ok: false, url, error: `Open a workspace in Orca first: the ${page} opens as a tab of the workspace you are in.` };
     try {
       await adapter.runCli(["tab", "create", "--url", url, "--worktree", `path:${path}`, "--focus"], 30_000);
       return { ok: true, url };
     } catch (error) {
       return { ok: false, url, error: `The browser tab could not be opened: ${String(error)}` };
     }
+  }
+
+  const openFullScreen = () => openTab(undefined, "counter");
+
+  /** Opens a commission's ticket in an Orca tab, as Open full screen opens the counter. */
+  async function openTicket(input: { leadId: string }): Promise<{ ok: boolean; url?: string; error?: string }> {
+    await store.load();
+    if (!store.lead(input.leadId)) return { ok: false, error: "That session is gone." };
+    return openTab(`c/${encodeURIComponent(input.leadId)}`, "ticket");
   }
 
   /** The merged PRs (`repo#number`) GitHub's revert PRs name, per repository, kept for a while; null when gh can't be asked. */
@@ -524,7 +511,11 @@ export function createApi(deps: ApiDeps) {
    */
   async function usageOfMonth(nowMs: number): Promise<{ cost: number; tokens: number } | null> {
     const since = nowMs - MONTH_MS;
-    const leadIds = new Set(store.allRuns().filter((run) => Date.parse(run.updatedAt) >= since).map((run) => run.leadAgentId));
+    return usageOfLeads(new Set(store.allRuns().filter((run) => Date.parse(run.updatedAt) >= since).map((run) => run.leadAgentId)), since);
+  }
+
+  /** What the omp sessions of these leads and their members spent since `sinceMs`, each session once; null when none was found. */
+  async function usageOfLeads(leadIds: ReadonlySet<string>, sinceMs: number): Promise<{ cost: number; tokens: number } | null> {
     const sessions = new Map<string, string>();
     for (const leadId of leadIds) {
       const lead = store.lead(leadId);
@@ -536,13 +527,92 @@ export function createApi(deps: ApiDeps) {
     let cost = 0;
     let tokens = 0;
     for (const [sessionId, cwd] of sessions) {
-      const used = await ompUsage(cwd, sessionId, since);
+      const used = await ompUsage(cwd, sessionId, sinceMs);
       if (!used) continue;
       found = true;
       cost += used.cost;
       tokens += used.tokens;
     }
     return found ? { cost, tokens } : null;
+  }
+
+  /** The ledger's CI verdicts of a commission's PRs (one per PR head, the last recorded) and the time of its first green. */
+  function ciOfLead(ledger: readonly LedgerEntry[], runIds: ReadonlySet<string>, prKeys: ReadonlySet<string>, since: string): { finished: number; failed: number; firstPass: string | null } {
+    const heads = new Map<string, LedgerEntry & { kind: "ci" }>();
+    for (const entry of ledger) {
+      if (entry.kind !== "ci" || !((entry.runId !== null && runIds.has(entry.runId)) || prKeys.has(`${entry.repo}#${entry.pr}`))) continue;
+      heads.set(`${entry.repo}#${entry.pr}@${entry.sha}`, entry);
+    }
+    const verdicts = [...heads.values()];
+    const passes = verdicts.filter((entry) => entry.verdict === "pass" && entry.at >= since).map((entry) => entry.at).sort();
+    return { finished: verdicts.length, failed: verdicts.filter((entry) => entry.verdict === "fail").length, firstPass: passes[0] ?? null };
+  }
+
+  /**
+   * One commission on one page: the eight punches, the foreman and hands, the question and brief that wait on the master,
+   * the run, and the measures. Null for a session that is not known. The agents' states are the ones the board last read.
+   */
+  async function ticket(input: { leadId: string }): Promise<TicketView | null> {
+    await store.load();
+    const lead = store.lead(input.leadId);
+    if (!lead) return null;
+    const view = await leadView({ ...deps, live: liveState }, lead);
+    const run = store.leadRun(lead.terminalId, false) ?? null;
+    const ended = lead.endedAt !== null;
+    const members = store.members().filter((member) => member.leadTerminalId === lead.terminalId);
+    const retired = new Set((run?.members ?? []).filter((member) => member.retired).map((member) => member.agentId));
+    const hands: TicketHand[] = members.map((member) => ({
+      terminalId: member.terminalId,
+      title: member.title,
+      role: member.role,
+      agent: member.agent,
+      model: member.model ?? null,
+      state: liveState(member.terminalId) ?? "unknown",
+      retired: retired.has(member.terminalId),
+      worktree: member.worktree ? { name: member.worktree.name, branch: member.worktree.branch } : null,
+      pr: member.pr ? { number: member.pr.number, url: member.pr.url, state: member.pr.state, verdict: member.pr.verdict } : null,
+    }));
+    const question = lead.question ?? null;
+    const lifecycle = {
+      pendingBrief: view.pendingBrief,
+      run,
+      hands: members.map((member) => ({ agentId: member.terminalId, pr: member.pr ? prCiView(member.pr) : null, ciError: member.ciError?.message ?? null })),
+      ended,
+      question: question !== null,
+      personWaiting: !ended && [view.state, ...hands.filter((hand) => !hand.retired).map((hand) => hand.state)].some((state) => state === "blocked" || state === "waiting"),
+    };
+    const punches = lifecycleOf(lifecycle);
+
+    const runIds = new Set(store.allRuns().filter((entry) => entry.leadAgentId === lead.terminalId).map((entry) => entry.id));
+    const prKeys = new Set(members.flatMap((member) => (member.pr ? [`${member.pr.repo}#${member.pr.number}`] : [])));
+    const ci = ciOfLead(await readLedger(store.dir), runIds, prKeys, run?.createdAt ?? "");
+    // From the brief's confirmation (the run starts then) to the first green PR; with no PR at all, to the run finishing.
+    const readyAt = ci.firstPass ?? (run && prKeys.size === 0 && runFinished(run) ? run.updatedAt : null);
+    const readyMinutes = run && readyAt ? Math.max(0, Math.round((Date.parse(readyAt) - Date.parse(run.createdAt)) / 60_000)) : null;
+    const usage = await usageOfLeads(new Set([lead.terminalId]), 0);
+
+    return {
+      leadId: lead.terminalId,
+      runId: run?.id ?? null,
+      project: lead.projectName || view.workspaceName,
+      title: run?.title || view.pendingBrief?.brief.title || view.teamTitle,
+      team: view.teamTitle,
+      mode: view.effective,
+      locked: lead.locked,
+      round: run?.round ?? null,
+      rounds: run?.rounds ?? null,
+      stamp: stampOf(lifecycle, punches),
+      ended,
+      worktreesLeft: ended ? view.worktrees : [],
+      createdAt: lead.createdAt,
+      punches,
+      foreman: { terminalId: lead.terminalId, agent: lead.team.lead.agent, model: lead.team.lead.model ?? null, state: view.state },
+      hands,
+      pendingBrief: view.pendingBrief,
+      question,
+      run: run ? detailView(run, deps) : null,
+      measures: { tokens: usage?.tokens ?? null, cost: usage?.cost ?? null, ciRounds: { finished: ci.finished, failed: ci.failed }, readyMinutes },
+    };
   }
 
   let metricsRead: { at: number; metrics: Promise<BoardMetrics> } | null = null;
@@ -808,7 +878,8 @@ export function createApi(deps: ApiDeps) {
     leadRuns: async ({ terminalId }: { terminalId: string }) => store.allRuns().filter((run) => run.leadAgentId === terminalId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((run) => runView(run, (agentId) => store.member(agentId))),
     setMode,
     confirmBrief,
-    openReport,
+    ticket,
+    openTicket,
     openInBrowser,
     openFullScreen,
     /** The counter's address for a phone on the tailnet. The panel's only: it is not in BROWSER_CALLS. */

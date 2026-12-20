@@ -51,14 +51,14 @@ Everything the team does is recorded as a **data flow**: who wrote into which pa
 
 - **Ensemble panel** (right sidebar, robot icon): the focused workspace's team session, its mode (switch it, or see it locked), the brief waiting for your **Confirm**, the members with their live state (click to show a member's terminal), and the run's data-flow diagram with a page per component. Members are named after their role, and each shows its agent CLI's mark with the model's mark on the corner. The session card names its workspace, and says so when the session runs in another one (what you do in the panel then applies to it). **End session** asks first: it closes the session's run, so Ensemble stops coordinating it (the plugin no longer moves the run along or messages its members), and its agents stay open in Orca. **Show ended** lists ended sessions again.
   - **Start**: pick a team file of the project or a preset, write the request, choose this workspace or a **new worktree**, the mode and the language; or make an agent already running here the lead. A line above **Start team** says what starts: the lead now, the members only when the work needs them.
-  - **Teams**: the project's team files (open one in the team editor), create a team, **plan a team with AI** (an agent reads the project, checks which agent CLIs you have and writes the team file), and the presets (**edit** one in the team editor, copy one to the project, rename or delete it). Editing a preset opens it through `.agents/runs/presets/<id>.team.json` in the focused checkout, next to the run report links the plugin keeps out of git; saving it there updates the preset, for every project. A name another preset has is refused (the preset keeps its name, and Orca tells you). The list follows the files: after you save a team in the editor, a renamed team shows here within a few seconds, and the refresh button reads the files again right away.
+  - **Teams**: the project's team files (open one in the team editor), create a team, **plan a team with AI** (an agent reads the project, checks which agent CLIs you have and writes the team file), and the presets (**edit** one in the team editor, copy one to the project, rename or delete it). Editing a preset opens it through `.agents/runs/presets/<id>.team.json` in the focused checkout, in the folder the plugin keeps out of git; saving it there updates the preset, for every project. A name another preset has is refused (the preset keeps its name, and Orca tells you). The list follows the files: after you save a team in the editor, a renamed team shows here within a few seconds, and the refresh button reads the files again right away.
   - **Members in worktrees**: a member started for a task with its own worktree shows the worktree's name and branch, its issue (a link when the lead gave the issue's URL) and **Go there**; a worktree the lead released shows as removed. An ended session lists the member worktrees still on disk: ending a session removes none.
 - **Team editor**: `.agents/teams/*.team.json` files open in a visual editor (Orca's Source view still shows the JSON): mode cards, language, the lead's agent/model/effort, fixed roles (folders, instructions) and the candidate pool (described by what each is good at and must not do), inline validation, undo/redo, **Save** (⌘S), **Save as preset**, **Start a session**. Edits reach Orca as you type; the file changes when you save it in Orca.
   - **Chat or terminal**: for an agent Orca can open as a chat, each runtime (lead, role, candidate) has an **Opens as** choice: **Chat (GUI)**, Orca's own chat client, or **Terminal (CLI)**. claude, codex, grok, cursor, kimi and copilot default to a chat; pi and opencode default to a terminal, because a pi chat starts and stays idle on Orca 1.4.261. Where Orca refuses a chat, the agent starts in a terminal instead and the run says so. A chat has no PATH from the launch hook, so its first message carries the `agent-team` command's full path, and the plugin's messages reach it as Orca mail.
   - **Models from Orca**: each model list offers the models Orca's own model picker shows for that agent, the ones of the account or gateway it runs on, with each model's name (for example `group/auto-claude-opus[1m]` · Claude Opus). The effort list follows the chosen model (Codex models that take `ultra` offer it). When Orca has no list for an agent yet, opening the list asks Orca to make one, as its picker does; an agent Orca can't list (not installed or signed in) keeps the plugin's suggestions, and the list says where it came from. Any model id can still be typed.
   - **pi models**: Orca passes pi only a `provider/id` model (`pi --list-models` lists them, with the provider). One provider's model can be written bare (`deepseek-v4.1-flash`) and is completed at start; the editor warns and names the choices otherwise. On an Orca that can't give pi a model at launch (before 1.4.261), a pi member starts in a terminal and the plugin adds pi's own `--model` and `--thinking` to its command line.
-- **Run report**: a full-width tab per run: the data-flow diagram, members, a Kanban task board, the brief, plans, a chat-like team board with read progress, file claims; for delegation the split, sub-agent contexts, reports and summary. **Open in browser** (in the panel, or `orca-ensemble report <lead> --browser`) shows the same live report in a tab of your default browser, served by the plugin on 127.0.0.1 under a random key that changes when Orca restarts; there it can show the run and focus agents in Orca, nothing more.
-- **CI of member PRs**: each worktree member's card shows the required checks of its PR, and the run report has a CI page: state, why a check waits for an instabox box, where a red run failed, and when a human must merge.
+- **Ticket**: one page per commission, from the brief to the close: eight punches (Intake, Plan, Hands, Prove, Review, CI, Ready, Close) and a stamp for where it stands, with tabs for the pieces, the flow, the messages and the brief. The run's pages (the data-flow diagram, members, a Kanban task board, the brief, plans, a chat-like team board with read progress, file claims; for delegation the split, sub-agent contexts, reports and summary) are its tabs. **Open ticket** (in the panel or on the counter) opens it as an Orca tab, and `orca-ensemble report <lead> --open` does the same. **Open in browser** (in the panel, or `orca-ensemble report <lead> --browser`) shows the same live ticket in a tab of your default browser, served by the plugin on 127.0.0.1 under a random key that changes when Orca restarts; there it can show the commission, focus agents in Orca, confirm a brief, change the mode and answer a permission, nothing more. There is no `.team-run.json` file any more: an old report link (`/report/<run>`) goes to the run's ticket.
+- **CI of member PRs**: each worktree member's card shows the required checks of its PR, and the ticket has a CI page: state, why a check waits for an instabox box, where a red run failed, and when a human must merge.
 - **All sessions in the browser** (in the panel, or `orca-ensemble sessions --browser`): one live page with a card per session that has not ended, across every workspace: team, workspace, the lead's state, a brief waiting for you, the run's task progress and its members. Each card opens that run's report. Same server and key as the report, and it can only read sessions and focus agents.
 - **`@team` in Orca's own new agent**: start any agent in terminal mode with a first prompt such as
 
@@ -68,7 +68,7 @@ Everything the team does is recorded as a **data flow**: who wrote into which pa
   ```
 
   and it becomes the lead of the team `web` (a team file or preset name; optional when the project has one team), in the given mode (optional). Turn it off in Settings → Plugins → Ensemble.
-- **Status bar**: active runs, working members and briefs waiting for you; click to open the latest run report.
+- **Status bar**: active runs, working members and briefs waiting for you; click to open the latest ticket.
 - **Chinese or English**: set per team (or follow Orca's language): the plugin's instructions to the agents, their replies, briefs and board posts, and the plugin's own UI.
 
 ### Drive it from other agents (`orca-ensemble`)
@@ -86,7 +86,7 @@ orca-ensemble wait <lead>          # until the lead replies, a brief waits for c
 orca-ensemble say <lead> "Keep the toggle in Appearance"     # answer the lead, as the person
 orca-ensemble confirm <lead>       # confirm a team-mode brief (as the panel's Confirm)
 orca-ensemble report <lead>        # the run: brief, tasks, what each member did
-orca-ensemble report <lead> --browser   # the live run report in a browser tab
+orca-ensemble report <lead> --browser   # the live ticket in a browser tab
 orca-ensemble sessions --browser        # every live session on one page in a browser tab
 orca-ensemble sessions | status <lead> | mode <lead> <mode> | end <lead>
 ```
@@ -218,8 +218,8 @@ Versions: each release is a git tag `vX.Y.Z`, the version in `orca-plugin.json` 
   - **图形界面或命令行**：对 Orca 能以聊天打开的智能体，协调器、角色和候选成员各有一个**打开方式**选项：**图形界面**（Orca 自带的聊天客户端）或**命令行**（终端）。claude、codex、grok、cursor、kimi、copilot 默认图形界面；pi 和 opencode 默认命令行，因为在 Orca 1.4.261 上 pi 的聊天会启动后不干活。选图形界面但 Orca 打不开时，会改用终端启动，运行结果里会写明。聊天没有启动钩子给的 PATH，所以它的第一条消息里带着 `agent-team` 的完整路径，插件给它的消息以 Orca 邮件送达。
   - **模型来自 Orca**：每个模型下拉列出的是 Orca 自己的模型选择器为该智能体显示的模型，也就是它所用账号或网关接入的模型，并附模型名称（例如 `group/auto-claude-opus[1m]` · Claude Opus）。推理强度跟随所选模型（支持 `ultra` 的 Codex 模型会多出这一档）。Orca 还没有某个智能体的列表时，打开下拉会请 Orca 去列，和它自己的选择器一样；Orca 列不出来的智能体（没装或没登录）保留插件自带的建议值，列表底部会注明来源。也可以直接输入任意模型 id。
   - **pi 的模型**：Orca 只把 `provider/id` 形式的模型交给 pi（`pi --list-models` 里有，前面是 provider）。只有一个 provider 有的模型可以只写模型名（如 `deepseek-v4.1-flash`），启动时自动补全；否则编辑器会提示并列出可选值。在无法在启动时给 pi 指定模型的 Orca（1.4.261 之前）上，pi 成员改用终端启动，插件把 pi 自己的 `--model` 和 `--thinking` 加到它的命令行上。
-- **运行报告**：每次运行一个全宽页面：数据流图、成员、看板式任务板、需求简报、计划审批、带已读进度的聊天式黑板、文件认领；委派模式下是任务拆分、子智能体上下文、结果汇报和汇总。**在浏览器中打开**（面板里，或 `orca-ensemble report <lead> --browser`）在默认浏览器的标签页里显示同一份实时报告，由插件在 127.0.0.1 上提供，地址带一个随机密钥，Orca 重启后会变；在那里只能查看运行和在 Orca 里聚焦智能体。
-- **PR 的 CI**：每个工作树成员的卡片显示它的 PR 要求的检查，运行报告里有一页 CI：状态、检查为什么在等 instabox 机器、红色运行失败在哪里、什么时候必须由人合并。
+- **工单**：每个委托一个页面，从简报到关闭：八个打卡点（接单、计划、动手、验证、评审、CI、就绪、关闭）和一个表示当前状态的印章，下设任务、数据流、消息、简报几个标签页。运行的各个页面（数据流图、成员、看板式任务板、需求简报、计划审批、带已读进度的聊天式黑板、文件认领；委派模式下的任务拆分、子智能体上下文、汇报和总结）就是它的标签页。在面板或计数器里点**打开工单**即在 Orca 标签页中打开，`orca-ensemble report <lead> --open` 效果相同。**在浏览器中打开**（面板里，或 `orca-ensemble report <lead> --browser`）在默认浏览器的标签页里显示同一份实时工单，由插件在 127.0.0.1 上用随机密钥提供，密钥在 Orca 重启后会变；在那里它可以显示委托、聚焦 Orca 里的 agent、确认简报、切换模式和回答权限请求，仅此而已。不再有 `.team-run.json` 文件：旧的报告链接（`/report/<run>`）会跳到该运行的工单。
+- **PR 的 CI**：每个工作树成员的卡片显示它的 PR 要求的检查，工单里有一页 CI：状态、检查为什么在等 instabox 机器、红色运行失败在哪里、什么时候必须由人合并。
 - **在浏览器中查看所有会话**（面板里，或 `orca-ensemble sessions --browser`）：一个实时页面，每个未结束的会话一张卡片，覆盖所有工作区：团队、工作区、协调器状态、等待你确认的需求简报、运行的任务进度和成员。每张卡片可打开该次运行的报告。与运行报告用同一个服务和密钥，只能查看会话和聚焦智能体。
 - **在 Orca 自带的新建 agent 里用 `@team`**：以终端模式新建任意 agent，第一条消息这样写：
 
@@ -229,7 +229,7 @@ Versions: each release is a git tag `vX.Y.Z`, the version in `orca-plugin.json` 
   ```
 
   它就会成为团队 `web`（团队文件或预设的名字；项目里只有一个团队时可省略）的协调器，模式可选。可在 设置 → 插件 → Ensemble 里关闭。
-- **状态栏**：进行中的运行、工作中的成员、等你确认的简报；点击打开最新的运行报告。
+- **状态栏**：进行中的运行、工作中的成员、等你确认的简报；点击打开最新的工单。
 - **中文或英文**：按团队设置（或跟随 Orca 的界面语言），影响插件给智能体的指令、它们的回复、简报和黑板帖子，以及插件自己的界面。
 
 ### 让其他 agent 来驱动（`orca-ensemble`）
@@ -247,7 +247,7 @@ orca-ensemble wait <lead>          # 等到协调器回复、简报待确认，�
 orca-ensemble say <lead> "开关放在外观设置里"                 # 以用户身份回复协调器
 orca-ensemble confirm <lead>       # 确认团队模式的需求简报（等同面板里的「确认」）
 orca-ensemble report <lead>        # 运行情况：简报、任务、每个成员做了什么
-orca-ensemble report <lead> --browser   # 在浏览器标签页里查看实时运行报告
+orca-ensemble report <lead> --browser   # 在浏览器标签页里查看实时工单
 orca-ensemble sessions --browser        # 在浏览器标签页里一页查看所有进行中的会话
 orca-ensemble sessions | status <lead> | mode <lead> <模式> | end <lead>
 ```

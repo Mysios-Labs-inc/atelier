@@ -59,7 +59,7 @@ function harness(options: { leads?: LeadView[]; projects?: ProjectView[]; states
     confirmBrief: async () => options.confirm ?? { ok: true, notified: true },
     setMode: async () => ({ ok: true }),
     runDetail: async () => (options.members ? { members: options.members[Math.min(detailCalls++, options.members.length - 1)]!.map((member, index) => ({ ...member, title: `m${index}`, retired: false })) } : null),
-    openReport: async () => ({ ok: true }),
+    openTicket: async () => ({ ok: true }),
     endSession: async () => options.end ?? { ok: true },
   } as unknown as Api;
   const deps: ClientDeps = {

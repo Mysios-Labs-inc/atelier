@@ -1,6 +1,7 @@
 // The browser view: the worker serves the plugin's frames on 127.0.0.1, under a random token, with a small stand-in for
 // Orca's `window.orca` that sends the frame's requests to the worker over HTTP and its change events over server-sent
-// events. `/<token>/counter` is the counter, `/<token>/report/<run>` a run's report. Anyone who can open the
+// events. `/<token>/counter` is the counter, `/<token>/c/<lead>` a commission's ticket (the same app page, which routes
+// on the path), and `/<token>/report/<run>` sends an old run link on to that run's ticket. Anyone who can open the
 // URL can do what these pages can (read sessions and runs, focus agents, confirm briefs, answer, message and end
 // commissions), so the token is the key. The loopback server's token is made when the worker starts, kept only in
 // memory, and given out only to this user's own panel and `atelier`. The opt-in tailnet server (see tailnet.ts) is the
@@ -16,11 +17,11 @@ import type { Api } from "./api";
 /** A request handler of the frames' API (`api.<name>`), as the panel calls it. */
 export type WebHandler = (input: unknown) => Promise<unknown>;
 
-/** The calls the counter and the run report make (`call(...)` in src/ui), the only ones served to a browser: reading
- *  the board and runs, focusing an agent, confirming a brief, answering a permission, messaging the foreman and ending a
- *  commission. The token, the server's Host check and JSON-only bodies keep other pages out. Starting commissions,
- *  presets and team editing stay in Orca for this release. */
-export const BROWSER_CALLS = { board: true, runDetail: true, focus: true, confirmBrief: true, say: true, answer: true, answerQuestion: true, endSession: true } as const satisfies Partial<Record<keyof Api, true>>;
+/** The calls the counter and the ticket make (`call(...)` in src/ui), the only ones served to a browser: reading
+ *  the board, tickets and runs, focusing an agent, confirming a brief, changing a session's mode, answering a permission
+ *  or a foreman's question, messaging the foreman and ending a commission. The token, the server's Host check and
+ *  JSON-only bodies keep other pages out. Starting commissions, presets and team editing stay in Orca for this release. */
+export const BROWSER_CALLS = { board: true, ticket: true, runDetail: true, focus: true, confirmBrief: true, setMode: true, say: true, answer: true, answerQuestion: true, endSession: true } as const satisfies Partial<Record<keyof Api, true>>;
 
 /** The handler a browser may call for `name`, from the frames' API; undefined for any call outside BROWSER_CALLS. */
 export function browserHandler(api: Readonly<Record<string, unknown>>, name: string): WebHandler | undefined {
@@ -30,9 +31,10 @@ export function browserHandler(api: Readonly<Record<string, unknown>>, name: str
 }
 
 export interface WebDeps {
-  /** The built pages: the run report (dist/run-report.html) and the counter (dist/app.html). */
-  reportHtml: string;
+  /** The built app page (dist/app.html): the counter and the tickets. */
   appHtml: string;
+  /** The lead of a run, for sending an old `/report/<run>` link to the run's ticket; null for a run that is not known. */
+  leadOfRun(runId: string): Promise<string | null>;
   /** The handler for `api.<name>`, or undefined when there is none. */
   handler(name: string): WebHandler | undefined;
   log(message: string): void;
@@ -41,8 +43,8 @@ export interface WebDeps {
 export interface WebServer {
   /** Settles once the server listens (or failed to). */
   ready: Promise<void>;
-  /** The URL of a run's report, or of the counter without a run, once the server listens; null before. */
-  url(runId?: string): string | null;
+  /** The URL of a page under the token (`c/<lead>` for a ticket), or of the counter without one, once the server listens; null before. */
+  url(route?: string): string | null;
   /** True once the server failed to listen, so `url` stays null for good. */
   failed(): boolean;
   /** Why it failed to listen (for example the port is in use); null until it does. */
@@ -60,10 +62,9 @@ export function openInBrowser(url: string, platform: NodeJS.Platform = process.p
 
 const MAX_BODY = 1024 * 1024;
 
-/** The stand-in for Orca's frame API; `base` is the token's path, `runId` the run a report shows (null on the board). */
-export function frameShim(base: string, runId: string | null): string {
-  const link = runId === null ? "" : JSON.stringify({ agentTeamRun: runId });
-  // Kept to what the pages use: plugin.request/on, document.get/onDidChange (the report), on("theme"), shell.openExternal.
+/** The stand-in for Orca's frame API; `base` is the token's path. */
+export function frameShim(base: string): string {
+  // Kept to what the pages use: plugin.request/on, on("theme"), shell.openExternal.
   return `<script>(() => {
   const base = ${JSON.stringify(base)};
   const listeners = new Map();
@@ -80,7 +81,6 @@ export function frameShim(base: string, runId: string | null): string {
     return { dispose: () => set.delete(handler) };
   };
   const none = { dispose() {} };
-  const document = { version: 1, readOnly: true, content: { kind: "text", text: ${JSON.stringify(link)} } };
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const scheme = () => { window.document.documentElement.classList.toggle("light", !dark.matches); window.document.documentElement.classList.toggle("dark", dark.matches); };
   scheme();
@@ -100,16 +100,27 @@ export function frameShim(base: string, runId: string | null): string {
     },
     on: () => none,
     shell: { openExternal: async (url) => ({ opened: !!window.open(url, "_blank", "noopener") }) },
-    document: { get: async () => document, onDidChange: () => none, applyEdit: () => Promise.reject(new Error("The report is read-only here.")) },
   });
 })();</script>`;
 }
 
 /** A page with the stand-in put ahead of the page's own script, so `window.orca` exists when it runs. */
-export function framePage(html: string, base: string, runId: string | null): string {
+export function framePage(html: string, base: string): string {
   const at = html.indexOf("<script>");
   if (at < 0) throw new Error("The page has no script.");
-  return html.slice(0, at) + frameShim(base, runId) + html.slice(at);
+  return html.slice(0, at) + frameShim(base) + html.slice(at);
+}
+
+/** A lead's id as it appears in a ticket's path: terminal handles and chat session ids, nothing that needs escaping. */
+const LEAD_ID = /^[\w.:-]{1,200}$/;
+
+/** A path piece decoded, or null when it isn't valid percent-encoding. */
+function decoded(piece: string): string | null {
+  try {
+    return decodeURIComponent(piece);
+  } catch {
+    return null;
+  }
 }
 
 function sameToken(given: string, token: string): boolean {
@@ -180,18 +191,24 @@ export function startWebServer(deps: WebDeps, options: WebOptions = {}): WebServ
       response.writeHead(308, { location: `${base}/counter`, ...BASE_HEADERS });
       return void response.end();
     }
-    if (request.method === "GET" && kind === "counter" && rest.length === 0) {
+    const leadId = kind === "c" && rest.length === 1 ? decoded(rest[0]!) : null;
+    if (request.method === "GET" && ((kind === "counter" && rest.length === 0) || (leadId !== null && LEAD_ID.test(leadId)))) {
       // The build writes dist/app.html; until it does, say so plainly instead of answering with a generic 500.
       const html = await readFile(deps.appHtml, "utf8").catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return null;
         throw error;
       });
-      if (html === null) return send(response, 503, "text/plain; charset=utf-8", `The counter page is not built yet: ${deps.appHtml} is missing.`);
-      return send(response, 200, "text/html; charset=utf-8", framePage(html, base, null), PAGE_HEADERS);
+      if (html === null) return send(response, 503, "text/plain; charset=utf-8", `The app page is not built yet: ${deps.appHtml} is missing.`);
+      return send(response, 200, "text/html; charset=utf-8", framePage(html, base), PAGE_HEADERS);
     }
     if (request.method === "GET" && kind === "report" && rest.length === 1) {
-      const runId = decodeURIComponent(rest[0]!);
-      return send(response, 200, "text/html; charset=utf-8", framePage(await readFile(deps.reportHtml, "utf8"), base, runId), PAGE_HEADERS);
+      // Links to a run's report from before tickets: the run's commission has its ticket now.
+      const runId = decoded(rest[0]!);
+      const owner = runId === null ? null : await deps.leadOfRun(runId);
+      if (owner !== null) {
+        response.writeHead(302, { location: `${base}/c/${encodeURIComponent(owner)}`, ...BASE_HEADERS });
+        return void response.end();
+      }
     }
     if (request.method === "GET" && kind === "events" && rest.length === 0) {
       response.writeHead(200, { "content-type": "text/event-stream", ...BASE_HEADERS, connection: "keep-alive" });
@@ -250,7 +267,7 @@ export function startWebServer(deps: WebDeps, options: WebOptions = {}): WebServ
     ready,
     failed: () => listenFailed,
     error: () => listenError,
-    url: (runId) => (port === null ? null : `http://${host}:${port}/${token}/${runId === undefined ? "counter" : `report/${encodeURIComponent(runId)}`}`),
+    url: (route) => (port === null ? null : `http://${host}:${port}/${token}/${route ?? "counter"}`),
     post(event, data) {
       const line = `data: ${JSON.stringify({ event, data })}\n\n`;
       for (const client of clients) client.write(line);

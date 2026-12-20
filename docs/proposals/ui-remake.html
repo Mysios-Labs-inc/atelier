@@ -318,13 +318,26 @@ table.words td:nth-child(2) { font: 500 17px var(--display); }
 /* ---- 8. decisions -------------------------------------------------------------------------------------------------- */
 .decisions { display: grid; gap: 12px; }
 .decision { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 16px; padding: 20px; border-radius: 14px; background: var(--sheet); }
-.decision .dn { font: 500 26px/1 var(--display); color: var(--brass); }
+.decision .dn { font: 500 26px/1 var(--display); color: var(--muted); }
 .decision h3 { font: 500 19px var(--display); margin-bottom: 6px; }
 .decision p { margin: 0 0 10px; color: var(--soft); font-size: 14px; }
 .decision .choices { display: grid; gap: 6px; }
 .decision .choice { font-size: 13.5px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line); }
-.decision .choice.rec { border-color: var(--brass); }
-.decision .choice .rec-l { font: 600 10.5px var(--mono); color: var(--brass); margin-left: 6px; }
+.decision .choice { color: var(--muted); }
+.decision .choice.picked { color: var(--fg); border-color: var(--fg); }
+.decision .choice.picked::after { content: "chosen"; font: 600 10.5px var(--mono); margin-left: 8px; }
+.decision .choice .rec-l { font: 600 10.5px var(--mono); color: var(--muted); margin-left: 6px; }
+
+/* dock */
+.dock { display: grid; gap: 12px; }
+.dock-lane { background: var(--sheet); border-radius: 12px; padding: 14px 16px 16px; }
+.dock-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; margin-top: 10px; }
+.stage.narrow .dock-cols { grid-template-columns: 1fr; }
+.dock-cols h5 { margin: 0 0 8px; font: 600 12px var(--body); color: var(--muted); }
+.dock .check { align-items: start; }
+.dock .check svg { margin-top: 2px; }
+.dock .check small { display: block; color: var(--muted); font-size: 11.5px; }
+.btn.sm { padding: 3px 9px; font-size: 12px; }
 
 /* ---- 9. plan ------------------------------------------------------------------------------------------------------- */
 .plan { counter-reset: r; display: grid; gap: 0; }
@@ -351,7 +364,7 @@ footer .word { font: 500 clamp(80px, 19vw, 260px)/.78 var(--display); letter-spa
     <div class="facts">
       <div>Now<b>Atelier 0.7.2</b></div>
       <div>Target<b>0.8 to 1.0, in four releases</b></div>
-      <div>Decisions for you<b>Four, in section 8</b></div>
+      <div>Decisions<b>Made, in section 8</b></div>
       <div>Proposal<b>December 2026</b></div>
     </div>
   </div>
@@ -437,6 +450,7 @@ footer .word { font: 500 clamp(80px, 19vw, 260px)/.78 var(--display); letter-spa
       <tr><td>Team, team file</td><td>Preset</td><td>A commission kind: fix, feature, epic, review, debug, chore.</td></tr>
       <tr><td>Delegation, team mode (MA-04, MA-08)</td><td>Solo pieces, shared bench</td><td>Hands work alone and report, or share a board and review each other.</td></tr>
       <tr><td>Board, overview, run report</td><td>Counter, floor, ticket, ledger</td><td>What waits on you; the whole shop; one commission; the measures.</td></tr>
+      <tr><td>PR status inside a run</td><td>Dock</td><td>Where work comes in and goes out: every open issue, PR and CI run, per project.</td></tr>
     </tbody>
   </table>
 </section>
@@ -486,6 +500,7 @@ footer .word { font: 500 clamp(80px, 19vw, 260px)/.78 var(--display); letter-spa
         <div class="app-nav" role="tablist" aria-label="Screens">
           <button type="button" data-view="counter" aria-current="page">Counter <span class="count">5</span></button>
           <button type="button" data-view="floor">Floor</button>
+          <button type="button" data-view="dock">Dock</button>
           <button type="button" data-view="ticket">Ticket</button>
           <button type="button" data-view="ledger">Ledger</button>
           <button type="button" data-view="presets">Presets</button>
@@ -578,6 +593,49 @@ footer .word { font: 500 clamp(80px, 19vw, 260px)/.78 var(--display); letter-spa
           <span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--idle)" stroke-width="1.5"/></svg>off the bench, idle</span>
         </div>
         <p class="small muted" id="floor-pick" style="margin:12px 0 0">Pick a figure to see what it is doing.</p>
+      </div>
+
+      <!-- Dock -->
+      <div class="view" data-v="dock">
+        <div class="v-title"><h4>The dock</h4><span>where work comes in and goes out · every open item, not only the shop's</span></div>
+        <div class="dock">
+          <div class="dock-lane">
+            <div class="room-head"><b>acme-api</b><span>2 issues · 2 PRs · main green</span></div>
+            <div class="dock-cols">
+              <div><h5>Issues</h5><div class="checks">
+                <div class="check"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--idle)" stroke-width="1.6"/></svg><span>#52 Rate-limit the export endpoint<small>feature · on ticket C-0008</small></span><span class="chip">C-0008</span></div>
+                <div class="check"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--idle)" stroke-width="1.6"/></svg><span>#57 Export times out over 10k rows<small>bug · opened 2 days ago</small></span><button type="button" class="btn sm" data-dock="commission">Commission it</button></div>
+              </div></div>
+              <div><h5>Pull requests</h5><div class="checks">
+                <div class="check"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="var(--brass)"/></svg><span>#43 Retry failed webhooks<small>your review is requested · outside the shop</small></span><span class="chip brass">review</span></div>
+                <div class="check"><svg viewBox="0 0 14 14"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="var(--done)" stroke-width="1.6"/></svg><span>#44 Bump undici to 7.2<small>dependabot · outside the shop</small></span><span class="chip done">green</span></div>
+              </div></div>
+              <div><h5>CI</h5><div class="checks">
+                <div class="check"><svg viewBox="0 0 14 14"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="var(--done)" stroke-width="1.6"/></svg><span>main<small>deployed 2 h ago</small></span><span class="chip done">green</span></div>
+                <div class="check"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--working)" stroke-width="1.6" stroke-dasharray="3 2"/></svg><span>dependabot/undici<small>2 jobs queued for a runner</small></span><span class="chip blue">queued</span></div>
+              </div></div>
+            </div>
+          </div>
+          <div class="dock-lane">
+            <div class="room-head"><b>acme-web</b><span>2 issues · 3 PRs · main green</span></div>
+            <div class="dock-cols">
+              <div><h5>Issues</h5><div class="checks">
+                <div class="check"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--idle)" stroke-width="1.6"/></svg><span>#88 Request timeouts<small>epic · on ticket C-0007</small></span><span class="chip">C-0007</span></div>
+                <div class="check"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--idle)" stroke-width="1.6"/></svg><span>#90 Theme flickers on first load<small>bug · opened today</small></span><button type="button" class="btn sm" data-dock="commission">Commission it</button></div>
+              </div></div>
+              <div><h5>Pull requests</h5><div class="checks">
+                <div class="check"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--working)" stroke-width="1.6" stroke-dasharray="3 2"/></svg><span>#412 billing timeouts<small>C-0007 · 3 of 4 checks</small></span><span class="chip blue">3/4</span></div>
+                <div class="check"><svg viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="var(--fail)" stroke-width="1.6"/></svg><span>#415 search timeouts<small>C-0007 · the hand is fixing it</small></span><span class="chip fail">Lint</span></div>
+                <div class="check"><svg viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="var(--fail)" stroke-width="1.6"/></svg><span>#41 Pin Node to 22<small>outside the shop · failed twice on install</small></span><button type="button" class="btn sm" data-dock="rerun">Rerun once</button></div>
+              </div></div>
+              <div><h5>CI</h5><div class="checks">
+                <div class="check"><svg viewBox="0 0 14 14"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="var(--done)" stroke-width="1.6"/></svg><span>main<small>deployed 40 min ago</small></span><span class="chip done">green</span></div>
+                <div class="check"><svg viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="var(--fail)" stroke-width="1.6"/></svg><span>pin-node-22<small>test · Install dependencies</small></span><span class="chip fail">red</span></div>
+              </div></div>
+            </div>
+          </div>
+        </div>
+        <p class="small muted" style="margin:12px 0 0">Three new list calls through the engine's <code>gh</code> wrapper (open issues, open PRs, runs per branch), once a minute. A PR with a ticket shows it; anything else says "outside the shop".</p>
       </div>
 
       <!-- Ticket -->
@@ -746,13 +804,14 @@ footer .word { font: 500 clamp(80px, 19vw, 260px)/.78 var(--display); letter-spa
     <div>
       <div class="route"><code>/counter</code><span>What waits on you. The sidebar shows this one.</span></div>
       <div class="route"><code>/floor</code><span>Every project, every hand, the cap.</span></div>
+      <div class="route"><code>/dock</code><span>Issues, pull requests and CI per project, the shop's and everyone else's.</span></div>
       <div class="route"><code>/c/C-0007</code><span>One commission's ticket; tabs for pieces, flow, messages, brief.</span></div>
       <div class="route"><code>/ledger</code><span>The measures, with the weeks drawn.</span></div>
       <div class="route"><code>/presets</code><span>Commission kinds; start one.</span></div>
       <p class="small muted" style="margin-top:16px">Open it with "Atelier: Open full screen" in Orca, the expand button in the sidebar, or <code>atelier open</code> from any shell. The browser page keeps today's rules: a secret token in the address, this machine only, no paths or prompts in what it is sent. Which answers it may give is decision 2.</p>
     </div>
     <svg class="arch" viewBox="0 0 520 300" role="img" aria-label="One build, three hosts">
-      <rect class="box-b" x="170" y="20" width="180" height="56" rx="10"/><text x="260" y="44" text-anchor="middle">Atelier app</text><text class="t-muted" x="260" y="62" text-anchor="middle">one bundle, five screens</text>
+      <rect class="box-b" x="170" y="20" width="180" height="56" rx="10"/><text x="260" y="44" text-anchor="middle">Atelier app</text><text class="t-muted" x="260" y="62" text-anchor="middle">one bundle, six screens</text>
       <rect class="box" x="10" y="130" width="150" height="56" rx="10"/><text x="85" y="154" text-anchor="middle">Orca sidebar</text><text class="t-muted" x="85" y="172" text-anchor="middle">counter, 360 px</text>
       <rect class="box" x="185" y="130" width="150" height="56" rx="10"/><text x="260" y="154" text-anchor="middle">Orca tab</text><text class="t-muted" x="260" y="172" text-anchor="middle">full screen in Orca</text>
       <rect class="box" x="360" y="130" width="150" height="56" rx="10"/><text x="435" y="154" text-anchor="middle">Any browser</text><text class="t-muted" x="435" y="172" text-anchor="middle">127.0.0.1, with a token</text>
@@ -764,21 +823,21 @@ footer .word { font: 500 clamp(80px, 19vw, 260px)/.78 var(--display); letter-spa
 </section>
 
 <section class="part" id="decisions">
-  <div class="part-head"><span class="part-no">08</span><div><h2>Four decisions for you</h2><p>Each with my recommendation. Everything else follows the house rules and this page.</p></div></div>
+  <div class="part-head"><span class="part-no">08</span><div><h2>Four decisions, made</h2><p>Your choices, beside my recommendations. Everything else follows the house rules and this page.</p></div></div>
   <div class="decisions">
-    <div class="decision"><span class="dn">1</span><div><h3>Foremen ask you questions on the counter</h3><p>Today a foreman's question (house rule 5) is text at the end of its reply. A new <code>atelier-team ask</code> lets it post one question with options and a recommendation; your click goes back to it word for word.</p><div class="choices"><div class="choice rec">Yes, add <code>ask</code> to the engine<span class="rec-l">recommended</span></div><div class="choice">No, keep questions in the foreman's terminal</div></div></div></div>
-    <div class="decision"><span class="dn">2</span><div><h3>What the browser and the phone may do</h3><p>The browser page is read-only today, apart from showing an agent in Orca. Answering from the counter there means letting a page with the token act.</p><div class="choices"><div class="choice rec">Answer only: confirm a brief, allow or deny a permission, pick an option, message a foreman<span class="rec-l">recommended</span></div><div class="choice">Everything, starting and ending commissions too</div><div class="choice">Read-only, act in Orca</div></div></div></div>
-    <div class="decision"><span class="dn">3</span><div><h3>Rename the engine's words now, or the screens only</h3><p>The screens say commission, foreman, hand. The prompts and the <code>atelier</code> CLI still say lead, member, run.</p><div class="choices"><div class="choice rec">Screens first; prompts and CLI in the last release, with tests<span class="rec-l">recommended</span></div><div class="choice">Everything at once</div></div></div></div>
-    <div class="decision"><span class="dn">4</span><div><h3>The floor's figures</h3><p>Regia draws pixel mascots. The floor needs a figure that reads at 40 pixels and shows four states.</p><div class="choices"><div class="choice rec">Simple drawn figures in the shop's line style, as in the mock<span class="rec-l">recommended</span></div><div class="choice">Each agent's provider mark (Claude, Codex, Grok)</div><div class="choice">No figures: a list with state dots</div></div></div></div>
+    <div class="decision"><span class="dn">1</span><div><h3>Foremen ask you questions on the counter</h3><p>Today a foreman's question (house rule 5) is text at the end of its reply. A new <code>atelier-team ask</code> lets it post one question with options and a recommendation; your click goes back to it word for word.</p><div class="choices"><div class="choice rec picked">Yes, add <code>ask</code> to the engine<span class="rec-l">recommended</span></div><div class="choice">No, keep questions in the foreman's terminal</div></div></div></div>
+    <div class="decision"><span class="dn">2</span><div><h3>What the browser and the phone may do</h3><p>The browser page is read-only today, apart from showing an agent in Orca. Answering from the counter there means letting a page with the token act.</p><div class="choices"><div class="choice rec">Answer only: confirm a brief, allow or deny a permission, pick an option, message a foreman<span class="rec-l">recommended</span></div><div class="choice picked">Everything, starting and ending commissions too, each behind a confirm step</div><div class="choice">Read-only, act in Orca</div></div></div></div>
+    <div class="decision"><span class="dn">3</span><div><h3>Rename the engine's words now, or the screens only</h3><p>The screens say commission, foreman, hand. The prompts and the <code>atelier</code> CLI still say lead, member, run.</p><div class="choices"><div class="choice rec picked">Screens first; prompts and CLI in the last release, with tests<span class="rec-l">recommended</span></div><div class="choice">Everything at once</div></div></div></div>
+    <div class="decision"><span class="dn">4</span><div><h3>The floor's figures</h3><p>Regia draws pixel mascots. The floor needs a figure that reads at 40 pixels and shows four states.</p><div class="choices"><div class="choice rec">Simple drawn figures in the shop's line style, as in the mock<span class="rec-l">recommended</span></div><div class="choice picked">Each agent's provider mark (Claude, Codex, Grok), with its state on the mark</div><div class="choice">No figures: a list with state dots</div></div></div></div>
   </div>
 </section>
 
 <section class="part" id="plan">
   <div class="part-head"><span class="part-no">09</span><div><h2>Four releases</h2><p>Each one ships, replaces something old, and is checked in the browser at both widths, in both themes and in Chinese before it goes out.</p></div></div>
   <div class="plan">
-    <div class="release"><div class="rv">0.8<span>the shell</span></div><ul><li>Design tokens (brass, steel, paper; light, dark, high contrast)</li><li>One app with addresses; sidebar, Orca tab and browser hosts</li><li>Counter and the shop strip, replacing the Board tab and the browser board</li><li>Answers from the counter, as decision 2 allows</li></ul><div class="proof"><b>Proof</b>Unit tests for routing and answers; the harness at 360 px and full width; a live commission answered from the phone.</div></div>
-    <div class="release"><div class="rv">0.9<span>the ticket</span></div><ul><li>The commission ticket with the lifecycle punches</li><li>Pieces, flow, messages and brief tabs, from Ensemble's views</li><li><code>atelier-team ask</code>, if decision 1 is yes</li><li>The run report custom editor goes away</li></ul><div class="proof"><b>Proof</b>The two sandbox commissions replayed into the harness; a live fix commission followed on the ticket.</div></div>
-    <div class="release"><div class="rv">0.10<span>the floor</span></div><ul><li>The floor: rooms per project, figures, the cap</li><li>The ledger with weeks drawn and the most failed steps</li><li>Status bar count and one notification per new wait</li></ul><div class="proof"><b>Proof</b>Six hands across two projects in the harness; ledger numbers checked against <code>atelier board</code>.</div></div>
+    <div class="release"><div class="rv">0.8<span>the shell</span></div><ul><li>Design tokens (brass, steel, paper; light, dark, high contrast)</li><li>One app with addresses; sidebar, Orca tab and browser hosts</li><li>Counter and the shop strip, replacing the Board tab and the browser board</li><li>Answers from the counter; starting and ending a commission behind a confirm (decision 2)</li></ul><div class="proof"><b>Proof</b>Unit tests for routing and answers; the harness at 360 px and full width; a live commission answered from the phone.</div></div>
+    <div class="release"><div class="rv">0.9<span>the ticket</span></div><ul><li>The commission ticket with the lifecycle punches</li><li>Pieces, flow, messages and brief tabs, from Ensemble's views</li><li><code>atelier-team ask</code>: a foreman's question with options, answered on the counter</li><li>The run report custom editor goes away</li></ul><div class="proof"><b>Proof</b>The two sandbox commissions replayed into the harness; a live fix commission followed on the ticket.</div></div>
+    <div class="release"><div class="rv">0.10<span>floor, dock, ledger</span></div><ul><li>The floor: rooms per project, each agent shown by its provider's mark, the cap</li><li>The dock: open issues, PRs and CI per project; commission an issue, rerun once</li><li>The ledger with weeks drawn and the most failed steps</li><li>Status bar count and one notification per new wait</li></ul><div class="proof"><b>Proof</b>Six hands across two projects in the harness; the dock checked against <code>gh</code> on the sandbox repo; ledger numbers checked against <code>atelier board</code>.</div></div>
     <div class="release"><div class="rv">1.0<span>one shop</span></div><ul><li>Presets and Start in the new language; the team editor retired</li><li>Prompts and CLI speak commission, foreman, hand (decision 3)</li><li>Old frames and their strings removed</li></ul><div class="proof"><b>Proof</b>Full suite; every screen in both languages; a fresh install on the host passes <code>check-host.sh</code>.</div></div>
   </div>
 </section>
@@ -838,6 +897,12 @@ footer .word { font: 500 clamp(80px, 19vw, 260px)/.78 var(--display); letter-spa
     const card = button.closest(".ask");
     card.querySelector(".ask-age").textContent = `sent: ${button.textContent.toLowerCase()}`;
     card.querySelectorAll("[data-answer]").forEach((b) => { b.disabled = true; b.style.opacity = b === button ? 1 : .45; });
+  }));
+  document.querySelectorAll("[data-dock]").forEach((button) => button.addEventListener("click", () => {
+    const sent = document.createElement("span");
+    sent.className = "chip blue";
+    sent.textContent = button.dataset.dock === "commission" ? "fix preset · starting" : "rerun asked";
+    button.replaceWith(sent);
   }));
 
   // Floor: rooms, benches and figures.

@@ -1,0 +1,870 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atelier, remade: a proposal for the plugin's interface</title>
+<style>
+:root {
+  --display: "New York", "Iowan Old Style", ui-serif, Georgia, serif;
+  --body: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+  --bg: #121110; --sheet: #191816; --raised: #211f1c; --sunk: #0d0c0b; --line: #2f2c28; --line-strong: #45413b;
+  --fg: #ece7df; --soft: #c9c2b7; --muted: #958d82;
+  --brass: #d4a24c; --brass-ink: #1d1508; --working: #79aee0; --done: #86bb85; --fail: #e2735f; --idle: #6b655e;
+  --grain: .05;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f0e9; --sheet: #fbf9f5; --raised: #ffffff; --sunk: #ebe5db; --line: #e0d8cb; --line-strong: #c9bfaf;
+  --fg: #1f1b16; --soft: #3d372f; --muted: #6e665b;
+  --brass: #94650f; --brass-ink: #fff8ea; --working: #2a679f; --done: #3a7a39; --fail: #b3422e; --idle: #8e877d;
+  --grain: .035;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --bg: #f4f0e9; --sheet: #fbf9f5; --raised: #ffffff; --sunk: #ebe5db; --line: #e0d8cb; --line-strong: #c9bfaf;
+    --fg: #1f1b16; --soft: #3d372f; --muted: #6e665b;
+    --brass: #94650f; --brass-ink: #fff8ea; --working: #2a679f; --done: #3a7a39; --fail: #b3422e; --idle: #8e877d;
+    --grain: .035;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+body::before { /* paper grain over the whole page, behind content */
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: var(--grain);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 1 0'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+}
+main, header.top, nav.index, footer { position: relative; z-index: 1; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+a:hover { text-decoration-color: currentColor; }
+code, .mono { font-family: var(--mono); font-size: .86em; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+
+/* ---- page frame ---------------------------------------------------------------------------------------------- */
+.wrap { width: min(1180px, 100% - 48px); margin-inline: auto; }
+header.top { padding: 88px 0 40px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 56px; align-items: center; }
+@media (max-width: 900px) { header.top { grid-template-columns: 1fr; } }
+.spike { position: relative; height: 380px; }
+.slip { filter: drop-shadow(0 0 .6px var(--line-strong)) drop-shadow(0 8px 14px rgba(0, 0, 0, .22)); }
+.spike .slip { position: absolute; width: min(420px, 100%); }
+.spike .slip:nth-child(1) { top: 0; right: 30px; transform: rotate(4deg); opacity: .5; }
+.spike .slip:nth-child(2) { top: 70px; right: 8px; transform: rotate(-2.5deg); opacity: .78; }
+.spike .slip:nth-child(3) { top: 150px; right: 22px; transform: rotate(1deg); animation: settle 7s ease-in-out infinite; }
+.spike .ticket { background: var(--raised); }
+@keyframes settle { 50% { transform: rotate(.2deg) translateY(-3px); } }
+.kicker { color: var(--muted); font-size: 13px; }
+h1 { font: 500 clamp(40px, 6vw, 68px)/1.02 var(--display); letter-spacing: -.02em; margin: 14px 0 22px; max-width: 15ch; }
+h1 em { font-style: italic; color: var(--brass); }
+.lede { font-size: 18px; color: var(--soft); max-width: 62ch; margin: 0; }
+.facts { display: flex; flex-wrap: wrap; gap: 28px; margin-top: 34px; color: var(--muted); font-size: 13px; }
+.facts b { display: block; color: var(--fg); font: 500 15px var(--body); margin-top: 2px; }
+
+nav.index { position: sticky; top: 12px; z-index: 5; margin: 8px auto 0; width: fit-content; max-width: calc(100% - 24px); }
+nav.index ol { display: flex; gap: 2px; list-style: none; margin: 0; padding: 5px; border-radius: 12px; background: color-mix(in srgb, var(--sheet) 88%, transparent); backdrop-filter: blur(10px); border: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+nav.index a { display: block; padding: 7px 12px; border-radius: 8px; font-size: 13px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+nav.index a:hover { color: var(--fg); background: var(--raised); }
+nav.index a.here { color: var(--fg); background: var(--raised); }
+nav.index .theme { border: 0; background: none; cursor: pointer; padding: 7px 10px; color: var(--muted); border-radius: 8px; font-size: 13px; }
+nav.index .theme:hover { color: var(--fg); background: var(--raised); }
+
+section.part { padding: 96px 0 8px; }
+.part-head { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0 18px; margin-bottom: 34px; }
+.part-no { font: 500 15px var(--mono); color: var(--brass); padding-top: 12px; }
+h2 { font: 500 clamp(28px, 3.6vw, 40px)/1.1 var(--display); letter-spacing: -.01em; margin: 0 0 12px; }
+.part-head p { margin: 0; color: var(--soft); max-width: 68ch; }
+h3 { font: 600 15px/1.3 var(--body); margin: 0 0 8px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+
+/* ---- 1. problems --------------------------------------------------------------------------------------------- */
+.problems { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0; border-top: 1px solid var(--line); }
+.problem { padding: 22px 24px 24px 0; border-bottom: 1px solid var(--line); }
+.problem:not(:last-child) { margin-right: 24px; }
+.problem .n { font: 500 30px/1 var(--display); color: var(--muted); display: block; margin-bottom: 12px; }
+.problem p { margin: 0; color: var(--soft); font-size: 14px; }
+
+/* ---- 2. sizes diagram ------------------------------------------------------------------------------------------ */
+.sizes { display: grid; grid-template-columns: 1.1fr 2.6fr .8fr; gap: 20px; align-items: end; }
+.size { display: flex; flex-direction: column; gap: 12px; }
+.device { border-radius: 14px; background: var(--sheet); border: 1px solid var(--line-strong); padding: 12px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.device.side { height: 300px; }
+.device.full { height: 360px; display: grid; grid-template-columns: 120px 1fr; gap: 10px; }
+.device.phone { height: 300px; border-radius: 26px; padding: 18px 10px; }
+.blk { border-radius: 6px; background: var(--raised); }
+.blk.brass { background: color-mix(in srgb, var(--brass) 26%, var(--raised)); }
+.blk.blue { background: color-mix(in srgb, var(--working) 22%, var(--raised)); }
+.size figcaption { font-size: 13px; color: var(--muted); }
+.size figcaption b { display: block; color: var(--fg); font-size: 15px; margin-bottom: 2px; }
+@media (max-width: 820px) { .sizes { grid-template-columns: 1fr; } .device.full { height: 260px; } }
+
+/* ---- 3. vocabulary ------------------------------------------------------------------------------------------- */
+table.words { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.words th { text-align: left; font: 600 12px var(--body); color: var(--muted); padding: 0 16px 10px 0; }
+table.words td { padding: 12px 16px 12px 0; border-top: 1px solid var(--line); vertical-align: top; }
+table.words td:first-child { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+table.words td:nth-child(2) { font: 500 17px var(--display); }
+
+/* ---- 4. language --------------------------------------------------------------------------------------------- */
+.lang { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 40px; }
+.type-specimen .disp { font: 500 44px/1.05 var(--display); margin: 6px 0 10px; }
+.type-specimen .body { font: 15px/1.5 var(--body); color: var(--soft); margin: 0 0 10px; }
+.type-specimen .data { font: 13px var(--mono); color: var(--muted); }
+.swatches { display: grid; grid-template-columns: 1fr; gap: 0; }
+.sw { display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.sw i { width: 34px; height: 22px; border-radius: 5px; display: block; }
+.sw span:last-child { color: var(--muted); font-size: 13px; }
+
+/* ---- the ticket: the commission's signature shape ---------------------------------------------------------------- */
+.ticket {
+  --notch: 9px;
+  position: relative; background: var(--sheet); border-radius: 12px; padding: 20px 22px 18px;
+  -webkit-mask: radial-gradient(circle var(--notch) at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+          mask: radial-gradient(circle var(--notch) at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+  filter: drop-shadow(0 0 0 var(--line-strong));
+}
+.ticket-top { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.ticket-title { font: 500 22px/1.2 var(--display); margin: 2px 0 4px; }
+.ticket-no { font: 12px var(--mono); color: var(--muted); }
+.stamp { font: 600 11px var(--mono); color: var(--brass); border: 1.5px solid var(--brass); padding: 3px 7px; border-radius: 4px; transform: rotate(-3deg); white-space: nowrap; }
+.perf { border: 0; border-top: 2px dotted var(--line-strong); margin: 16px calc(var(--notch) * .6); }
+.punches { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.punch { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); text-align: center; }
+.punch b { width: 16px; height: 16px; border-radius: 50%; border: 1.5px dashed var(--line-strong); display: block; }
+.punch.done { color: var(--soft); }
+.punch.done b { border: 0; background: var(--sunk); box-shadow: inset 0 1.5px 2px rgba(0, 0, 0, .55), 0 1px 0 color-mix(in srgb, var(--fg) 8%, transparent); }
+.punch.now b { border: 1.5px solid var(--brass); background: color-mix(in srgb, var(--brass) 30%, transparent); }
+.punch.now { color: var(--fg); font-weight: 600; }
+
+/* ---- 5. the screens: a working mock --------------------------------------------------------------------------------- */
+.stage-bar { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--sunk); border: 1px solid var(--line); }
+.seg button { border: 0; background: none; padding: 6px 12px; border-radius: 7px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--raised); color: var(--fg); box-shadow: 0 1px 0 var(--line-strong); }
+.seg button:hover { color: var(--fg); }
+.stage { border-radius: 16px; background: var(--sunk); border: 1px solid var(--line); padding: 18px; overflow: hidden; }
+.stage.narrow .app { width: 360px; margin-inline: auto; }
+.app { background: var(--bg); border-radius: 10px; border: 1px solid var(--line-strong); min-height: 560px; display: grid; grid-template-rows: auto auto 1fr; overflow: hidden; }
+.stage.narrow .app { grid-template-rows: auto auto 1fr; }
+.app-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.mark { width: 22px; height: 22px; flex: none; }
+.app-name { font: 500 17px var(--display); }
+.app-nav { display: flex; gap: 2px; margin-left: 18px; }
+.app-nav button { border: 0; background: none; padding: 6px 10px; border-radius: 7px; font-size: 13px; color: var(--muted); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.app-nav button[aria-current="page"] { color: var(--fg); background: var(--raised); }
+.app-nav .count { font: 11px var(--mono); color: var(--brass); }
+.app-meta { margin-left: auto; display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 12px; }
+.stage.narrow .app-nav, .stage.narrow .app-meta .wide-only { display: none; }
+.strip { display: flex; gap: 18px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); overflow-x: auto; white-space: nowrap; }
+.stage.narrow .strip { flex-wrap: wrap; row-gap: 4px; white-space: normal; }
+.strip b { color: var(--fg); font: 600 13px var(--mono); margin-right: 4px; }
+.strip .brass b { color: var(--brass); }
+.strip .fail b { color: var(--fail); }
+.meter { display: inline-flex; gap: 3px; margin-right: 6px; vertical-align: middle; }
+.meter i { width: 14px; height: 6px; border-radius: 2px; background: var(--line-strong); }
+.meter i.on { background: var(--working); }
+.meter i.wait { background: var(--brass); }
+.view { padding: 18px 18px 22px; display: none; min-width: 0; }
+.view.on { display: block; }
+.stage.narrow .view { padding: 14px; }
+.cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; }
+.stage.narrow .cols { grid-template-columns: 1fr; }
+.v-title { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 10px; }
+.v-title h4 { font: 500 18px var(--display); margin: 0; }
+.v-title span { font-size: 12px; color: var(--muted); }
+
+/* counter: what waits on you */
+.ask { padding: 14px 14px 12px; border-radius: 10px; background: var(--sheet); margin-bottom: 8px; position: relative; }
+.ask-top { display: flex; gap: 10px; align-items: flex-start; }
+.ask-kind { flex: none; width: 26px; height: 26px; display: grid; place-items: center; color: var(--k); }
+.ask-kind svg { width: 17px; height: 17px; }
+.ask-q { font-weight: 600; font-size: 14px; line-height: 1.35; }
+.ask-where { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.ask-age { margin-left: auto; flex: none; font: 11px var(--mono); color: var(--muted); }
+.ask-body { margin: 10px 0 0 36px; font-size: 13px; color: var(--soft); }
+.ask-body pre { margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--sunk); font: 12px/1.4 var(--mono); color: var(--fg); white-space: pre-wrap; }
+.opts { display: grid; gap: 6px; margin: 10px 0 0 36px; }
+.opt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line-strong); background: none; text-align: left; cursor: pointer; font-size: 13px; }
+.opt:hover { border-color: var(--brass); }
+.opt .key { font: 600 11px var(--mono); color: var(--muted); width: 14px; }
+.opt .rec { margin-left: auto; font: 600 10.5px var(--mono); color: var(--brass); }
+.opt.chosen { border-color: var(--brass); background: color-mix(in srgb, var(--brass) 12%, transparent); }
+.acts { display: flex; gap: 8px; margin: 10px 0 0 36px; flex-wrap: wrap; }
+.btn { border: 1px solid var(--line-strong); background: var(--raised); padding: 6px 12px; border-radius: 7px; font-size: 13px; cursor: pointer; }
+.btn:hover { border-color: var(--muted); }
+.btn.go { background: var(--brass); color: var(--brass-ink); border-color: var(--brass); font-weight: 600; }
+.btn.go:hover { filter: brightness(1.06); }
+.more { font-size: 12px; color: var(--muted); padding: 4px 2px 0; }
+.lane { margin-bottom: 16px; }
+.lane-name { display: flex; justify-content: space-between; font: 600 12px var(--body); color: var(--muted); padding: 0 2px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.row:last-child { border-bottom: 0; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.dot.live { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 60%, transparent); animation: pulse 2.2s ease-out infinite; }
+@keyframes pulse { 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.row-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-s { font-size: 12px; color: var(--muted); }
+.chip { font: 11px var(--mono); color: var(--muted); }
+.chip.brass { color: var(--brass); }
+.chip.fail { color: var(--fail); }
+.chip.done { color: var(--done); }
+.chip.blue { color: var(--working); }
+
+/* floor: rooms per project */
+.floor { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.room { border-radius: 12px; background: var(--sheet); padding: 14px; min-height: 220px; display: flex; flex-direction: column; gap: 12px; }
+.room-head { display: flex; justify-content: space-between; align-items: baseline; }
+.room-head b { font: 500 16px var(--display); }
+.room-head span { font: 11px var(--mono); color: var(--muted); }
+.bench { border-radius: 9px; background: var(--raised); padding: 10px 10px 8px; }
+.bench-t { font-size: 12.5px; font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 8px; }
+.bench-t span { font-weight: 400; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.figures { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+.fig { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10.5px; color: var(--muted); width: 54px; text-align: center; cursor: pointer; background: none; border: 0; padding: 0; }
+.fig svg { width: 40px; height: 40px; overflow: visible; }
+.fig.foreman svg { width: 44px; height: 44px; }
+.fig:hover .who { color: var(--fg); }
+.who { color: var(--soft); font-size: 11px; max-width: 54px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.couch { margin-top: auto; display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); border-top: 1px dashed var(--line-strong); padding-top: 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; gap: 6px; align-items: center; }
+.bob { animation: bob 2.4s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes bob { 50% { transform: translateY(-1.5px); } }
+
+/* commission */
+.c-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 18px; }
+.stage.narrow .c-grid { grid-template-columns: 1fr; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 16px 0 12px; overflow-x: auto; }
+.tabs button { border: 0; background: none; padding: 8px 10px; font-size: 13px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--brass); }
+.pieces { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.stage.narrow .pieces { grid-template-columns: 1fr; }
+.pcol h5 { margin: 0 0 8px; font: 600 12px var(--body); color: var(--muted); display: flex; justify-content: space-between; }
+.piece { background: var(--sheet); border-radius: 8px; padding: 9px 10px; margin-bottom: 6px; font-size: 12.5px; }
+.piece .pid { font: 11px var(--mono); color: var(--muted); }
+.piece .pt { margin: 3px 0 6px; line-height: 1.35; }
+.piece .pm { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.side-card { background: var(--sheet); border-radius: 10px; padding: 14px; margin-bottom: 10px; font-size: 13px; }
+.side-card h5 { margin: 0 0 8px; font: 600 12px var(--body); color: var(--muted); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; text-align: right; }
+.checks { display: grid; gap: 6px; }
+.check { display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: center; font-size: 12.5px; }
+.check svg { width: 14px; height: 14px; }
+.flow-svg { width: 100%; height: auto; display: block; }
+.msg { padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.msg:first-child { border-top: 0; }
+.msg-h { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--muted); }
+.msg-h b { color: var(--fg); font-size: 13px; }
+.msg p { margin: 4px 0 0; color: var(--soft); }
+
+/* ledger */
+.measures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.stage.narrow .measures { grid-template-columns: 1fr 1fr; }
+.measure { background: var(--sheet); border-radius: 10px; padding: 14px; }
+.measure .mv { font: 500 30px/1 var(--display); margin: 8px 0 6px; }
+.measure .ml { font-size: 12px; color: var(--muted); }
+.measure .mn { font-size: 11.5px; color: var(--muted); }
+.chart { background: var(--sheet); border-radius: 10px; padding: 14px 14px 8px; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart text { fill: var(--muted); font: 11px var(--mono); }
+.legend span { white-space: nowrap; }
+
+/* presets */
+.presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.preset { background: var(--sheet); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-height: 150px; }
+.preset b { font: 500 18px var(--display); }
+.preset p { margin: 0; font-size: 12.5px; color: var(--soft); flex: 1; }
+.preset .roles { font: 11px var(--mono); color: var(--muted); }
+
+/* ---- 6. rescue ------------------------------------------------------------------------------------------------ */
+.rescue { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+@media (max-width: 820px) { .rescue { grid-template-columns: 1fr; } }
+.rescue h3 { font: 500 22px var(--display); margin-bottom: 4px; }
+.rescue .from { font-size: 13px; color: var(--muted); margin: 0 0 14px; }
+.take { list-style: none; margin: 0; padding: 0; }
+.take li { display: grid; grid-template-columns: 74px 1fr; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.take .verb { font: 600 11px var(--mono); padding-top: 3px; }
+.take .keep { color: var(--done); }
+.take .change { color: var(--brass); }
+.take .drop { color: var(--fail); }
+.take .note { color: var(--muted); font-size: 13px; display: block; margin-top: 2px; }
+
+/* ---- 7. browser ---------------------------------------------------------------------------------------------------- */
+.routes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+@media (max-width: 820px) { .routes { grid-template-columns: 1fr; } }
+.route { display: grid; grid-template-columns: 190px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.route code { color: var(--brass); }
+.arch { width: 100%; height: auto; }
+.arch text { fill: var(--fg); font: 12px var(--body); }
+.arch .t-muted { fill: var(--muted); font-size: 11px; }
+.arch .box { fill: var(--sheet); stroke: var(--line-strong); }
+.arch .box-b { fill: color-mix(in srgb, var(--brass) 14%, var(--sheet)); stroke: var(--brass); }
+.arch .wire { stroke: var(--muted); fill: none; stroke-width: 1.2; }
+.arch .wire-b { stroke: var(--brass); fill: none; stroke-width: 1.4; stroke-dasharray: 4 4; animation: march 1.6s linear infinite; }
+@keyframes march { to { stroke-dashoffset: -16; } }
+
+/* ---- 8. decisions -------------------------------------------------------------------------------------------------- */
+.decisions { display: grid; gap: 12px; }
+.decision { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 16px; padding: 20px; border-radius: 14px; background: var(--sheet); }
+.decision .dn { font: 500 26px/1 var(--display); color: var(--brass); }
+.decision h3 { font: 500 19px var(--display); margin-bottom: 6px; }
+.decision p { margin: 0 0 10px; color: var(--soft); font-size: 14px; }
+.decision .choices { display: grid; gap: 6px; }
+.decision .choice { font-size: 13.5px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line); }
+.decision .choice.rec { border-color: var(--brass); }
+.decision .choice .rec-l { font: 600 10.5px var(--mono); color: var(--brass); margin-left: 6px; }
+
+/* ---- 9. plan ------------------------------------------------------------------------------------------------------- */
+.plan { counter-reset: r; display: grid; gap: 0; }
+.release { display: grid; grid-template-columns: 90px minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 20px 0; border-top: 1px solid var(--line); }
+.release:last-child { border-bottom: 1px solid var(--line); }
+.release .rv { font: 500 22px var(--display); }
+.release .rv span { display: block; font: 12px var(--mono); color: var(--muted); margin-top: 4px; }
+.release ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--soft); }
+.release .proof { font-size: 13px; color: var(--muted); }
+.release .proof b { color: var(--fg); font-weight: 600; display: block; margin-bottom: 4px; font-size: 12px; }
+@media (max-width: 820px) { .release { grid-template-columns: 1fr; gap: 10px; } }
+
+footer { padding: 120px 0 0; overflow: hidden; }
+footer .colophon { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; font-size: 13px; color: var(--muted); padding-bottom: 18px; }
+footer .word { font: 500 clamp(80px, 19vw, 260px)/.78 var(--display); letter-spacing: -.04em; color: var(--sheet); -webkit-text-stroke: 1px var(--line-strong); margin: 0 0 -.12em; user-select: none; }
+</style>
+</head>
+<body>
+
+<header class="top wrap">
+  <div>
+    <div class="kicker">Proposal · the Atelier plugin's interface · December 2026</div>
+    <h1>One shop, seen whole, <em>from any screen</em></h1>
+    <p class="lede">Today the plugin has five surfaces in two visual languages, and only some of them open full screen. This proposal remakes the interface as one app with three sizes: the Orca sidebar, a full screen in Orca or any browser, and your phone. It keeps what works from Ensemble and Regia, speaks the shop's own words, and puts what waits on you first.</p>
+    <div class="facts">
+      <div>Now<b>Atelier 0.7.2</b></div>
+      <div>Target<b>0.8 to 1.0, in four releases</b></div>
+      <div>Decisions for you<b>Four, in section 8</b></div>
+    </div>
+  </div>
+  <div class="spike" aria-label="Three commission tickets on the spike">
+    <div class="slip" aria-hidden="true"><div class="ticket"><div class="ticket-top"><div><div class="ticket-no">C-0002 · atelier-sandbox · fix</div><div class="ticket-title">slug() repeated dashes</div></div><span class="stamp" style="color:var(--done);border-color:var(--done)">CLOSED</span></div><hr class="perf"><div class="punches"><div class="punch done"><b></b></div><div class="punch done"><b></b></div><div class="punch done"><b></b></div><div class="punch done"><b></b></div><div class="punch done"><b></b></div><div class="punch done"><b></b></div><div class="punch done"><b></b></div><div class="punch done"><b></b></div></div></div></div>
+    <div class="slip" aria-hidden="true"><div class="ticket"><div class="ticket-top"><div><div class="ticket-no">C-0007 · acme-web · epic</div><div class="ticket-title">Request timeouts</div></div><span class="stamp" style="color:var(--working);border-color:var(--working)">IN CI</span></div><hr class="perf"><div class="punches"><div class="punch done"><b></b></div><div class="punch done"><b></b></div><div class="punch done"><b></b></div><div class="punch done"><b></b></div><div class="punch done"><b></b></div><div class="punch now"><b></b></div><div class="punch"><b></b></div><div class="punch"><b></b></div></div></div></div>
+    <div class="slip"><div class="ticket"><div class="ticket-top"><div><div class="ticket-no">C-0004 · atelier-sandbox · fix</div><div class="ticket-title">slug() drops accented letters</div><div class="small muted">Foreman on @plan · 1 hand on @task · issue #3</div></div><span class="stamp">READY</span></div><hr class="perf"><div class="punches"><div class="punch done"><b></b>Intake</div><div class="punch done"><b></b>Plan</div><div class="punch done"><b></b>Hands</div><div class="punch done"><b></b>Prove</div><div class="punch done"><b></b>Review</div><div class="punch done"><b></b>CI</div><div class="punch now"><b></b>Ready</div><div class="punch"><b></b>Close</div></div></div></div>
+  </div>
+</header>
+
+<nav class="index" aria-label="Sections">
+  <ol>
+    <li><a href="#problem">Problem</a></li>
+    <li><a href="#sizes">Three sizes</a></li>
+    <li><a href="#words">Words</a></li>
+    <li><a href="#language">Language</a></li>
+    <li><a href="#screens">Screens</a></li>
+    <li><a href="#rescue">Rescued</a></li>
+    <li><a href="#browser">Full screen</a></li>
+    <li><a href="#decisions">Decisions</a></li>
+    <li><a href="#plan">Plan</a></li>
+    <li><button class="theme" type="button" id="theme" aria-label="Switch light or dark">Light / dark</button></li>
+  </ol>
+</nav>
+
+<main class="wrap">
+
+<section class="part" id="problem">
+  <div class="part-head"><span class="part-no">01</span><div><h2>What is wrong today</h2><p>The engine works end to end. The interface around it grew from two plugins and still looks like it.</p></div></div>
+  <div class="problems">
+    <div class="problem"><span class="n">5</span><h3>Five surfaces, no home</h3><p>Panel tabs, the run report (opened through a file in your checkout), the team editor, the browser board and the CLI each show part of a commission. None shows the shop.</p></div>
+    <div class="problem"><span class="n">2</span><h3>Two visual languages</h3><p>Ensemble's rounded cards and pill tags sit next to the board I added; Regia's control room, the best view of who is doing what, lives in another plugin with another look.</p></div>
+    <div class="problem"><span class="n">360</span><h3>Pixels for everything</h3><p>The sidebar is about 360 pixels wide. The task board, the data flow and the measures need a full screen, and only the board and run reports open in a browser.</p></div>
+    <div class="problem"><span class="n">0</span><h3>Answers from the board</h3><p>The board tells you what waits on you, then sends you to a terminal to act. A brief, a permission or a foreman's question can't be answered where you see it.</p></div>
+    <div class="problem"><span class="n">4</span><h3>Vocabularies</h3><p>Lead, orchestrator, foreman; member, hand; run, session, commission; team, preset. The engine still talks Ensemble while the house rules talk atelier.</p></div>
+  </div>
+</section>
+
+<section class="part" id="sizes">
+  <div class="part-head"><span class="part-no">02</span><div><h2>One app, three sizes</h2><p>One build, one set of screens, laid out for the space it gets. The sidebar answers "what needs me"; the full screen shows the whole shop; the phone answers and approves.</p></div></div>
+  <div class="sizes">
+    <figure class="size" style="margin:0">
+      <div class="device side" aria-hidden="true">
+        <div class="blk" style="height:18px;width:60%"></div>
+        <div class="blk" style="height:10px"></div>
+        <div class="blk brass" style="height:62px"></div>
+        <div class="blk brass" style="height:62px"></div>
+        <div class="blk brass" style="height:44px"></div>
+        <div class="blk" style="height:30px"></div>
+        <div class="blk" style="height:30px"></div>
+      </div>
+      <figcaption><b>Sidebar, in Orca</b>The counter: what waits on you, five first, with the answer buttons. The shop strip on top. One click opens the full screen.</figcaption>
+    </figure>
+    <figure class="size" style="margin:0">
+      <div class="device full" aria-hidden="true">
+        <div style="display:flex;flex-direction:column;gap:8px"><div class="blk" style="height:18px;width:70%"></div><div class="blk" style="height:12px"></div><div class="blk" style="height:12px"></div><div class="blk" style="height:12px"></div><div class="blk" style="height:12px"></div><div class="blk" style="height:12px"></div></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;grid-template-rows:14px 1fr 1fr"><div class="blk" style="grid-column:1/-1"></div><div class="blk blue"></div><div class="blk"></div><div class="blk brass"></div><div class="blk"></div><div class="blk blue"></div><div class="blk"></div></div>
+      </div>
+      <figcaption><b>Full screen, in an Orca tab or any browser</b>The counter, the floor (every project, every hand), each commission's ticket, the ledger and the presets. The same screens at full width.</figcaption>
+    </figure>
+    <figure class="size" style="margin:0">
+      <div class="device phone" aria-hidden="true">
+        <div class="blk" style="height:14px;width:50%"></div>
+        <div class="blk brass" style="height:70px"></div>
+        <div class="blk brass" style="height:70px"></div>
+        <div class="blk" style="height:40px"></div>
+      </div>
+      <figcaption><b>Phone</b>The counter only: read it, answer, approve, open a PR. Through Orca Mobile's relay, as the shop runs today.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="part" id="words">
+  <div class="part-head"><span class="part-no">03</span><div><h2>The shop's own words</h2><p>The interface, the prompts and the CLI say the same thing. Data keeps its stored names, so nothing migrates.</p></div></div>
+  <table class="words">
+    <thead><tr><th>Today (from Ensemble)</th><th>Remade</th><th>What it is</th></tr></thead>
+    <tbody>
+      <tr><td>Run, session</td><td>Commission</td><td>One piece of work you asked for: an issue, a fix, an epic.</td></tr>
+      <tr><td>Lead, orchestrator</td><td>Foreman</td><td>The agent that plans, hands out pieces, reviews and reports to you.</td></tr>
+      <tr><td>Member</td><td>Hand</td><td>An agent that builds one piece at its own bench.</td></tr>
+      <tr><td>Worktree member</td><td>Bench</td><td>The worktree a hand works in.</td></tr>
+      <tr><td>Task</td><td>Piece</td><td>One bounded part of a commission, with what done means.</td></tr>
+      <tr><td>Team, team file</td><td>Preset</td><td>A commission kind: fix, feature, epic, review, debug, chore.</td></tr>
+      <tr><td>Delegation, team mode (MA-04, MA-08)</td><td>Solo pieces, shared bench</td><td>Hands work alone and report, or share a board and review each other.</td></tr>
+      <tr><td>Board, overview, run report</td><td>Counter, floor, ticket, ledger</td><td>What waits on you; the whole shop; one commission; the measures.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="part" id="language">
+  <div class="part-head"><span class="part-no">04</span><div><h2>A workshop, not a dashboard</h2><p>Paper and brass on Orca's own light and dark. A serif with some character for what you read; the system face for everything you scan; mono only for data. One colour means "this waits on you", and it is never used for anything else.</p></div></div>
+  <div class="lang">
+    <div class="type-specimen">
+      <div class="small muted">Display: New York, macOS's own serif; no font to load</div>
+      <div class="disp">Fix slug() accents</div>
+      <p class="body">Body and controls: the system face, as Orca uses it. Read at a glance, set in a few weights, never decorated.</p>
+      <div class="data">PR #4 · 7b7a250 · 193,386 fresh tokens · 00:10:15</div>
+    </div>
+    <div class="swatches" role="list">
+      <div class="sw" role="listitem"><i style="background:var(--brass)"></i><span><b>Brass: waits on you</b>. Briefs, permissions, questions, a PR to merge.</span><span>only this</span></div>
+      <div class="sw" role="listitem"><i style="background:var(--working)"></i><span><b>Steel: working</b>. A hand or foreman in a turn.</span><span>live</span></div>
+      <div class="sw" role="listitem"><i style="background:var(--done)"></i><span><b>Green: done</b>. A piece proven, CI green, merged.</span><span></span></div>
+      <div class="sw" role="listitem"><i style="background:var(--fail)"></i><span><b>Red: failed</b>. CI red, a check that broke, an agent that died.</span><span></span></div>
+      <div class="sw" role="listitem"><i style="background:var(--idle)"></i><span><b>Ash: idle</b>. Waiting for work, not for you.</span><span></span></div>
+    </div>
+    <div class="swatches" role="list">
+      <div class="small muted" style="padding-bottom:10px">The signature: every commission is a ticket, like the ones at the top of this page.</div>
+      <div class="sw" role="listitem"><span style="font:12px var(--mono);color:var(--muted)">C-07</span><span><b>Its number</b>, the project and the preset, so a ticket is named the same everywhere.</span><span></span></div>
+      <div class="sw" role="listitem"><span class="stamp" style="transform:none;font-size:9px;padding:2px 4px">READY</span><span><b>The stamp</b>: where it stands, in the state colour.</span><span></span></div>
+      <div class="sw" role="listitem"><span style="display:flex;gap:3px"><b style="width:9px;height:9px;border-radius:50%;background:var(--sunk);box-shadow:inset 0 1px 2px rgba(0,0,0,.55)"></b><b style="width:9px;height:9px;border-radius:50%;border:1.5px dashed var(--line-strong)"></b></span><span><b>The punches</b>: the eight lifecycle steps, punched through as each one passes.</span><span></span></div>
+      <div class="sw" role="listitem"><span style="font:12px var(--mono);color:var(--muted)">( )</span><span><b>The notches</b>: where the slip tears off when the commission closes and goes into the ledger.</span><span></span></div>
+    </div>
+  </div>
+</section>
+
+<section class="part" id="screens">
+  <div class="part-head"><span class="part-no">05</span><div><h2>The screens</h2><p>A working mock with data shaped like your two sandbox commissions. Switch the width to see the sidebar; click the tabs, the answer buttons and the hands.</p></div></div>
+
+  <div class="stage-bar">
+    <div class="seg" role="group" aria-label="Width">
+      <button type="button" data-width="wide" aria-pressed="true">Full screen</button>
+      <button type="button" data-width="narrow" aria-pressed="false">Sidebar, 360 px</button>
+    </div>
+    <span class="small muted">The same components in both; only the layout changes.</span>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="app">
+      <div class="app-head">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 20V9l7-5 7 5v11" fill="none" stroke="var(--fg)" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 20v-5h4v5" fill="none" stroke="var(--brass)" stroke-width="1.6"/></svg>
+        <span class="app-name">Atelier</span>
+        <div class="app-nav" role="tablist" aria-label="Screens">
+          <button type="button" data-view="counter" aria-current="page">Counter <span class="count">5</span></button>
+          <button type="button" data-view="floor">Floor</button>
+          <button type="button" data-view="ticket">Ticket</button>
+          <button type="button" data-view="ledger">Ledger</button>
+          <button type="button" data-view="presets">Presets</button>
+        </div>
+        <div class="app-meta"><span class="wide-only">updated just now</span><span class="dot live" style="--c:var(--done)" title="live"></span></div>
+      </div>
+      <div class="strip" aria-label="The shop now">
+        <span><span class="meter" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="wait"></i><i></i></span><b>3/4</b>hands</span>
+        <span class="brass"><b>5</b>wait on you</span>
+        <span class="fail"><b>1</b>CI red</span>
+        <span><b>2</b>commissions</span>
+        <span><b>2</b>merged this week</span>
+      </div>
+
+      <!-- Counter -->
+      <div class="view on" data-v="counter">
+        <div class="cols">
+          <div>
+            <div class="v-title"><h4>Waiting on you</h4><span>five first, most urgent first</span></div>
+
+            <div class="ask" style="--k:var(--brass)">
+              <div class="ask-top"><span class="ask-kind"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg></span>
+                <div><div class="ask-q">builder#2 asks to run a command</div><div class="ask-where">acme-api · Rate-limit the export endpoint</div></div><span class="ask-age">4 min</span></div>
+              <div class="ask-body">At its bench <code>rate-limit-export</code>:<pre>npm install express-rate-limit@7</pre></div>
+              <div class="acts"><button type="button" class="btn go" data-answer>Allow once</button><button type="button" class="btn" data-answer>Deny</button><button type="button" class="btn">Open terminal</button></div>
+            </div>
+
+            <div class="ask" style="--k:var(--brass)">
+              <div class="ask-top"><span class="ask-kind"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 2.5h8v11H4z"/><path d="M6 6h4M6 8.5h4M6 11h2"/></svg></span>
+                <div><div class="ask-q">Confirm the brief: rate-limit the export endpoint</div><div class="ask-where">acme-api · from the foreman</div></div><span class="ask-age">18 min</span></div>
+              <div class="ask-body">60 requests a minute per API key, 429 with Retry-After; 3 acceptance criteria; 2 pieces.</div>
+              <div class="acts"><button type="button" class="btn go" data-answer>Confirm</button><button type="button" class="btn">Correct it…</button><button type="button" class="btn">Read the brief</button></div>
+            </div>
+
+            <div class="ask" style="--k:var(--brass)">
+              <div class="ask-top"><span class="ask-kind"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.5"/><path d="M6.4 6.3a1.7 1.7 0 1 1 2.3 1.6c-.5.2-.7.6-.7 1.1M8 11.2v.1"/></svg></span>
+                <div><div class="ask-q">Which format for the export?</div><div class="ask-where">acme-api · the foreman asks (house rule 5)</div></div><span class="ask-age">22 min</span></div>
+              <div class="opts">
+                <button type="button" class="opt" data-pick><span class="key">A</span>CSV, as the dashboard reads it<span class="rec">recommended</span></button>
+                <button type="button" class="opt" data-pick><span class="key">B</span>NDJSON, for the data team</button>
+                <button type="button" class="opt" data-pick><span class="key">C</span>Both, behind a ?format parameter</button>
+              </div>
+            </div>
+
+            <div class="ask" style="--k:var(--fail)">
+              <div class="ask-top"><span class="ask-kind"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3M8 11.2v.1"/></svg></span>
+                <div><div class="ask-q">PR #41: CI failed again after the plugin's rerun</div><div class="ask-where">acme-web · test · Install dependencies</div></div><span class="ask-age">9 min</span></div>
+              <div class="acts"><button type="button" class="btn">Open the run</button><button type="button" class="btn">Tell the foreman</button></div>
+            </div>
+
+            <div class="ask" style="--k:var(--done)">
+              <div class="ask-top"><span class="ask-kind"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="4.5" cy="4" r="1.6"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="11.5" cy="12" r="1.6"/><path d="M4.5 5.6v4.8M11.5 10.4V7.5a2 2 0 0 0-2-2H8"/></svg></span>
+                <div><div class="ask-q">Merge PR #4, green on 7b7a250</div><div class="ask-where">atelier-sandbox · slug() drops accented letters</div></div><span class="ask-age">2 min</span></div>
+              <div class="ask-body">1 required check passed · reviewed by the foreman · not verified: nothing</div>
+              <div class="acts"><button type="button" class="btn go">Open PR to merge</button><button type="button" class="btn">Read the ticket</button></div>
+            </div>
+            <div class="more">and 1 more · see all on the floor</div>
+          </div>
+
+          <div>
+            <div class="v-title"><h4>Open commissions</h4><span>by project</span></div>
+            <div class="lane">
+              <div class="lane-name"><span>acme-api</span><span>1</span></div>
+              <div class="row"><span class="dot live" style="--c:var(--brass)"></span><div><div class="row-t">Rate-limit the export endpoint</div><div class="row-s">feature · 0 of 2 pieces · brief waiting</div></div><span class="chip brass">2 for you</span></div>
+            </div>
+            <div class="lane">
+              <div class="lane-name"><span>acme-web</span><span>1</span></div>
+              <div class="row"><span class="dot live" style="--c:var(--working)"></span><div><div class="row-t">Request timeouts, one PR per service</div><div class="row-s">epic · 4 of 6 pieces · 2 hands working</div></div><span class="chip fail">#41 red</span></div>
+            </div>
+            <div class="lane">
+              <div class="lane-name"><span>atelier-sandbox</span><span>1</span></div>
+              <div class="row"><span class="dot" style="--c:var(--done)"></span><div><div class="row-t">slug() drops accented letters</div><div class="row-s">fix · 2 of 2 pieces · ready</div></div><span class="chip done">#4 green</span></div>
+            </div>
+            <div class="v-title" style="margin-top:22px"><h4>This week</h4><span>from the ledger</span></div>
+            <div class="row"><span></span><div class="row-t">Accepted changes</div><span class="chip">2</span></div>
+            <div class="row"><span></span><div class="row-t">From ready to merged, median</div><span class="chip">2 min</span></div>
+            <div class="row"><span></span><div class="row-t">CI heads that failed</div><span class="chip">1 of 3</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Floor -->
+      <div class="view" data-v="floor">
+        <div class="v-title"><h4>The floor</h4><span>one room per project · click a figure</span></div>
+        <div class="floor" id="floor"></div>
+        <div class="legend">
+          <span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="var(--working)"/></svg>at the bench, working</span>
+          <span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="var(--brass)"/></svg>hand raised: waits on you</span>
+          <span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="var(--fail)"/></svg>stopped: failed</span>
+          <span><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--idle)" stroke-width="1.5"/></svg>off the bench, idle</span>
+        </div>
+        <p class="small muted" id="floor-pick" style="margin:12px 0 0">Pick a figure to see what it is doing.</p>
+      </div>
+
+      <!-- Ticket -->
+      <div class="view" data-v="ticket">
+        <div class="c-grid">
+          <div>
+            <div class="ticket">
+              <div class="ticket-top">
+                <div><div class="ticket-no">C-0007 · acme-web · epic · round 1</div><div class="ticket-title">Request timeouts, one PR per service</div><div class="small muted">Foreman on @plan · 6 hands on @task · started 2 h ago</div></div>
+                <span class="stamp" style="color:var(--working);border-color:var(--working)">IN CI</span>
+              </div>
+              <hr class="perf">
+              <div class="punches">
+                <div class="punch done"><b></b>Intake</div><div class="punch done"><b></b>Plan</div><div class="punch done"><b></b>Hands</div><div class="punch done"><b></b>Prove</div><div class="punch done"><b></b>Review</div><div class="punch now"><b></b>CI</div><div class="punch"><b></b>Ready</div><div class="punch"><b></b>Close</div>
+              </div>
+            </div>
+            <div class="tabs" role="tablist" aria-label="Commission">
+              <button type="button" role="tab" aria-selected="true" data-tab="pieces">Pieces 6</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="flow">Flow</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="messages">Messages 4</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="brief">Brief</button>
+            </div>
+            <div data-panel="pieces">
+              <div class="pieces">
+                <div class="pcol"><h5>Waiting <span>0</span></h5></div>
+                <div class="pcol"><h5>Building <span>1</span></h5>
+                  <div class="piece"><div class="pid">P5 · notify</div><div class="pt">Timeout on the push sender</div><div class="pm"><span>notify#5 · working</span><span>12 min</span></div></div>
+                </div>
+                <div class="pcol"><h5>In CI <span>2</span></h5>
+                  <div class="piece"><div class="pid">P1 · billing · #412</div><div class="pt">Timeout on the invoice client</div><div class="pm"><span class="chip blue">running 3/4</span><span>4 min</span></div></div>
+                  <div class="piece"><div class="pid">P4 · search · #415</div><div class="pt">Timeout on the index client</div><div class="pm"><span class="chip fail">red: Lint</span><span>back to hand</span></div></div>
+                </div>
+                <div class="pcol"><h5>Merged <span>3</span></h5>
+                  <div class="piece"><div class="pid">P2 · web · #413</div><div class="pt">Fetch timeout in the web app</div><div class="pm"><span class="chip done">merged</span><span>40 min</span></div></div>
+                  <div class="piece"><div class="pid">P3 · api · #414</div><div class="pt">Server-side request timeout</div><div class="pm"><span class="chip done">merged</span><span>35 min</span></div></div>
+                  <div class="piece"><div class="pid">P6 · docs · #417</div><div class="pt">Document the timeouts</div><div class="pm"><span class="chip done">merged</span><span>20 min</span></div></div>
+                </div>
+              </div>
+            </div>
+            <div data-panel="flow" hidden>
+              <svg class="flow-svg" viewBox="0 0 640 250" role="img" aria-label="Who handed what to whom">
+                <defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z" fill="var(--muted)"/></marker></defs>
+                <g font-family="system-ui" font-size="12">
+                  <rect x="10" y="100" width="120" height="44" rx="8" fill="var(--sheet)" stroke="var(--brass)"/><text x="70" y="127" text-anchor="middle" fill="var(--fg)">You</text>
+                  <rect x="200" y="100" width="130" height="44" rx="8" fill="var(--sheet)" stroke="var(--line-strong)"/><text x="265" y="121" text-anchor="middle" fill="var(--fg)">Foreman</text><text x="265" y="136" text-anchor="middle" fill="var(--muted)" font-size="10.5">@plan · reviewing</text>
+                  <g fill="var(--sheet)" stroke="var(--line-strong)"><rect x="410" y="18" width="110" height="36" rx="8"/><rect x="410" y="70" width="110" height="36" rx="8" stroke="var(--fail)"/><rect x="410" y="122" width="110" height="36" rx="8" stroke="var(--working)"/><rect x="410" y="174" width="110" height="36" rx="8"/></g>
+                  <g fill="var(--fg)" text-anchor="middle"><text x="465" y="40">billing#1</text><text x="465" y="92">search#4</text><text x="465" y="144">notify#5</text><text x="465" y="196">docs#6</text></g>
+                  <rect x="560" y="100" width="72" height="44" rx="8" fill="var(--sheet)" stroke="var(--line-strong)"/><text x="596" y="127" text-anchor="middle" fill="var(--fg)">GitHub</text>
+                  <g class="wires" fill="none" stroke-width="1.3">
+                    <path d="M130 122H200" stroke="var(--brass)" stroke-dasharray="4 4" class="flowing"/>
+                    <path d="M330 122C370 122 370 36 410 36" stroke="var(--muted)" marker-end="url(#ah)"/>
+                    <path d="M330 122C370 122 370 88 410 88" stroke="var(--fail)" marker-end="url(#ah)"/>
+                    <path d="M330 122C370 122 370 140 410 140" stroke="var(--working)" stroke-dasharray="4 4" class="flowing" marker-end="url(#ah)"/>
+                    <path d="M330 122C370 122 370 192 410 192" stroke="var(--muted)" marker-end="url(#ah)"/>
+                    <path d="M520 36C545 36 540 118 560 118" stroke="var(--muted)"/><path d="M520 88C545 88 540 122 560 122" stroke="var(--fail)"/>
+                  </g>
+                  <text x="165" y="114" text-anchor="middle" fill="var(--brass)" font-size="10.5">asks</text>
+                  <text x="372" y="72" fill="var(--fail)" font-size="10.5">fix Lint</text>
+                </g>
+              </svg>
+              <p class="small muted" style="margin:6px 0 0">Ensemble's data flow, kept: who handed what to whom, the newest handoff moving. Rebuilt in the new language, with GitHub as a party.</p>
+            </div>
+            <div data-panel="messages" hidden>
+              <div class="msg"><div class="msg-h"><b>Plugin</b><span>to the foreman · 9 min</span></div><p>search#4's PR #415: the required checks failed on 3c1e9a0: job lint, step ESLint.</p></div>
+              <div class="msg"><div class="msg-h"><b>Foreman</b><span>to search#4 · 8 min</span></div><p>Fix the ESLint error in src/search/client.ts as a new commit; don't amend.</p></div>
+              <div class="msg"><div class="msg-h"><b>search#4</b><span>report · 3 min</span></div><p>Added commit 9d02b71. Ran eslint on the changed file and its tests: pass. Not verified: the integration suite (runs in CI).</p></div>
+              <div class="msg"><div class="msg-h"><b>Foreman</b><span>to you · now</span></div><p>Pushed 9d02b71 to #415; CI is running. Nothing waits on you for this commission.</p></div>
+            </div>
+            <div data-panel="brief" hidden>
+              <h3 style="font:500 18px var(--display)">Every outbound call times out</h3>
+              <p class="small" style="color:var(--soft)">Each of the six services sets a timeout on every outbound HTTP call, 10 s by default, configurable per client. One PR per service; merge order: api, web, then the rest.</p>
+              <p class="small muted">Acceptance: a test per client proves the timeout fires · no default above 30 s · docs list each setting.</p>
+            </div>
+          </div>
+          <aside>
+            <div class="side-card"><h5>Hands</h5>
+              <div class="checks">
+                <div class="check"><span class="dot live" style="--c:var(--working)"></span><span>notify#5 · @task</span><span class="chip">P5</span></div>
+                <div class="check"><span class="dot" style="--c:var(--fail)"></span><span>search#4 · @task</span><span class="chip fail">fixing</span></div>
+                <div class="check"><span class="dot" style="--c:var(--idle)"></span><span>billing#1 · @task</span><span class="chip">in CI</span></div>
+                <div class="check"><span class="dot" style="--c:var(--idle)"></span><span>3 released</span><span class="chip done">merged</span></div>
+              </div>
+            </div>
+            <div class="side-card"><h5>Pull requests</h5>
+              <div class="checks">
+                <div class="check"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--working)" stroke-width="1.6" stroke-dasharray="3 2"/></svg><span>#412 billing</span><span class="chip blue">3/4</span></div>
+                <div class="check"><svg viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="var(--fail)" stroke-width="1.6"/></svg><span>#415 search</span><span class="chip fail">Lint</span></div>
+                <div class="check"><svg viewBox="0 0 14 14"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="var(--done)" stroke-width="1.6"/></svg><span>#413, #414, #417</span><span class="chip done">merged</span></div>
+              </div>
+            </div>
+            <div class="side-card"><h5>This commission</h5>
+              <dl class="kv"><dt>Fresh tokens</dt><dd class="mono">1.2 M</dd><dt>At API prices</dt><dd class="mono">$9.40</dd><dt>CI rounds</dt><dd class="mono">7, 1 red</dd><dt>Ready to merged</dt><dd class="mono">median 6 min</dd></dl>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <!-- Ledger -->
+      <div class="view" data-v="ledger">
+        <div class="v-title"><h4>The ledger</h4><span>the last 28 days · sample data</span></div>
+        <div class="measures">
+          <div class="measure"><div class="ml">Accepted changes</div><div class="mv">21</div><div class="mn">6 this week</div></div>
+          <div class="measure"><div class="ml">Per accepted change</div><div class="mv">193 k</div><div class="mn">fresh tokens · $1.59 at API prices</div></div>
+          <div class="measure"><div class="ml">Ready to merged</div><div class="mv">47 min</div><div class="mn">median over 19 PRs</div></div>
+          <div class="measure"><div class="ml">CI heads that failed</div><div class="mv">5 / 33</div><div class="mn">1 on infrastructure · 0 reverts</div></div>
+        </div>
+        <div class="chart">
+          <svg viewBox="0 0 1040 200" role="img" aria-label="Accepted changes and red CI heads per week">
+            <g stroke="var(--line)"><line x1="40" y1="20" x2="1030" y2="20"/><line x1="40" y1="70" x2="1030" y2="70"/><line x1="40" y1="120" x2="1030" y2="120"/><line x1="40" y1="170" x2="1030" y2="170" stroke="var(--line-strong)"/></g>
+            <text x="30" y="24" text-anchor="end">9</text><text x="30" y="74" text-anchor="end">6</text><text x="30" y="124" text-anchor="end">3</text><text x="30" y="174" text-anchor="end">0</text>
+            <g id="bars"></g>
+            <g id="weeks"></g>
+          </svg>
+          <div class="legend" style="margin:4px 0 6px"><span><svg width="14" height="10"><rect width="14" height="10" rx="2" fill="var(--done)"/></svg>accepted</span><span><svg width="14" height="10"><rect width="14" height="10" rx="2" fill="var(--fail)"/></svg>CI heads that failed</span></div>
+          <p class="small muted" style="margin:0 0 6px">The most failed step: test · Integration (pg17), 3 times. Make it a local check (house rule 6).</p>
+        </div>
+      </div>
+
+      <!-- Presets -->
+      <div class="view" data-v="presets">
+        <div class="v-title"><h4>Presets</h4><span>commission kinds · they name roles, not models</span></div>
+        <div class="presets">
+          <div class="preset"><b>fix</b><p>Reproduce one defect, fix it where it starts, prove it with a test that fails without the fix.</p><div class="roles">@plan foreman · @task builder</div><button type="button" class="btn">Start a fix…</button></div>
+          <div class="preset"><b>feature</b><p>Name the data shape, split into independent pieces, prove each with the checks that cover it.</p><div class="roles">@plan foreman · @task builders</div><button type="button" class="btn">Start…</button></div>
+          <div class="preset"><b>epic</b><p>Across repositories: the contract first, a hand and a PR per repo, the merge order stated.</p><div class="roles">@plan foreman · @task per repo</div><button type="button" class="btn">Start…</button></div>
+          <div class="preset"><b>review</b><p>A scout reads, reviewers on @review try to break the change; only proven findings are kept.</p><div class="roles">@plan · @task scout · @review lenses</div><button type="button" class="btn">Start…</button></div>
+          <div class="preset"><b>debug</b><p>Hypotheses written down and tested directly; when two fixes fail, test the premise.</p><div class="roles">@slow foreman · @task racers</div><button type="button" class="btn">Start…</button></div>
+          <div class="preset"><b>chore</b><p>A mechanical change: bump, rename, docs. Stops and asks when it needs a decision.</p><div class="roles">@task foreman · @task builder</div><button type="button" class="btn">Start…</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="part" id="rescue">
+  <div class="part-head"><span class="part-no">06</span><div><h2>What we take from each</h2><p>Ensemble gave the engine and the deep views of one commission. Regia gave the best answer to "what needs me, and who is doing what". Each keeps its idea; both lose their look.</p></div></div>
+  <div class="rescue">
+    <div>
+      <h3>From Ensemble</h3><p class="from">by DueGin, MIT; the engine's base</p>
+      <ul class="take">
+        <li><span class="verb keep">KEEP</span><span>The data flow: who handed what to whom, live<span class="note">The ticket's Flow tab, with GitHub added as a party.</span></span></li>
+        <li><span class="verb keep">KEEP</span><span>The task board in columns, plan approval, file claims<span class="note">As the ticket's Pieces; columns follow the lifecycle (building, in CI, merged).</span></span></li>
+        <li><span class="verb keep">KEEP</span><span>The team board's messages and the brief card<span class="note">Messages and Brief tabs; the brief also answers from the counter.</span></span></li>
+        <li><span class="verb keep">KEEP</span><span>The team editor's sections, English and Chinese, live refresh<span class="note">Presets screen; every string through the same i18n.</span></span></li>
+        <li><span class="verb change">CHANGE</span><span>The run report becomes the ticket<span class="note">Opens from anywhere, no file written in your checkout.</span></span></li>
+        <li><span class="verb drop">DROP</span><span>Pill tags on everything, cards with a coloured edge, MA-04/MA-08<span class="note">Labels where they inform; the lifecycle carries the state.</span></span></li>
+      </ul>
+    </div>
+    <div>
+      <h3>From Regia</h3><p class="from">by Danilo Giudice, MIT; ideas, not code</p>
+      <ul class="take">
+        <li><span class="verb keep">KEEP</span><span>Decide now: five at most, options as buttons, the recommended one marked<span class="note">The counter, for briefs, permissions, foremen's questions and merges.</span></span></li>
+        <li><span class="verb keep">KEEP</span><span>The scoreboard always on top<span class="note">The shop strip: hands against the cap, waiting, red, merged.</span></span></li>
+        <li><span class="verb keep">KEEP</span><span>The office map: one room per project, figures at desks<span class="note">The floor; a raised hand waits on you, the bench means idle.</span></span></li>
+        <li><span class="verb keep">KEEP</span><span>Lanes by project, the status bar count, one notification per new wait</span></li>
+        <li><span class="verb change">CHANGE</span><span>Colour templates become Orca's light and dark plus high contrast<span class="note">One brass, one steel; no phosphor green.</span></span></li>
+        <li><span class="verb drop">DROP</span><span>Bot cards, the context view, the audit sandbox<span class="note">Bots stay in Regia, which keeps running next to Atelier.</span></span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="part" id="browser">
+  <div class="part-head"><span class="part-no">07</span><div><h2>Full screen, in Orca or any browser</h2><p>One build serves three hosts: the sidebar panel, an Orca tab, and the engine's own web server. Each screen has an address, so a browser tab can be bookmarked and shared on this machine.</p></div></div>
+  <div class="routes">
+    <div>
+      <div class="route"><code>/counter</code><span>What waits on you. The sidebar shows this one.</span></div>
+      <div class="route"><code>/floor</code><span>Every project, every hand, the cap.</span></div>
+      <div class="route"><code>/c/C-0007</code><span>One commission's ticket; tabs for pieces, flow, messages, brief.</span></div>
+      <div class="route"><code>/ledger</code><span>The measures, with the weeks drawn.</span></div>
+      <div class="route"><code>/presets</code><span>Commission kinds; start one.</span></div>
+      <p class="small muted" style="margin-top:16px">Open it with "Atelier: Open full screen" in Orca, the expand button in the sidebar, or <code>atelier open</code> from any shell. The browser page keeps today's rules: a secret token in the address, this machine only, no paths or prompts in what it is sent. Which answers it may give is decision 2.</p>
+    </div>
+    <svg class="arch" viewBox="0 0 520 300" role="img" aria-label="One build, three hosts">
+      <rect class="box-b" x="170" y="20" width="180" height="56" rx="10"/><text x="260" y="44" text-anchor="middle">Atelier app</text><text class="t-muted" x="260" y="62" text-anchor="middle">one bundle, five screens</text>
+      <rect class="box" x="10" y="130" width="150" height="56" rx="10"/><text x="85" y="154" text-anchor="middle">Orca sidebar</text><text class="t-muted" x="85" y="172" text-anchor="middle">counter, 360 px</text>
+      <rect class="box" x="185" y="130" width="150" height="56" rx="10"/><text x="260" y="154" text-anchor="middle">Orca tab</text><text class="t-muted" x="260" y="172" text-anchor="middle">full screen in Orca</text>
+      <rect class="box" x="360" y="130" width="150" height="56" rx="10"/><text x="435" y="154" text-anchor="middle">Any browser</text><text class="t-muted" x="435" y="172" text-anchor="middle">127.0.0.1, with a token</text>
+      <path class="wire" d="M215 76C215 104 85 100 85 130"/><path class="wire" d="M260 76V130"/><path class="wire" d="M305 76C305 104 435 100 435 130"/>
+      <rect class="box" x="140" y="232" width="240" height="50" rx="10"/><text x="260" y="254" text-anchor="middle">Engine (the Orca plugin's worker)</text><text class="t-muted" x="260" y="271" text-anchor="middle">state, live changes, the ledger</text>
+      <path class="wire-b" d="M85 186C85 214 200 210 210 232"/><path class="wire-b" d="M260 186V232"/><path class="wire-b" d="M435 186C435 214 320 210 310 232"/>
+    </svg>
+  </div>
+</section>
+
+<section class="part" id="decisions">
+  <div class="part-head"><span class="part-no">08</span><div><h2>Four decisions for you</h2><p>Each with my recommendation. Everything else follows the house rules and this page.</p></div></div>
+  <div class="decisions">
+    <div class="decision"><span class="dn">1</span><div><h3>Foremen ask you questions on the counter</h3><p>Today a foreman's question (house rule 5) is text at the end of its reply. A new <code>atelier-team ask</code> lets it post one question with options and a recommendation; your click goes back to it word for word.</p><div class="choices"><div class="choice rec">Yes, add <code>ask</code> to the engine<span class="rec-l">recommended</span></div><div class="choice">No, keep questions in the foreman's terminal</div></div></div></div>
+    <div class="decision"><span class="dn">2</span><div><h3>What the browser and the phone may do</h3><p>The browser page is read-only today, apart from showing an agent in Orca. Answering from the counter there means letting a page with the token act.</p><div class="choices"><div class="choice rec">Answer only: confirm a brief, allow or deny a permission, pick an option, message a foreman<span class="rec-l">recommended</span></div><div class="choice">Everything, starting and ending commissions too</div><div class="choice">Read-only, act in Orca</div></div></div></div>
+    <div class="decision"><span class="dn">3</span><div><h3>Rename the engine's words now, or the screens only</h3><p>The screens say commission, foreman, hand. The prompts and the <code>atelier</code> CLI still say lead, member, run.</p><div class="choices"><div class="choice rec">Screens first; prompts and CLI in the last release, with tests<span class="rec-l">recommended</span></div><div class="choice">Everything at once</div></div></div></div>
+    <div class="decision"><span class="dn">4</span><div><h3>The floor's figures</h3><p>Regia draws pixel mascots. The floor needs a figure that reads at 40 pixels and shows four states.</p><div class="choices"><div class="choice rec">Simple drawn figures in the shop's line style, as in the mock<span class="rec-l">recommended</span></div><div class="choice">Each agent's provider mark (Claude, Codex, Grok)</div><div class="choice">No figures: a list with state dots</div></div></div></div>
+  </div>
+</section>
+
+<section class="part" id="plan">
+  <div class="part-head"><span class="part-no">09</span><div><h2>Four releases</h2><p>Each one ships, replaces something old, and is checked in the browser at both widths, in both themes and in Chinese before it goes out.</p></div></div>
+  <div class="plan">
+    <div class="release"><div class="rv">0.8<span>the shell</span></div><ul><li>Design tokens (brass, steel, paper; light, dark, high contrast)</li><li>One app with addresses; sidebar, Orca tab and browser hosts</li><li>Counter and the shop strip, replacing the Board tab and the browser board</li><li>Answers from the counter, as decision 2 allows</li></ul><div class="proof"><b>Proof</b>Unit tests for routing and answers; the harness at 360 px and full width; a live commission answered from the phone.</div></div>
+    <div class="release"><div class="rv">0.9<span>the ticket</span></div><ul><li>The commission ticket with the lifecycle punches</li><li>Pieces, flow, messages and brief tabs, from Ensemble's views</li><li><code>atelier-team ask</code>, if decision 1 is yes</li><li>The run report custom editor goes away</li></ul><div class="proof"><b>Proof</b>The two sandbox commissions replayed into the harness; a live fix commission followed on the ticket.</div></div>
+    <div class="release"><div class="rv">0.10<span>the floor</span></div><ul><li>The floor: rooms per project, figures, the cap</li><li>The ledger with weeks drawn and the most failed steps</li><li>Status bar count and one notification per new wait</li></ul><div class="proof"><b>Proof</b>Six hands across two projects in the harness; ledger numbers checked against <code>atelier board</code>.</div></div>
+    <div class="release"><div class="rv">1.0<span>one shop</span></div><ul><li>Presets and Start in the new language; the team editor retired</li><li>Prompts and CLI speak commission, foreman, hand (decision 3)</li><li>Old frames and their strings removed</li></ul><div class="proof"><b>Proof</b>Full suite; every screen in both languages; a fresh install on the host passes <code>check-host.sh</code>.</div></div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap colophon"><span>Atelier · Mysios Labs inc · MIT</span><span>Built on Ensemble by DueGin; ideas from Regia by Danilo Giudice</span></div>
+  <div class="wrap"><div class="word" aria-hidden="true">Atelier</div></div>
+</footer>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  // Theme: follows the system until switched.
+  document.getElementById("theme").addEventListener("click", () => {
+    const now = root.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    root.dataset.theme = now === "light" ? "dark" : "light";
+  });
+
+  // Index: mark the section in view.
+  const links = [...document.querySelectorAll("nav.index a")];
+  const parts = links.map((a) => document.querySelector(a.getAttribute("href")));
+  const seen = new IntersectionObserver((entries) => {
+    for (const entry of entries) if (entry.isIntersecting) links.forEach((a) => a.classList.toggle("here", a.getAttribute("href") === `#${entry.target.id}`));
+  }, { rootMargin: "-40% 0px -55% 0px" });
+  parts.forEach((part) => part && seen.observe(part));
+
+  // Width.
+  const stage = document.getElementById("stage");
+  document.querySelectorAll("[data-width]").forEach((button) => button.addEventListener("click", () => {
+    document.querySelectorAll("[data-width]").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+    stage.classList.toggle("narrow", button.dataset.width === "narrow");
+    if (button.dataset.width === "narrow") show("counter");
+  }));
+
+  // Screens.
+  const show = (name) => {
+    document.querySelectorAll(".app-nav button").forEach((b) => { if (b.dataset.view === name) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+    document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.dataset.v === name));
+  };
+  document.querySelectorAll(".app-nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+
+  // Ticket tabs.
+  document.querySelectorAll("[data-tab]").forEach((tab) => tab.addEventListener("click", () => {
+    document.querySelectorAll("[data-tab]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+    document.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== tab.dataset.tab; });
+  }));
+
+  // Counter: answers mark the card; options pick one.
+  document.querySelectorAll("[data-pick]").forEach((opt) => opt.addEventListener("click", () => {
+    opt.parentElement.querySelectorAll(".opt").forEach((o) => o.classList.toggle("chosen", o === opt));
+    const card = opt.closest(".ask");
+    card.querySelector(".ask-age").textContent = "sent";
+  }));
+  document.querySelectorAll("[data-answer]").forEach((button) => button.addEventListener("click", () => {
+    const card = button.closest(".ask");
+    card.querySelector(".ask-age").textContent = `sent: ${button.textContent.toLowerCase()}`;
+    card.querySelectorAll("[data-answer]").forEach((b) => { b.disabled = true; b.style.opacity = b === button ? 1 : .45; });
+  }));
+
+  // Floor: rooms, benches and figures.
+  const figure = (state, foreman) => {
+    const color = { working: "var(--working)", ask: "var(--brass)", fail: "var(--fail)", idle: "var(--idle)" }[state];
+    const fill = state === "idle" ? "none" : color;
+    const arm = state === "ask" ? '<path d="M27 20 L33 9" stroke="' + color + '" stroke-width="2.4" stroke-linecap="round"/>' : "";
+    const hat = foreman ? '<path d="M13 9 h14 l-2 -4 h-10 z" fill="var(--fg)"/>' : "";
+    return `<svg viewBox="0 0 40 40" aria-hidden="true"><g class="${state === "working" ? "bob" : ""}">${hat}<circle cx="20" cy="13" r="5.5" fill="${fill}" stroke="${color}" stroke-width="1.6"/>${arm}<path d="M10 33 Q20 17 30 33" fill="${fill}" stroke="${color}" stroke-width="1.6"/></g>${state === "idle" ? "" : '<rect x="6" y="33" width="28" height="3" rx="1" fill="var(--line-strong)"/>'}</svg>`;
+  };
+  const rooms = [
+    { name: "acme-api", note: "1 commission", benches: [{ t: "Rate-limit the export endpoint", s: "brief waiting", f: [["Foreman", "ask", true, "Asks you to confirm the brief"], ["builder#2", "ask", false, "Waits for a permission: npm install"]] }] },
+    { name: "acme-web", note: "1 commission", benches: [{ t: "Request timeouts, one PR per service", s: "in CI", f: [["Foreman", "working", true, "Reviewing search#4's fix"], ["notify#5", "working", false, "Building P5: timeout on the push sender"], ["search#4", "fail", false, "PR #415 red on Lint; fixing"], ["billing#1", "idle", false, "PR #412 in CI; nothing to do"]] }] },
+    { name: "atelier-sandbox", note: "1 commission", benches: [{ t: "slug() drops accented letters", s: "ready", f: [["Foreman", "idle", true, "Reported: PR #4 ready to merge"]] }] },
+  ];
+  const floor = document.getElementById("floor");
+  const pick = document.getElementById("floor-pick");
+  floor.innerHTML = rooms.map((room) => `<div class="room"><div class="room-head"><b>${room.name}</b><span>${room.note}</span></div>${room.benches.map((bench) => `<div class="bench"><div class="bench-t">${bench.t}<span>${bench.s}</span></div><div class="figures">${bench.f.map(([who, state, foreman, doing]) => `<button type="button" class="fig${foreman ? " foreman" : ""}" data-doing="${who}: ${doing}">${figure(state, foreman)}<span class="who">${who}</span></button>`).join("")}</div></div>`).join("")}<div class="couch">released hands go home; the cap counts the rest</div></div>`).join("");
+  floor.addEventListener("click", (event) => { const fig = event.target.closest(".fig"); if (fig) pick.textContent = fig.dataset.doing; });
+
+  // Ledger chart: 8 sample weeks.
+  const weeks = [[3, 1], [5, 0], [2, 1], [6, 1], [4, 0], [7, 2], [5, 1], [6, 1]];
+  const bars = document.getElementById("bars");
+  const labels = document.getElementById("weeks");
+  const x0 = 80, step = 122, h = (v) => (v / 9) * 150;
+  bars.innerHTML = weeks.map(([ok, red], i) => `<rect x="${x0 + i * step}" y="${170 - h(ok)}" width="30" height="${h(ok)}" rx="3" fill="var(--done)"><title>${ok} accepted</title></rect><rect x="${x0 + i * step + 34}" y="${170 - h(red)}" width="30" height="${h(red)}" rx="3" fill="var(--fail)"><title>${red} failed</title></rect>`).join("");
+  labels.innerHTML = weeks.map((_, i) => `<text x="${x0 + i * step + 32}" y="190" text-anchor="middle">${i === weeks.length - 1 ? "this week" : `week ${i + 44}`}</text>`).join("");
+})();
+</script>
+<style>.flowing { animation: march 1.4s linear infinite; }</style>
+</body>
+</html>

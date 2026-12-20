@@ -57,7 +57,37 @@
 .s-mode select { font: inherit; font-size: 12.5px; color: var(--s-fg); background: var(--s-sunk); border: 1px solid var(--s-line); border-radius: 6px; padding: 4px 6px; }
 .s-left ul { margin: 4px 0 0; padding-left: 18px; font: 11.5px var(--s-mono); color: var(--s-muted); }
 .s-pick { flex: 1; min-width: 0; }
-.s-pick select { flex: 1; min-width: 0; max-width: 100%; }
+
+/* The commission picker (choice-list.tsx): a button in the field's look, a list under it in the shop's. */
+.shop .s-choice { position: relative; flex: 1; min-width: 0; }
+.shop .s-choice-btn { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; font: inherit; font-size: 12.5px; color: var(--s-fg); background: var(--s-sunk); border: 1px solid var(--s-line); border-radius: 6px; padding: 4px 8px; text-align: left; cursor: pointer; }
+.shop .s-choice-btn:hover, .shop .s-choice-btn[aria-expanded="true"] { border-color: var(--s-line-strong); }
+.shop .s-choice-btn svg { flex: none; color: var(--s-muted); }
+/* Placed, so the screen-reader note inside a cut name stays inside its clipped box instead of widening the page. */
+.shop .s-choice-name { position: relative; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop .s-choice-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--s-brass); }
+/* The list spans its nearest placed ancestor: the picker's whole row, wider than the button, so names and times fit. */
+.shop .s-pick-row { position: relative; }
+.shop .s-pick-row .s-choice { position: static; }
+/* What follows the picker (the ticket, its flow diagram's own z-index) stays in its own layer, under the open list. */
+.shop .s-pick-row ~ * { isolation: isolate; }
+.shop .s-choice-list { position: absolute; z-index: 1; top: calc(100% + 4px); left: 0; right: 0; max-height: min(60vh, 380px); overflow-y: auto; overscroll-behavior: contain; padding: 4px; background: var(--s-raised); border: 1px solid var(--s-line-strong); border-radius: 8px; box-shadow: 0 6px 18px rgb(0 0 0 / 0.28); }
+.shop .s-choice-list:focus { outline: none; }
+.shop .s-choice-group { padding: 7px 8px 3px; font-size: 11px; color: var(--s-muted); }
+.shop .s-choice-opt { display: flex; align-items: baseline; gap: 7px; padding: 6px 8px; border-radius: 5px; font-size: 12.5px; color: var(--s-fg); cursor: pointer; }
+.shop .s-choice-opt.active { background: var(--s-sunk); }
+/* The keyboard's row wears the shop's focus ring (shop.css), which also survives forced colours. */
+.shop .s-choice-list:focus-visible .s-choice-opt.active { outline: 2px solid var(--s-working); outline-offset: -2px; }
+@media (forced-colors: active) { .shop .s-choice-mark { background: CanvasText; } }
+.shop .s-choice-opt[aria-selected="true"] .s-choice-name { font-weight: 600; }
+.shop .s-choice-opt .s-choice-mark { align-self: center; }
+.shop .s-choice-check { flex: none; width: 12px; align-self: center; color: var(--s-soft); }
+.shop .s-choice-note { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--s-muted); }
+@media (pointer: coarse) {
+  .shop .s-choice-btn { min-height: 44px; font-size: 15px; }
+  .shop .s-choice-opt { min-height: 44px; align-items: center; font-size: 15px; }
+  .shop .s-choice-note { font-size: 13px; }
+}
 
 /* A foreman's question. */
 .s-question { display: grid; gap: 8px; }

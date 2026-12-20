@@ -273,10 +273,16 @@
   }
   // The sidebar's state: a focused workspace in acme-web with one agent not yet on a commission.
   function appState() {
-    const lead = (terminalId, title) => ({ terminalId, teamTitle: title, workspaceName: "web", path: "/work/acme-web", ended: false, createdAt: new Date(Date.now() - 3_600_000).toISOString(), run: { title }, pendingBrief: null, questionWaits: false });
+    // The question commission waits on the master; two ended runs of one preset with no title (the picker tells them apart).
+    const lead = (terminalId, title, over = {}) => ({ terminalId, teamTitle: title, workspaceName: "web", path: "/work/acme-web", ended: false, createdAt: new Date(Date.now() - 3_600_000).toISOString(), run: { title }, pendingBrief: null, questionWaits: false, ...over });
     return {
       focused: { workspaceId: "acme-web::/work/acme-web", name: "acme-web", branch: "main", path: "/work/acme-web", projectId: "acme-web", projectPath: "/work/acme-web", projectName: "acme-web", projectKind: "git", agents: [{ terminalId: "t-loose", title: "claude", agent: "claude", role: null, state: "done" }] },
-      leads: empty ? [] : [lead("lead-question-1", "Pick the migration window"), lead("lead-team-1", "Dark mode for the settings page")],
+      leads: empty ? [] : [
+        lead("lead-question-1", "Pick the migration window", { questionWaits: true }),
+        lead("lead-team-1", "Dark mode for the settings page"),
+        lead("lead-old-1", "fix", { ended: true, run: null, createdAt: new Date(Date.now() - 30 * 3_600_000).toISOString() }),
+        lead("lead-old-2", "fix", { ended: true, run: null, createdAt: new Date(Date.now() - 34 * 3_600_000).toISOString() }),
+      ],
       planners: [],
       projects: [{ id: "acme-web", name: "acme-web", path: "/work/acme-web", kind: "git", hostId: "local", teams: [] }, { id: "acme-api", name: "acme-api", path: "/work/acme-api", kind: "git", hostId: "local", teams: [] }],
       presets: [],

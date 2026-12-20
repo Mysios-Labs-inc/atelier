@@ -1,14 +1,18 @@
 // The sidebar's Ticket tab: one commission's ticket in the sidebar's width. It shows the commission opened from the
 // counter, else the focused workspace's newest one, else the newest that still runs; a picker switches between them.
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { AppState, LeadView } from "../../shared/views";
 import { t } from "../i18n";
 import { useNow } from "../kit";
 import { call, isZh } from "../orca";
 import { agoText } from "../run/common";
+import { ChoiceList, type Choice } from "./choice-list";
 import { Ticket } from "./ticket";
 
 const newestFirst = (a: LeadView, b: LeadView) => b.createdAt.localeCompare(a.createdAt);
+
+/** A commission waits on the master: a brief to confirm, or a question to answer. */
+export const leadWaits = (lead: LeadView): boolean => !lead.ended && ((lead.pendingBrief !== null && !lead.pendingBrief.confirmed) || lead.questionWaits);
 
 /** The commissions the picker offers, newest first: the open ones (this workspace's, then the others), and this workspace's ended ones. */
 export function ticketChoices(state: AppState): { open: LeadView[]; ended: LeadView[] } {
@@ -25,19 +29,26 @@ function startedAt(at: string): string | null {
 }
 
 /**
- * The picker's label for each commission, by terminal id: its title, its project when that is not the focused
- * workspace, and its age (open) or start time (ended, which does not change as it ages). Two labels that still read the
- * same (one preset started twice in a minute) end with the last characters of their id, so no two rows read alike.
+ * The picker's row for each commission, in order: its title as the name; as the note, its project when that is not the
+ * focused workspace and its age (open) or start time (ended, which does not change as it ages). Two rows that still
+ * read the same (one preset started twice in a minute) end their note with the last characters of their id.
  */
-export function choiceLabels(leads: readonly LeadView[], focusedPath: string | null, now: number): Map<string, string> {
-  const base = leads.map((lead) => [lead.run?.title ?? lead.teamTitle, lead.path === focusedPath ? null : lead.workspaceName, lead.ended ? startedAt(lead.createdAt) : agoText(lead.createdAt, now)].filter(Boolean).join(" · "));
+export function choiceRows(leads: readonly LeadView[], focusedPath: string | null, now: number): Choice[] {
+  const rows = leads.map((lead): Choice => ({
+    id: lead.terminalId,
+    name: lead.run?.title ?? lead.teamTitle,
+    note: [lead.path === focusedPath ? null : lead.workspaceName, lead.ended ? startedAt(lead.createdAt) : agoText(lead.createdAt, now)].filter(Boolean).join(" · "),
+    waits: leadWaits(lead),
+  }));
+  const reads = (row: Choice) => `${row.name}\n${row.note}`;
   const seen = new Map<string, number>();
-  for (const label of base) seen.set(label, (seen.get(label) ?? 0) + 1);
-  return new Map(leads.map((lead, index) => [lead.terminalId, seen.get(base[index]!)! > 1 ? `${base[index]} · ${lead.terminalId.slice(-4)}` : base[index]!]));
+  for (const row of rows) seen.set(reads(row), (seen.get(reads(row)) ?? 0) + 1);
+  return rows.map((row) => (seen.get(reads(row))! > 1 ? { ...row, note: [row.note, row.id.slice(-4)].filter(Boolean).join(" · ") } : row));
 }
 
 export function TicketPick({ state, selected, onSelect, onStart }: { state: AppState; selected: string | null; onSelect(leadId: string): void; onStart(): void }) {
   const now = useNow(10_000);
+  const labelId = useId();
   const [problem, setProblem] = useState<string | null>(null);
   const choices = ticketChoices(state);
   const chosen = state.leads.find((lead) => lead.terminalId === selected) ?? choices.open[0] ?? choices.ended[0] ?? null;
@@ -53,24 +64,23 @@ export function TicketPick({ state, selected, onSelect, onStart }: { state: AppS
   const listed = [...choices.open, ...choices.ended].some((lead) => lead.terminalId === chosen.terminalId);
   const openOnes = listed || chosen.ended ? choices.open : [chosen, ...choices.open];
   const endedOnes = listed || !chosen.ended ? choices.ended : [chosen, ...choices.ended];
-  const labels = choiceLabels([...openOnes, ...endedOnes], state.focused?.path ?? null, now);
-  const option = (lead: LeadView) => <option key={lead.terminalId} value={lead.terminalId}>{labels.get(lead.terminalId)}</option>;
+  const rows = choiceRows([...openOnes, ...endedOnes], state.focused?.path ?? null, now);
+  const groups = [
+    { label: t("ticket.openGroup"), choices: rows.slice(0, openOnes.length) },
+    { label: t("ticket.endedGroup"), choices: rows.slice(openOnes.length) },
+  ];
   const open = () => {
     setProblem(null);
     call("openTicket", { leadId: chosen.terminalId }).then((result) => setProblem(result.ok ? null : result.error ?? t("shop.openFailed")), (error: unknown) => setProblem(error instanceof Error ? error.message : String(error)));
   };
   return (
     <div className="s-controls">
-      <div className="s-acts">
-        {openOnes.length + endedOnes.length > 1 ? (
-          <label className="s-mode s-pick">
-            <span>{t("ticket.pick")}</span>
-            <select value={chosen.terminalId} onChange={(event) => onSelect(event.target.value)}>
-              {openOnes.length ? <optgroup label={t("ticket.openGroup")}>{openOnes.map(option)}</optgroup> : null}
-              {endedOnes.length ? <optgroup label={t("ticket.endedGroup")}>{endedOnes.map(option)}</optgroup> : null}
-            </select>
-          </label>
-        ) : null}
+      <div className="s-acts s-pick-row">
+        {/* Shown even for one commission: a refresh that leaves one must not remove the picker while it has focus. */}
+        <div className="s-mode s-pick">
+          <span id={labelId}>{t("ticket.pick")}</span>
+          <ChoiceList labelId={labelId} groups={groups} value={chosen.terminalId} waitsText={t("ticket.waitsOnYou")} onChange={onSelect} />
+        </div>
         <button type="button" className="s-btn sm" onClick={open}>{t("shop.fullScreen")}</button>
       </div>
       {problem ? <p className="s-failed" role="alert">{problem}</p> : null}

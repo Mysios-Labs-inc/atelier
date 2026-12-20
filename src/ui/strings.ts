@@ -413,6 +413,7 @@ export const STRINGS = {
    "unknown": "This commission is not known here: it may have been removed, or the link is from another Mac.",
    "pick": "Commission",
    "openGroup": "Open",
+   "waitsOnYou": "waits on you",
    "endedGroup": "Ended",
    "none": "No commission here yet. Start one, or open one from the counter."
   },
@@ -1050,6 +1051,7 @@ export const STRINGS = {
    "unknown": "这里不认识这个委托：它可能已被移除，或链接来自另一台 Mac。",
    "pick": "委托",
    "openGroup": "进行中",
+   "waitsOnYou": "等你处理",
    "endedGroup": "已结束",
    "none": "这里还没有委托。开始一个，或从柜台打开一个。"
   },

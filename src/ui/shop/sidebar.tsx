@@ -13,7 +13,7 @@ import { Mark } from "./mark";
 import { Presets } from "./presets";
 import { Start } from "./start";
 import { useTabRow } from "./tab-row";
-import { TicketPick } from "./ticket-pick";
+import { leadWaits, TicketPick } from "./ticket-pick";
 
 type Tab = "counter" | "ticket" | "floor" | "dock" | "start" | "presets";
 
@@ -99,7 +99,7 @@ export function Sidebar() {
   }
 
   // A brief to confirm or a question to answer: what the Ticket tab shows waiting on the master.
-  const briefWaits = state.leads.some((lead) => !lead.ended && ((lead.pendingBrief && !lead.pendingBrief.confirmed) || lead.questionWaits));
+  const briefWaits = state.leads.some(leadWaits);
   const openTicket = (leadId: string) => {
     setSelected(leadId);
     setTab("ticket");

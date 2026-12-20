@@ -784,6 +784,7 @@ export const STRINGS = {
    "commissionAsk": "Start a fix commission for #{{number}} in {{project}}? A foreman and its hands start working on it now.",
    "rerun": "Rerun once",
    "rerunAsk": "Rerun the failed jobs on {{branch}}? Once per commit.",
+   "alreadyRerun": "Already rerun once on this commit; fix it, or rerun it on GitHub.",
    "checks": {
     "pass": "checks green",
     "fail": "checks red",
@@ -1613,6 +1614,7 @@ export const STRINGS = {
    "commissionAsk": "为 {{project}} 的 #{{number}} 开始一个修复委托？工头和帮手会立即开始处理。",
    "rerun": "重跑一次",
    "rerunAsk": "重跑 {{branch}} 上失败的任务？每个提交只能一次。",
+   "alreadyRerun": "这个提交已经重跑过一次；请修复，或在 GitHub 上重跑。",
    "checks": {
     "pass": "检查通过",
     "fail": "检查失败",

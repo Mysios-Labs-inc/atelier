@@ -108,7 +108,7 @@ A typical run, for an agent driving it:
 type PresetEntry = { id: string; team: { name?: string; mode: string; lead: { agent: string; model?: string }; roles: unknown[]; candidates: { agent: string; model?: string }[] } };
 
 /** The preset a name or id names: its id, its name (any case), else a name it alone starts with. */
-export function pickPreset<P extends PresetEntry>(presets: P[], given: string): P | string {
+function pickPreset<P extends PresetEntry>(presets: P[], given: string): P | string {
   const key = given.trim().toLowerCase();
   const exact = presets.find((entry) => entry.id === given.trim()) ?? presets.find((entry) => teamTitle(entry.team as never).toLowerCase() === key);
   if (exact) return exact;

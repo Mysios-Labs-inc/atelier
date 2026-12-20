@@ -22,18 +22,21 @@ function TicketChip({ ticket, place, onOpenTicket }: { ticket: { leadId: string;
 }
 
 /** A two-step action: the first click asks, naming what will happen; the second does it. */
-function Confirmed({ label, ask, go, onDone }: { label: string; ask: string; go(): Promise<{ ok: boolean; error?: string; leadId?: string }>; onDone(leadId?: string): void }) {
+function Confirmed({ label, ask, go, onDone }: { label: string; ask: string; go(): Promise<{ ok: boolean; error?: string }>; onDone(): void }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const run = () => {
     setBusy(true);
     setFailed(null);
-    go().then((result) => {
-      if (!result.ok) return setFailed(result.error ?? t("shop.reason.not-sent"));
-      setAsking(false);
-      onDone(result.leadId);
-    }, (error: unknown) => setFailed(errorText(error))).finally(() => setBusy(false));
+    go()
+      .then((result) => {
+        if (!result.ok) return setFailed(result.error ?? t("shop.reason.not-sent"));
+        setAsking(false);
+        onDone();
+      })
+      .catch((error: unknown) => setFailed(errorText(error)))
+      .finally(() => setBusy(false));
   };
   return (
     <div className="s-dock-act">
@@ -69,23 +72,22 @@ const RUNNING = <svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="none"
 const RED = <svg viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8" stroke="var(--s-fail)" strokeWidth="1.6" /></svg>;
 const GREEN = <svg viewBox="0 0 14 14"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="var(--s-done)" strokeWidth="1.6" /></svg>;
 
+// The ticket comes from the worker on every read: a just-commissioned issue is on its ticket at the next one, and back
+// to "Commission it" once that commission ends.
 function Issue({ lane, issue, now, place, onOpenTicket, onDone }: { lane: DockLane; issue: DockIssue; now: number; place: Place; onOpenTicket?: OpenTicket; onDone(): void }) {
-  const [started, setStarted] = useState<string | null>(null);
-  const side = issue.ticket ? <TicketChip ticket={issue.ticket} place={place} onOpenTicket={onOpenTicket} />
-    : started ? <TicketChip ticket={{ leadId: started, title: issue.title }} place={place} onOpenTicket={onOpenTicket} /> : null;
   return (
     <Row
       mark={OPEN}
       title={`#${issue.number} ${issue.title}`}
       url={issue.url}
       sub={[issue.labels.join(", "), t("dock.opened", { ago: agoText(issue.createdAt, now) })].filter(Boolean).join(" · ")}
-      side={side}
-      below={issue.ticket || started ? null : (
+      side={issue.ticket ? <TicketChip ticket={issue.ticket} place={place} onOpenTicket={onOpenTicket} /> : null}
+      below={issue.ticket ? null : (
         <Confirmed
           label={t("dock.commission")}
           ask={t("dock.commissionAsk", { number: issue.number, project: lane.project })}
           go={() => call("commissionIssue", { project: lane.project, number: issue.number })}
-          onDone={(leadId) => { if (leadId) setStarted(leadId); onDone(); }}
+          onDone={onDone}
         />
       )}
     />
@@ -121,7 +123,7 @@ function Run({ lane, run, now, onDone }: { lane: DockLane; run: DockRun; now: nu
       sub={[run.workflow, state, agoText(run.createdAt, now)].join(" · ")}
       below={run.rerun ? (run.rerun.offered ? (
         <Confirmed label={t("dock.rerun")} ask={t("dock.rerunAsk", { branch: run.branch })} go={() => call("rerunOnce", { project: lane.project, runId: run.id })} onDone={() => onDone()} />
-      ) : run.rerun.reason ? <p className="s-note s-dock-why">{run.rerun.reason}</p> : null) : null}
+      ) : run.rerun.reason ? <p className="s-note s-dock-why">{run.rerun.reason === "already-rerun" ? t("dock.alreadyRerun") : run.rerun.reason}</p> : null) : null}
     />
   );
 }

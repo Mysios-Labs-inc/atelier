@@ -644,7 +644,12 @@ export class OrcaAdapter {
   }
 
   async notify(title: string, body?: string): Promise<void> {
-    await this.orca.host.call("notifications.show", { title, ...(body ? { body: body.slice(0, 1000) } : {}) }).catch(() => undefined);
+    await this.showNotification(title, body).catch(() => undefined);
+  }
+
+  /** A desktop notification that rejects when Orca does not show it, for a caller that logs why. */
+  async showNotification(title: string, body?: string): Promise<void> {
+    await this.orca.host.call("notifications.show", { title, ...(body ? { body: body.slice(0, 1000) } : {}) });
   }
 
   async openFile(workspaceId: string, path: string): Promise<void> {

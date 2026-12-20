@@ -167,9 +167,12 @@ export function waitingItems(leads: readonly BoardLead[], readySince: ReadonlyMa
       const pr = member.pr;
       if (member.ciError) items.push({ ...base, kind: "ci", ci: "unfollowed", terminalId: view.terminalId, who: member.title, pr: pr?.number ?? null, detail: redactPaths(member.ciError), url: pr?.url ?? null, since: updated });
       if (!pr || pr.state !== "open" || pr.draft) continue;
-      if (pr.verdict === "infra" && pr.reran) items.push({ ...base, kind: "ci", ci: "rerun-failed", terminalId: view.terminalId, who: member.title, pr: pr.number, detail: pr.failure ? [pr.failure.job, pr.failure.step].filter(Boolean).join(" · ") : null, url: pr.url, since: pr.checkedAt });
+      // A PR waits from when CI finished on its head, which changes only with a new push; `checkedAt` moves on every
+      // poll, and a moving date would make a new card (and a new notification) for the same wait.
+      const finished = pr.checks.reduce((latest, check) => (check.completedAt && check.completedAt > latest ? check.completedAt : latest), "") || pr.checkedAt;
+      if (pr.verdict === "infra" && pr.reran) items.push({ ...base, kind: "ci", ci: "rerun-failed", terminalId: view.terminalId, who: member.title, pr: pr.number, detail: pr.failure ? [pr.failure.job, pr.failure.step].filter(Boolean).join(" · ") : null, url: pr.url, since: finished });
       if (pr.verdict === "pass") {
-        const since = readySince.get(`${pr.repo}#${pr.number}`) ?? pr.checkedAt;
+        const since = readySince.get(`${pr.repo}#${pr.number}`) ?? finished;
         items.push({ ...base, kind: "merge", terminalId: view.terminalId, who: member.title, pr: pr.number, detail: pr.humanMerge?.length ? pr.humanMerge.join("; ") : null, url: pr.url, since });
       }
     }
@@ -178,7 +181,7 @@ export function waitingItems(leads: readonly BoardLead[], readySince: ReadonlyMa
 }
 
 /** One card per waiting thing: a new prompt, a revised brief or a new failure on the same PR is a new card, with no
- *  answer from the old one carried over. The worker keys its desktop notifications the same way. */
+ *  answer from the old one carried over. Desktop notifications use a steadier key (signals.ts waitKey). */
 export function cardKey(item: WaitItem): string {
   return [item.kind, item.terminalId, item.pr ?? "", item.ci ?? "", item.who ?? "", item.since, item.prompt?.lines.join("\n") ?? "", item.question?.id ?? ""].join("\u0000");
 }

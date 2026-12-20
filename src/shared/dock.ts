@@ -15,7 +15,8 @@ export interface DockIssue {
   url: string;
   labels: string[];
   createdAt: string;
-  /** The commission working on it, found by the issue number in a run's title, brief or request; null outside the shop. */
+  /** The commission working on it: the one the dock commissioned for it, or one whose run or brief title names `#<n>`;
+   *  null outside the shop. */
   ticket: DockTicket | null;
 }
 
@@ -43,7 +44,8 @@ export interface DockRun {
   conclusion: string | null;
   url: string;
   createdAt: string;
-  /** For a failed run: whether "Rerun once" is offered, and why not when it isn't (already rerun on this commit, …). */
+  /** For a failed run: whether "Rerun once" is offered, and why not when it isn't: `"already-rerun"` (the UI words it
+   *  in the master's language), else the worker's own sentence (the saved commits could not be read). */
   rerun: { offered: boolean; reason: string | null } | null;
 }
 

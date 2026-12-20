@@ -147,4 +147,6 @@ export interface StartInput {
   request: string;
   mode?: TeamMode;
   language?: PromptLanguage;
+  /** Set by the dock only: the issue (`owner/name#number`) this commission is for, kept on its lead. */
+  issue?: string;
 }

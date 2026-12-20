@@ -48,6 +48,9 @@ export interface LeadSession {
   agentSessionId: string | null;
   /** The question the foreman put to the master with `atelier-team ask`, until it is answered. */
   question?: Question | null;
+  /** The GitHub issue (`owner/name#number`) the dock commissioned it for: the issue stays on this ticket, across worker
+   *  restarts, until the commission ends. */
+  issue?: string;
   createdAt: string;
   endedAt: string | null;
 }

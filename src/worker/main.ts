@@ -136,7 +136,8 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   // The dock reads GitHub once a minute, from the start; one read at a time (dock.ts).
   const readDock = () => api.refreshDock().catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} dock: could not read GitHub: ${String(error)}`));
   void readDock();
-  setInterval(() => void readDock(), 60_000).unref();
+  const dockTimer = setInterval(() => void readDock(), 60_000);
+  dockTimer.unref();
   for (const [name, handler] of Object.entries(api)) {
     orca.panels.handle(`api.${name}`, async (input: { locale?: string } & Record<string, unknown>) => {
       if (input && typeof input.locale === "string") locale = input.locale;
@@ -160,23 +161,30 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
       }
       web.post("changed", { runs });
       tailnet.post("changed", { runs });
-      void updateStatusBar();
+      refreshStatusBar();
     }, 400);
   };
 
   // ----- Status bar: what the teams are doing, and what waits on the master.
   const notifier = createWaitNotifier({
     dir: store.dir,
-    enabled: async () => {
-      const read = (await orca.host.call<{ settings: Record<string, unknown> }>("settings.get", {}).catch(() => ({ settings: {} as Record<string, unknown> }))).settings;
-      return read.notifyWaits !== false;
-    },
+    // A settings read that fails sends nothing: a master who turned notifications off must not get them because of it.
+    enabled: () => orca.host.call<{ settings: Record<string, unknown> }>("settings.get", {}).then((read) => read.settings.notifyWaits !== false, (error: unknown) => {
+      orca.log(`${PLUGIN_MESSAGE_PREFIX} notifications: the settings could not be read, so none is sent now: ${String(error)}`);
+      return false;
+    }),
     language: () => (locale.toLowerCase().startsWith("zh") ? "zh" : "en"),
-    notify: (title, body) => adapter.notify(title, body),
+    notify: (title, body) => adapter.showNotification(title, body),
     now: () => Date.now(),
     log: (message) => orca.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`),
   });
-  async function updateStatusBar(): Promise<void> {
+  // Updates run on store changes and on the liveness timer, and can overlap: only the newest one writes the bar.
+  let statusGeneration = 0;
+  function refreshStatusBar(): void {
+    const generation = ++statusGeneration;
+    updateStatusBar(() => generation === statusGeneration).catch((error: unknown) => orca.log(`${PLUGIN_MESSAGE_PREFIX} status bar: ${String(error)}`));
+  }
+  async function updateStatusBar(current: () => boolean): Promise<void> {
     const zh = locale.toLowerCase().startsWith("zh");
     // The board is what counts what waits; when it can't be read the bar says so in its tooltip instead of showing nothing.
     const board = await api.board().then((view) => ({ waiting: view.waiting }), (error: unknown) => {
@@ -188,6 +196,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     if (first) {
       const more = board.waiting.length - 1;
       const title = waitTitle(first, zh ? "zh" : "en");
+      if (!current()) return;
       await orca.host.call("statusBar.update", { id: "teams", text: zh ? `${board.waiting.length} 件事在等你` : `${board.waiting.length} waiting on you`, icon: "bot", tone: "warning", tooltip: more ? `${title} ${zh ? `（还有 ${more} 件）` : `(+${more} more)`}` : title, visible: true }).catch(() => undefined);
       return;
     }
@@ -202,9 +211,10 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
       ? zh ? `团队 ${active.length} · ${working} 工作中${briefs ? ` · ${briefs} 待确认` : ""}` : `Teams ${active.length} · ${working} working${briefs ? ` · ${briefs} to confirm` : ""}`
       : briefs ? (zh ? `团队 · ${briefs} 待确认` : `Teams · ${briefs} to confirm`) : zh ? "团队" : "Teams";
     const tooltip = "failed" in board ? (zh ? "智能体团队：无法读取看板，打开面板查看" : "Atelier: the board could not be read, open the panel") : zh ? "智能体团队：打开面板" : "Atelier: open the panel";
+    if (!current()) return;
     await orca.host.call("statusBar.update", { id: "teams", text, icon: "bot", tone: attention ? "warning" : briefs ? "accent" : working ? "success" : "neutral", tooltip, visible: true }).catch(() => undefined);
   }
-  void updateStatusBar();
+  refreshStatusBar();
 
   // ----- Agent status
   orca.events.on("agent.status.changed", (payload) => {
@@ -301,7 +311,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   // Leads whose terminal is gone end; checked now and then, not on every view.
   const liveness = setInterval(() => {
     // What waits can change without a change in the store (a permission prompt, a PR going green on GitHub).
-    void updateStatusBar();
+    refreshStatusBar();
     void (async () => {
       for (const lead of store.leads().filter((entry) => !entry.endedAt)) {
         const seen = adapter.agents.get(lead.terminalId);
@@ -319,6 +329,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   deactivateHandlers.push(() => {
     stopSweep();
     clearInterval(liveness);
+    clearInterval(dockTimer);
     for (const server of servers) server.close();
     web.close();
     tailnet.dispose();

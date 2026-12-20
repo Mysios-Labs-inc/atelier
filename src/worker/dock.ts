@@ -1,10 +1,13 @@
 // The dock: for every git project Orca knows, its open issues, open pull requests and latest CI runs, read through gh once
 // a minute (`refresh`, started by main.ts), and two actions: commission an issue and rerun a red run once per commit.
 //
-// Tickets. An issue or a pull request belongs to a commission when an open commission of the same project names it:
-// `#<number>` in the title of one of its runs or of a run's brief, or (a pull request) its branch is the branch of one of
-// its members' worktrees. An issue the dock just commissioned is on its ticket at once, before the foreman has made a run.
-// A commission that has ended no longer holds a ticket, so a failed commission's issue can be commissioned again.
+// Tickets. An issue or a pull request belongs to a commission when an open commission of the same project names it: the
+// issue the dock commissioned it for (kept on its lead, so a worker restart still knows), `#<number>` in the title of
+// one of its runs or of a run's brief, or (a pull request) its branch is the branch of one of its members' worktrees. A
+// commission that has ended no longer holds a ticket, so a failed commission's issue can be commissioned again.
+//
+// Projects are told apart by name, as the browser names them; two Orca projects with the same name get a lane that
+// says so and no actions, so an issue of one can never start a commission in the other's checkout.
 import { mkdirSync } from "node:fs";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,10 +16,10 @@ import { redactPaths } from "../shared/board";
 import { baseName } from "../shared/paths";
 import { teamTitle, type Preset } from "../shared/team";
 import type { ProjectView, StartInput } from "../shared/views";
-import { pickPreset } from "./client";
 import * as realGh from "./gh";
 import { GhError, type GhIssue, type GhOpenPr, type GhRun, type GhStatus } from "./gh";
-import type { Store } from "./store";
+import type { LeadSession, Store } from "./store";
+import { errorCode } from "./tailnet";
 
 /** Everything the dock asks of GitHub; tests pass a fake. */
 export interface DockGh {
@@ -56,7 +59,9 @@ export interface DockDeps {
 
 const RERUNS_FILE = "dock-reruns.json";
 const FIRST_READ = "Reading GitHub for the first time; try again in a moment.";
-const ALREADY_RERUN = "already rerun on this commit";
+/** The reason code the UI words in the master's language (DockRun.rerun.reason). */
+export const ALREADY_RERUN = "already-rerun";
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** A conclusion of a finished check or run that counts against it. */
 const BAD: Record<string, true> = { FAILURE: true, TIMED_OUT: true, CANCELLED: true, ACTION_REQUIRED: true, STARTUP_FAILURE: true, ERROR: true };
 const BAD_STATES: Record<string, true> = { FAILURE: true, ERROR: true };
@@ -98,11 +103,11 @@ export function createDock(deps: DockDeps) {
   const { gh, store } = deps;
   const where = new Map<string, { path: string }>();
   let last: { lanes: DockLane[]; at: string } | null = null;
+  /** Why the last read failed as a whole (the store, Orca's project list, gh's status); null after one that worked. */
+  let readError: string | null = null;
   let reading: Promise<void> | null = null;
   const defaults = new Map<string, string>();
   let login: string | null = null;
-  /** `repo#number` of an issue just commissioned, with its lead; on its ticket until that commission ends. */
-  const commissioned = new Map<string, { leadId: string; title: string }>();
   const commissioning = new Set<string>();
   const rerunning = new Set<string>();
   let reruns: Set<string> | null = null;
@@ -111,54 +116,67 @@ export function createDock(deps: DockDeps) {
 
   async function rerunShas(): Promise<Set<string>> {
     if (reruns) return reruns;
-    let list: unknown = [];
+    let text: string;
     try {
-      list = JSON.parse(await readFile(join(deps.dir, RERUNS_FILE), "utf8")).shas;
+      text = await readFile(join(deps.dir, RERUNS_FILE), "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`could not read ${RERUNS_FILE}: ${error instanceof Error ? error.message : String(error)}`);
+      if (errorCode(error) !== "ENOENT") throw new Error(`could not read ${RERUNS_FILE}: ${message(error)}`);
+      return (reruns = new Set());
     }
-    reruns = new Set(Array.isArray(list) ? list.filter((sha): sha is string => typeof sha === "string") : []);
-    return reruns;
+    let list: unknown;
+    try {
+      list = JSON.parse(text);
+    } catch (error) {
+      throw new Error(`could not read ${RERUNS_FILE}: ${message(error)}`);
+    }
+    // A file of another shape would let every commit be rerun again: refuse instead.
+    const shas = typeof list === "object" && list !== null && "shas" in list ? list.shas : null;
+    if (!Array.isArray(shas) || !shas.every((sha) => typeof sha === "string")) throw new Error(`could not read ${RERUNS_FILE}: it is not a list of commits`);
+    return (reruns = new Set(shas));
   }
 
-  async function saveRerun(sha: string): Promise<void> {
-    const shas = await rerunShas();
-    shas.add(sha);
+  /** Saves the shas with `sha` added (or removed, when GitHub refused its rerun). */
+  async function saveRerun(sha: string, keep = true): Promise<void> {
+    const shas = new Set(await rerunShas());
+    if (keep) shas.add(sha);
+    else shas.delete(sha);
     mkdirSync(deps.dir, { recursive: true });
     const file = join(deps.dir, RERUNS_FILE);
     const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
     await writeFile(temp, JSON.stringify({ shas: [...shas] }));
     await rename(temp, file);
+    reruns = shas;
   }
 
   // ----- Tickets
 
-  /** The open commissions of a project: their title, and the numbers their runs name. */
-  function commissionsOf(project: { name: string; path: string }) {
-    const runs = store.allRuns();
-    return store.leads()
+  type Commission = { lead: LeadSession; title: string; numbers: Set<number> };
+
+  /** The open commissions of a project: their title, and the numbers their runs name. Read once per lane. */
+  function commissionsOf(project: { name: string; path: string }): Commission[] {
+    const leads = store.leads()
       .filter((lead) => !lead.endedAt && (lead.projectName === project.name || lead.projectName === baseName(project.path)))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((lead) => {
-        const own = runs.filter((run) => run.leadAgentId === lead.terminalId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        const title = redactPaths(own[0]?.title || teamTitle(lead.team));
-        const numbers = new Set(own.flatMap((run) => [...numbersIn(run.title), ...numbersIn(run.brief?.title ?? "")]));
-        return { lead, title, numbers };
-      });
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (!leads.length) return [];
+    const runs = store.allRuns();
+    return leads.map((lead) => {
+      const own = runs.filter((run) => run.leadAgentId === lead.terminalId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const title = redactPaths(own[0]?.title || teamTitle(lead.team));
+      const numbers = new Set(own.flatMap((run) => [...numbersIn(run.title), ...numbersIn(run.brief?.title ?? "")]));
+      return { lead, title, numbers };
+    });
   }
 
-  function ticketOf(project: { name: string; path: string }, repo: string, kind: { issue: number } | { pr: number; branch: string }): DockTicket | null {
-    const commissions = commissionsOf(project);
+  function ticketOf(commissions: readonly Commission[], repo: string, kind: { issue: number } | { pr: number; branch: string }): DockTicket | null {
     const number = "issue" in kind ? kind.issue : kind.pr;
-    const named = commissions.find((entry) => entry.numbers.has(number));
+    const named = ("issue" in kind ? commissions.find((entry) => entry.lead.issue === `${repo}#${number}`) : undefined) ?? commissions.find((entry) => entry.numbers.has(number));
     if (named) return { leadId: named.lead.terminalId, title: named.title };
     if ("pr" in kind) {
       const member = store.members().find((entry) => entry.worktree?.branch === kind.branch && commissions.some((c) => c.lead.terminalId === entry.leadTerminalId));
       const owner = commissions.find((entry) => entry.lead.terminalId === member?.leadTerminalId);
       return owner ? { leadId: owner.lead.terminalId, title: owner.title } : null;
     }
-    const started = commissioned.get(`${repo}#${number}`);
-    return started && commissions.some((entry) => entry.lead.terminalId === started.leadId) ? { leadId: started.leadId, title: started.title } : null;
+    return null;
   }
 
   // ----- Reading
@@ -204,23 +222,33 @@ export function createDock(deps: DockDeps) {
   async function readAll(): Promise<void> {
     await store.load();
     const projects = (await deps.projects()).filter((project) => project.kind === "git");
+    const named = new Map<string, number>();
+    for (const project of projects) named.set(project.name, (named.get(project.name) ?? 0) + 1);
     where.clear();
-    for (const project of projects) where.set(project.name, { path: project.path });
+    for (const project of projects) if (named.get(project.name) === 1) where.set(project.name, { path: project.path });
     const before = new Map((last?.lanes ?? []).map((lane) => [lane.project, lane]));
     const status = await gh.status();
     const lanes: DockLane[] = [];
-    for (const project of projects) {
-      const previous = before.get(project.name);
-      lanes.push(status.ok ? await readLane(project, previous) : { ...(previous ?? emptyLane(project.name, null, null)), problem: status.message });
+    for (const [name, count] of named) {
+      const project = projects.find((entry) => entry.name === name)!;
+      if (count > 1) lanes.push(emptyLane(name, null, `${count} Orca projects are named "${name}"; rename one to see it on the dock.`));
+      else lanes.push(status.ok ? await readLane(project, before.get(name)) : { ...(before.get(name) ?? emptyLane(name, null, null)), problem: status.message });
     }
     last = { lanes, at: new Date().toISOString() };
   }
 
   /** Reads every lane again; one read at a time, callers during one share it. */
   function refresh(): Promise<void> {
-    reading ??= readAll().finally(() => {
-      reading = null;
-    });
+    reading ??= readAll()
+      .then(() => {
+        readError = null;
+      }, (error: unknown) => {
+        readError = message(error);
+        throw error;
+      })
+      .finally(() => {
+        reading = null;
+      });
     return reading;
   }
 
@@ -229,21 +257,30 @@ export function createDock(deps: DockDeps) {
     if (!last) {
       refresh().catch((error) => deps.log(`dock: the first read failed: ${String(error)}`));
       const projects = (await deps.projects()).filter((project) => project.kind === "git");
-      return { lanes: projects.map((project) => emptyLane(project.name, null, FIRST_READ)), at: new Date().toISOString() };
+      // Until a read works, each lane says why: the first read is still running, or what made it fail.
+      const problem = readError ? `Could not read the projects: ${readError}` : FIRST_READ;
+      return { lanes: projects.map((project) => emptyLane(project.name, null, problem)), at: new Date().toISOString() };
     }
     await store.load();
-    const shas = await rerunShas().catch((error) => {
+    // Unreadable saved commits: no rerun is offered (rerunOnce would refuse it), and each red run says why.
+    const shas = await rerunShas().then((set) => ({ set, problem: null }), (error: unknown) => {
       deps.log(`dock: ${String(error)}`);
-      return new Set<string>();
+      return { set: new Set<string>(), problem: message(error) };
     });
+    const rerunOf = (run: DockRun): DockRun["rerun"] => {
+      if (run.conclusion !== "failure") return null;
+      if (shas.problem) return { offered: false, reason: shas.problem };
+      return shas.set.has(run.sha) ? { offered: false, reason: ALREADY_RERUN } : { offered: true, reason: null };
+    };
     const lanes = last.lanes.map((lane): DockLane => {
-      const project = { name: lane.project, path: where.get(lane.project)?.path ?? "" };
+      const place = where.get(lane.project);
+      const commissions = place ? commissionsOf({ name: lane.project, path: place.path }) : [];
       const repo = lane.repo ?? "";
       return {
         ...lane,
-        issues: lane.issues.map((issue): DockIssue => ({ ...issue, ticket: ticketOf(project, repo, { issue: issue.number }) })),
-        prs: lane.prs.map((pr): DockPr => ({ ...pr, ticket: ticketOf(project, repo, { pr: pr.number, branch: pr.branch }) })),
-        runs: lane.runs.map((run): DockRun => ({ ...run, rerun: run.conclusion === "failure" ? (shas.has(run.sha) ? { offered: false, reason: ALREADY_RERUN } : { offered: true, reason: null }) : null })),
+        issues: lane.issues.map((issue): DockIssue => ({ ...issue, ticket: ticketOf(commissions, repo, { issue: issue.number }) })),
+        prs: lane.prs.map((pr): DockPr => ({ ...pr, ticket: ticketOf(commissions, repo, { pr: pr.number, branch: pr.branch }) })),
+        runs: lane.runs.map((run): DockRun => ({ ...run, rerun: rerunOf(run) })),
       };
     });
     return { lanes, at: last.at };
@@ -266,25 +303,27 @@ export function createDock(deps: DockDeps) {
     commissioning.add(key);
     try {
       await store.load();
-      const ticket = ticketOf({ name, path: place.path }, repo, { issue: number });
+      const ticket = ticketOf(commissionsOf({ name, path: place.path }), repo, { issue: number });
       if (ticket) return { ok: false, error: `${key} is already on a commission: "${ticket.title}".` };
       let now: { state: string; title: string };
       try {
         now = await gh.issueNow(repo, number);
       } catch (error) {
-        return { ok: false, error: `Could not read ${key} on GitHub: ${error instanceof Error ? error.message : String(error)}` };
+        return { ok: false, error: `Could not read ${key} on GitHub: ${message(error)}` };
       }
       if (now.state !== "OPEN") return { ok: false, error: `${key} is ${now.state.toLowerCase()} on GitHub.` };
-      const picked = pickPreset(await deps.presets(), "fix");
-      if (typeof picked === "string") return { ok: false, error: `The fix preset is needed to commission an issue. ${picked}` };
+      // The preset named exactly "fix", and only it: the phone can call this, so no near name is good enough.
+      const fixes = (await deps.presets()).filter((preset) => teamTitle(preset.team).trim().toLowerCase() === "fix");
+      if (fixes.length !== 1) return { ok: false, error: fixes.length ? `${fixes.length} presets are named "fix"; keep one to commission an issue.` : `A preset named "fix" is needed to commission an issue; restore it in the Teams tab.` };
       const title = now.title.replace(/\s+/g, " ").trim().slice(0, 200);
       try {
-        const started = await deps.start({ workspacePath: place.path, team: { kind: "preset", presetId: picked.id }, request: `Fix GitHub issue ${key}: ${title}\n${issue.url}` });
-        commissioned.set(key, { leadId: started.terminalId, title: `Fix ${key}: ${title}` });
+        const started = await deps.start({ workspacePath: place.path, team: { kind: "preset", presetId: fixes[0]!.id }, request: `Fix GitHub issue ${key}: ${title}\n${issue.url}`, issue: key });
         deps.log(`dock: commissioned ${name} #${number}, lead ${started.terminalId}`);
         return { ok: true, leadId: started.terminalId };
       } catch (error) {
-        return { ok: false, error: `The commission could not start: ${error instanceof Error ? error.message : String(error)}` };
+        // The foreman's terminal may have started before the failure: say so rather than invite a second one.
+        deps.log(`dock: commissioning ${name} #${number} failed: ${message(error)}`);
+        return { ok: false, error: `The commission could not start: ${message(error)}. A foreman may already be running for ${key}: check the floor before trying again.` };
       }
     } finally {
       commissioning.delete(key);
@@ -307,21 +346,23 @@ export function createDock(deps: DockDeps) {
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
-    if (shas.has(run.sha) || rerunning.has(run.sha)) return { ok: false, error: `Run ${runId} was ${ALREADY_RERUN} (${run.sha.slice(0, 7)}); fix it or rerun it on GitHub.` };
+    if (shas.has(run.sha) || rerunning.has(run.sha)) return { ok: false, error: `Run ${runId} was already rerun on this commit (${run.sha.slice(0, 7)}); fix it or rerun it on GitHub.` };
     rerunning.add(run.sha);
     try {
-      const reran = await gh.rerunFailed(repo, runId);
-      if (!reran.ok) {
-        deps.log(`dock: rerun of ${name} run ${runId} refused: ${reran.message}`);
-        return { ok: false, error: reran.message || `GitHub did not rerun run ${runId}.` };
-      }
-      deps.log(`dock: reran the failed jobs of ${name} run ${runId}`);
+      // The commit is saved first: a rerun that can't be remembered is not made, so a restart can't allow a second.
       try {
         await saveRerun(run.sha);
       } catch (error) {
-        // The rerun is under way and this process remembers it; only a restart forgets.
-        deps.log(`dock: reran ${name} run ${runId} but could not save its commit to ${RERUNS_FILE}: ${String(error)}`);
+        return { ok: false, error: `Run ${runId} was not rerun: its commit could not be saved to ${RERUNS_FILE}: ${message(error)}` };
       }
+      const reran = await gh.rerunFailed(repo, runId);
+      if (!reran.ok) {
+        deps.log(`dock: rerun of ${name} run ${runId} refused: ${reran.message}`);
+        // GitHub refused it, so the commit may be tried again.
+        await saveRerun(run.sha, false).catch((error: unknown) => deps.log(`dock: could not free ${run.sha.slice(0, 7)} in ${RERUNS_FILE}: ${message(error)}`));
+        return { ok: false, error: reran.message || `GitHub did not rerun run ${runId}.` };
+      }
+      deps.log(`dock: reran the failed jobs of ${name} run ${runId}`);
       return { ok: true };
     } finally {
       rerunning.delete(run.sha);

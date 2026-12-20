@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { WaitItem } from "../src/shared/board";
-import { createWaitNotifier } from "../src/worker/signals";
+import { createWaitNotifier, FORGET_MS } from "../src/worker/signals";
 
 const item = (pr: number, patch: Partial<WaitItem> = {}): WaitItem => ({
   kind: "merge", leadId: "L1", terminalId: "L1", project: "web", commission: "Fix the totals", who: "builder", pr, brief: null, ci: null, detail: null, prompt: null, question: null, url: null, since: "2026-12-20T10:00:00.000Z", ...patch,
@@ -50,12 +50,39 @@ describe("the desktop notification for a new wait", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("announces a wait that is new again: the same PR with a new failure", async () => {
+  it("announces a wait that is new again: the same PR green again after a new push", async () => {
     const notifier = start();
-    await notifier.read([item(1, { kind: "ci", ci: "unfollowed", who: "builder", since: "2026-12-20T09:00:00.000Z" })]);
-    await notifier.read([item(1, { kind: "ci", ci: "unfollowed", who: "builder", since: "2026-12-20T11:00:00.000Z" })]);
+    await notifier.read([item(1, { since: "2026-12-20T09:00:00.000Z" })]);
+    await notifier.read([item(1, { since: "2026-12-20T11:00:00.000Z" })]);
+    expect(sent.map((one) => one.title)).toEqual(["Merge PR #1"]);
+  });
+
+  it("announces a permission once while its prompt and date move, and again when the agent stops again later", async () => {
+    const permission = (patch: Partial<WaitItem>) => item(0, { kind: "permission", terminalId: "m1", who: "builder", pr: null, ...patch });
+    const notifier = start();
+    await notifier.read([]);
+    // The prompt becomes readable and the date settles once Orca's status is known: still one wait.
+    await notifier.read([permission({ since: "2026-12-20T11:59:00.000Z" })]);
+    await notifier.read([permission({ since: "2026-12-20T11:58:30.000Z", prompt: { lines: ["Allow tool: bash"], truncated: false } })]);
+    expect(sent.map((one) => one.title)).toEqual(["builder waits for you"]);
+    // Answered; a moment off the board is the same wait, a stop after the grace window a new one.
+    await notifier.read([]);
+    now += FORGET_MS / 2;
+    await notifier.read([permission({ since: "2026-12-20T12:01:00.000Z" })]);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.title).toBe("builder's CI can't be followed");
+    await notifier.read([]);
+    now += FORGET_MS + 1;
+    await notifier.read([]);
+    await notifier.read([permission({ since: "2026-12-20T12:05:00.000Z" })]);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("logs a notification Orca did not show, and goes on with the next", async () => {
+    const failing = createWaitNotifier({ dir, enabled: async () => true, language: () => "en", notify: async (title) => { if (title === "Merge PR #1") throw new Error("denied"); sent.push({ title }); }, now: () => now, log: (message) => logs.push(message) });
+    await failing.read([]);
+    await failing.read([item(1), item(2)]);
+    expect(sent.map((one) => one.title)).toEqual(["Merge PR #2"]);
+    expect(logs.join("\n")).toContain('the notification "Merge PR #1" was not shown: denied');
   });
 
   it("sends none with the setting off, and does not announce those waits when it is turned on", async () => {
@@ -96,11 +123,19 @@ describe("the desktop notification for a new wait", () => {
     expect(JSON.parse(readFileSync(join(dir, "seen-waits.json"), "utf8"))).toBeTypeOf("object");
   });
 
-  it("forgets a wait a week after it left the board", async () => {
+  it("forgets a wait that left the board, but not across a long restart while it still waits", async () => {
     const notifier = start();
     await notifier.read([item(1)]);
-    now += 8 * 86_400_000;
+    now += FORGET_MS + 1;
     await notifier.read([item(2)]);
     expect(Object.keys(JSON.parse(readFileSync(join(dir, "seen-waits.json"), "utf8")))).toHaveLength(1);
+    expect(sent.map((one) => one.title)).toEqual(["Merge PR #2"]);
+    sent = [];
+    // Down an hour; the first read after misses #2 for a moment, the next has it: not announced again.
+    now += 3_600_000;
+    const restarted = start();
+    await restarted.read([]);
+    await restarted.read([item(2)]);
+    expect(sent).toEqual([]);
   });
 });

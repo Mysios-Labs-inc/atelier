@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -226,19 +226,42 @@ describe("commissionIssue", () => {
     const dock = await ready();
     const result = await dock.commissionIssue({ project: "web", number: 12 });
     expect(result).toEqual({ ok: true, leadId: "newlead" });
-    expect(started).toEqual([{ workspacePath: "/repos/web", team: { kind: "preset", presetId: "preset_fix" }, request: "Fix GitHub issue acme/web#12: Login fails\nhttps://github.com/acme/web/issues/12" }]);
+    expect(started).toEqual([{ workspacePath: "/repos/web", team: { kind: "preset", presetId: "preset_fix" }, request: "Fix GitHub issue acme/web#12: Login fails\nhttps://github.com/acme/web/issues/12", issue: "acme/web#12" }]);
     expect(logged.join("\n")).toContain("web #12");
   });
 
-  it("puts the issue on a ticket, so a second request later is refused", async () => {
+  it("keeps a commissioned issue on its ticket across a worker restart, until the commission ends", async () => {
+    // The start records the issue on its lead, as api.start does.
+    await store.setLead(lead({ terminalId: "newlead", issue: "acme/web#12" }));
+    const restarted = await ready();
+    expect((await restarted.dock()).lanes[0]!.issues[0]!.ticket).toMatchObject({ leadId: "newlead" });
+    expect((await restarted.commissionIssue({ project: "web", number: 12 })).error).toMatch(/already on a commission/);
+    await store.patchLead("newlead", { endedAt: T0 });
+    expect((await restarted.dock()).lanes[0]!.issues[0]!.ticket).toBeNull();
+    expect((await restarted.commissionIssue({ project: "web", number: 12 })).ok).toBe(true);
+  });
+
+  it("starts only the preset named exactly fix", async () => {
+    presets = [{ ...FIX, id: "preset_other", team: { ...checked.team, name: "Fix and ship" } }];
     const dock = await ready();
-    await store.setLead(lead({ terminalId: "newlead" }));
-    await dock.commissionIssue({ project: "web", number: 12 });
-    expect((await dock.dock()).lanes[0]!.issues[0]!.ticket).toMatchObject({ leadId: "newlead" });
-    const again = await dock.commissionIssue({ project: "web", number: 12 });
-    expect(again).toMatchObject({ ok: false });
-    expect(again.error).toMatch(/already on a commission/);
-    expect(started).toHaveLength(1);
+    expect((await dock.commissionIssue({ project: "web", number: 12 })).error).toMatch(/A preset named "fix" is needed/);
+    presets = [FIX, { ...FIX, id: "preset_fix2" }];
+    expect((await dock.commissionIssue({ project: "web", number: 12 })).error).toMatch(/2 presets are named "fix"/);
+    expect(started).toEqual([]);
+  });
+
+  it("gives two Orca projects with one name a lane that says so, and no actions", async () => {
+    const twins = createDock({
+      gh: fake.gh, store, dir: join(dir, "data"), presets: async () => presets, log: () => undefined,
+      projects: async () => [{ name: "web", path: "/repos/web", kind: "git" }, { name: "web", path: "/repos/api", kind: "git" }],
+      start: async (input) => (started.push(input), { terminalId: "newlead" }),
+    });
+    await twins.refresh();
+    const view = await twins.dock();
+    expect(view.lanes).toHaveLength(1);
+    expect(view.lanes[0]).toMatchObject({ project: "web", repo: null, issues: [], problem: '2 Orca projects are named "web"; rename one to see it on the dock.' });
+    expect((await twins.commissionIssue({ project: "web", number: 12 })).ok).toBe(false);
+    expect(started).toEqual([]);
   });
 
   it("refuses an unknown project, a project without GitHub, and an issue that is not in the lane", async () => {
@@ -269,7 +292,7 @@ describe("commissionIssue", () => {
   it("says when there is no fix preset", async () => {
     presets = [];
     const dock = await ready();
-    expect((await dock.commissionIssue({ project: "web", number: 12 })).error).toMatch(/fix preset.*No preset "fix"/);
+    expect((await dock.commissionIssue({ project: "web", number: 12 })).error).toMatch(/A preset named "fix" is needed/);
     expect(started).toEqual([]);
   });
 
@@ -296,10 +319,16 @@ describe("commissionIssue", () => {
     expect(started).toHaveLength(1);
   });
 
-  it("tells why a start failed", async () => {
+  it("tells why a start failed, and that a foreman may already be running", async () => {
     const dock = createDock({ gh: fake.gh, store, dir: join(dir, "data"), projects: async () => [{ name: "web", path: "/repos/web", kind: "git" }], presets: async () => presets, start: async () => { throw new Error("Orca refused"); }, log: () => undefined });
     await dock.refresh();
-    expect(await dock.commissionIssue({ project: "web", number: 12 })).toEqual({ ok: false, error: "The commission could not start: Orca refused" });
+    expect(await dock.commissionIssue({ project: "web", number: 12 })).toEqual({ ok: false, error: "The commission could not start: Orca refused. A foreman may already be running for acme/web#12: check the floor before trying again." });
+  });
+
+  it("says why the projects could not be read, instead of waiting for a first read forever", async () => {
+    const dock = createDock({ gh: { ...fake.gh, status: async () => { throw new Error("gh crashed"); } }, store, dir: join(dir, "data"), projects: async () => [{ name: "web", path: "/repos/web", kind: "git" }], presets: async () => presets, start: async () => ({ terminalId: "x" }), log: () => undefined });
+    await expect(dock.refresh()).rejects.toThrow("gh crashed");
+    expect((await dock.dock()).lanes[0]!.problem).toBe("Could not read the projects: gh crashed");
   });
 });
 
@@ -316,12 +345,12 @@ describe("rerunOnce", () => {
     const dock = await ready();
     expect(await dock.rerunOnce({ project: "web", runId: 7 })).toEqual({ ok: true });
     expect(fake.state.reruns).toEqual([["acme/web", 7]]);
-    expect((await dock.dock()).lanes[0]!.runs.find((entry) => entry.id === 7)!.rerun).toEqual({ offered: false, reason: "already rerun on this commit" });
+    expect((await dock.dock()).lanes[0]!.runs.find((entry) => entry.id === 7)!.rerun).toEqual({ offered: false, reason: "already-rerun" });
     expect((await dock.rerunOnce({ project: "web", runId: 7 })).error).toMatch(/already rerun on this commit/);
 
     // A new worker reads the saved commits.
     const restarted = await ready();
-    expect((await restarted.dock()).lanes[0]!.runs.find((entry) => entry.id === 7)!.rerun).toEqual({ offered: false, reason: "already rerun on this commit" });
+    expect((await restarted.dock()).lanes[0]!.runs.find((entry) => entry.id === 7)!.rerun).toEqual({ offered: false, reason: "already-rerun" });
     expect((await restarted.rerunOnce({ project: "web", runId: 7 })).ok).toBe(false);
     expect(fake.state.reruns).toHaveLength(1);
     expect(JSON.parse(readFileSync(join(dir, "data", "dock-reruns.json"), "utf8"))).toEqual({ shas: ["aaa1111"] });
@@ -338,18 +367,35 @@ describe("rerunOnce", () => {
     expect(() => readFileSync(join(dir, "data", "dock-reruns.json"), "utf8")).toThrow();
   });
 
-  it("gives gh's message when it refuses, and leaves the commit free to try again", async () => {
+  it("gives gh's message when it refuses, and leaves the commit free to try again, after a restart too", async () => {
     const dock = await ready();
     fake.state.rerun = { ok: false, message: "run 7 cannot be rerun; its logs have expired" };
     expect(await dock.rerunOnce({ project: "web", runId: 7 })).toEqual({ ok: false, error: "run 7 cannot be rerun; its logs have expired" });
     fake.state.rerun = { ok: true, message: "" };
-    expect((await dock.rerunOnce({ project: "web", runId: 7 })).ok).toBe(true);
+    expect((await (await ready()).rerunOnce({ project: "web", runId: 7 })).ok).toBe(true);
   });
 
-  it("says when the saved commits can't be read, instead of rerunning", async () => {
-    writeFileSync(join(dir, "data", "dock-reruns.json"), "{not json");
+  it("says when the saved commits can't be read or are not a list, offers no rerun, and reruns nothing", async () => {
+    for (const text of ["{not json", "{}", '{"shas":[1]}']) {
+      writeFileSync(join(dir, "data", "dock-reruns.json"), text);
+      const dock = await ready();
+      expect((await dock.rerunOnce({ project: "web", runId: 7 })).error).toMatch(/could not read dock-reruns\.json/);
+      expect((await dock.dock()).lanes[0]!.runs.find((entry) => entry.id === 7)!.rerun).toMatchObject({ offered: false, reason: expect.stringContaining("could not read dock-reruns.json") });
+    }
+    expect(fake.state.reruns).toEqual([]);
+  });
+
+  it("does not rerun a commit it could not save, so a restart can't allow a second", async () => {
     const dock = await ready();
-    expect((await dock.rerunOnce({ project: "web", runId: 7 })).error).toMatch(/could not read dock-reruns\.json/);
+    // The saved commits are read (none yet), then the folder stops taking files: only the save fails.
+    await dock.dock();
+    const data = join(dir, "data");
+    chmodSync(data, 0o555);
+    try {
+      expect((await dock.rerunOnce({ project: "web", runId: 7 })).error).toMatch(/was not rerun: its commit could not be saved/);
+    } finally {
+      chmodSync(data, 0o755);
+    }
     expect(fake.state.reruns).toEqual([]);
   });
 });

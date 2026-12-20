@@ -115,17 +115,15 @@ function waitingItems(leads, readySince = /* @__PURE__ */ new Map(), prompts = /
       const pr = member.pr;
       if (member.ciError) items.push({ ...base, kind: "ci", ci: "unfollowed", terminalId: view.terminalId, who: member.title, pr: pr?.number ?? null, detail: redactPaths(member.ciError), url: pr?.url ?? null, since: updated });
       if (!pr || pr.state !== "open" || pr.draft) continue;
-      if (pr.verdict === "infra" && pr.reran) items.push({ ...base, kind: "ci", ci: "rerun-failed", terminalId: view.terminalId, who: member.title, pr: pr.number, detail: pr.failure ? [pr.failure.job, pr.failure.step].filter(Boolean).join(" · ") : null, url: pr.url, since: pr.checkedAt });
+      const finished2 = pr.checks.reduce((latest, check) => check.completedAt && check.completedAt > latest ? check.completedAt : latest, "") || pr.checkedAt;
+      if (pr.verdict === "infra" && pr.reran) items.push({ ...base, kind: "ci", ci: "rerun-failed", terminalId: view.terminalId, who: member.title, pr: pr.number, detail: pr.failure ? [pr.failure.job, pr.failure.step].filter(Boolean).join(" · ") : null, url: pr.url, since: finished2 });
       if (pr.verdict === "pass") {
-        const since = readySince.get(`${pr.repo}#${pr.number}`) ?? pr.checkedAt;
+        const since = readySince.get(`${pr.repo}#${pr.number}`) ?? finished2;
         items.push({ ...base, kind: "merge", terminalId: view.terminalId, who: member.title, pr: pr.number, detail: pr.humanMerge?.length ? pr.humanMerge.join("; ") : null, url: pr.url, since });
       }
     }
   }
   return items.sort((a, b) => WAIT_ORDER[a.kind] - WAIT_ORDER[b.kind] || a.since.localeCompare(b.since));
-}
-function cardKey(item) {
-  return [item.kind, item.terminalId, item.pr ?? "", item.ci ?? "", item.who ?? "", item.since, item.prompt?.lines.join("\n") ?? "", item.question?.id ?? ""].join("\0");
 }
 function waitTitle(item, lang) {
   const zh = lang === "zh";
@@ -437,14 +435,14 @@ function gitOut(dir, args) {
   return new Promise((resolve2) => execFile("git", ["-C", dir, ...args], { timeout: 15e3 }, (error2, stdout) => resolve2(error2 ? null : String(stdout).trim())));
 }
 var LaunchRefused = class extends Error {
-  constructor(reason, message) {
-    super(message);
+  constructor(reason, message2) {
+    super(message2);
     this.reason = reason;
   }
 };
-function launchRefusal(message) {
-  if (/can['’]t open as a chat|cannot open as a chat|no structured session/i.test(message)) return "chat";
-  if (/does not support launch-time model selection/i.test(message)) return "model";
+function launchRefusal(message2) {
+  if (/can['’]t open as a chat|cannot open as a chat|no structured session/i.test(message2)) return "chat";
+  if (/does not support launch-time model selection/i.test(message2)) return "model";
   return null;
 }
 function profileFromParent() {
@@ -558,8 +556,8 @@ var OrcaAdapter = class _OrcaAdapter {
           } catch {
           }
           if (parsed?.ok) return resolve2(parsed.result);
-          const message = parsed?.error?.message ?? error2?.message ?? (String(stdout).trim() || "orca CLI failed");
-          reject(Object.assign(new Error(message), { code: parsed?.error?.code }));
+          const message2 = parsed?.error?.message ?? error2?.message ?? (String(stdout).trim() || "orca CLI failed");
+          reject(Object.assign(new Error(message2), { code: parsed?.error?.code }));
         });
       } catch (error2) {
         const tooLong = commandLineTooLong(error2, platform());
@@ -755,9 +753,9 @@ var OrcaAdapter = class _OrcaAdapter {
     try {
       return await this.cliAs(as, args, timeoutMs);
     } catch (error2) {
-      const message = error2.message;
-      const refused = launchRefusal(message);
-      throw refused ? new LaunchRefused(refused, message) : error2;
+      const message2 = error2.message;
+      const refused = launchRefusal(message2);
+      throw refused ? new LaunchRefused(refused, message2) : error2;
     }
   }
   noteLaunched(handle, agent, surface) {
@@ -934,7 +932,11 @@ var OrcaAdapter = class _OrcaAdapter {
     await this.orca.host.call("terminal.close", { terminalId }).catch(() => this.runCli(["terminal", "close", "--terminal", terminalId]).catch(() => void 0));
   }
   async notify(title, body) {
-    await this.orca.host.call("notifications.show", { title, ...body ? { body: body.slice(0, 1e3) } : {} }).catch(() => void 0);
+    await this.showNotification(title, body).catch(() => void 0);
+  }
+  /** A desktop notification that rejects when Orca does not show it, for a caller that logs why. */
+  async showNotification(title, body) {
+    await this.orca.host.call("notifications.show", { title, ...body ? { body: body.slice(0, 1e3) } : {} });
   }
   async openFile(workspaceId, path) {
     await this.orca.host.call("editor.open", { workspaceId, path });
@@ -943,7 +945,7 @@ var OrcaAdapter = class _OrcaAdapter {
 
 // src/worker/api.ts
 import { existsSync as existsSync3 } from "node:fs";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 
 // src/shared/collab.ts
 var MEMBER_POST_KINDS = ["update", "finding", "question", "answer", "done"];
@@ -1630,10 +1632,10 @@ function confirmsBrief(conversation, after, quote) {
   const needle = squash(quote);
   if (!needle) return false;
   const position = typeof after === "number" ? { seq: after } : after;
-  const later = (message) => "at" in position ? message.at !== void 0 && Date.parse(message.at) > Date.parse(position.at) : message.seq > position.seq;
-  return conversation.some((message) => {
-    if (message.role !== "user" || !later(message) || [PLUGIN_MESSAGE_PREFIX, LEGACY_MESSAGE_PREFIX].some((prefix) => message.text.trimStart().startsWith(prefix))) return false;
-    const text2 = squash(message.text);
+  const later = (message2) => "at" in position ? message2.at !== void 0 && Date.parse(message2.at) > Date.parse(position.at) : message2.seq > position.seq;
+  return conversation.some((message2) => {
+    if (message2.role !== "user" || !later(message2) || [PLUGIN_MESSAGE_PREFIX, LEGACY_MESSAGE_PREFIX].some((prefix) => message2.text.trimStart().startsWith(prefix))) return false;
+    const text2 = squash(message2.text);
     return text2.includes(needle) && needle.length >= Math.min(text2.length, Math.ceil(text2.length * 0.4));
   });
 }
@@ -2415,8 +2417,8 @@ function prefixIssues(path, issues) {
     return iss;
   });
 }
-function unwrapMessage(message) {
-  return typeof message === "string" ? message : message?.message;
+function unwrapMessage(message2) {
+  return typeof message2 === "string" ? message2 : message2?.message;
 }
 function sizeCaps(defChecks) {
   const caps = [];
@@ -2446,7 +2448,7 @@ function finalizeIssue(iss, ctx, config2) {
       iss.schema = iss.inst;
   }
   const schemaError = iss.schema !== iss.inst ? iss.schema?._zod.def?.error : void 0;
-  const message = iss.message ? iss.message : unwrapMessage(iss.inst?._zod.def?.error?.(iss)) ?? unwrapMessage(schemaError?.(iss)) ?? unwrapMessage(ctx?.error?.(iss)) ?? unwrapMessage(config2.customError?.(iss)) ?? unwrapMessage(config2.localeError?.(iss)) ?? "Invalid input";
+  const message2 = iss.message ? iss.message : unwrapMessage(iss.inst?._zod.def?.error?.(iss)) ?? unwrapMessage(schemaError?.(iss)) ?? unwrapMessage(ctx?.error?.(iss)) ?? unwrapMessage(config2.customError?.(iss)) ?? unwrapMessage(config2.localeError?.(iss)) ?? "Invalid input";
   const full = {};
   for (const k of Object.keys(iss)) {
     if (k === "inst" || k === "schema" || k === "continue" || k === "input" || k === "__proto__")
@@ -2454,7 +2456,7 @@ function finalizeIssue(iss, ctx, config2) {
     full[k] = iss[k];
   }
   full.path ?? (full.path = []);
-  full.message = message;
+  full.message = message2;
   if (ctx?.reportInput) {
     full.input = iss.input;
   }
@@ -5893,12 +5895,12 @@ function initializeContext(params) {
     external: params?.external ?? void 0
   };
 }
-function handleUnrepresentable(schema, ctx, json, params, message) {
-  const result = typeof ctx.unrepresentable === "function" ? ctx.unrepresentable({ zodSchema: schema, path: params.path, message }) : ctx.unrepresentable;
+function handleUnrepresentable(schema, ctx, json, params, message2) {
+  const result = typeof ctx.unrepresentable === "function" ? ctx.unrepresentable({ zodSchema: schema, path: params.path, message: message2 }) : ctx.unrepresentable;
   if (result === "any")
     return false;
   if (result === void 0 || result === "throw")
-    throw new Error(message);
+    throw new Error(message2);
   Object.assign(json, result);
   return true;
 }
@@ -8497,10 +8499,10 @@ function mentionPrompt(run2, posts) {
     `Act on what concerns your part. Answer questions with \`${M.post}\` (kind "answer", to the author). Take a ready task if one is yours (\`${M.task}\`), otherwise post "done" with what changed and end your turn.`
   ].join("\n");
 }
-function broadcastPrompt(run2, message, author = "lead") {
+function broadcastPrompt(run2, message2, author = "lead") {
   return [
     `${PLUGIN_MESSAGE_PREFIX} Message from the ${author} on the board of team run ${run2.id} (round ${run2.round} of ${run2.rounds}):`,
-    message.trim(),
+    message2.trim(),
     "",
     `Read the board (\`${M.read}\`), act on it, post "done" with what changed, and end your turn.`
   ].join("\n");
@@ -8553,7 +8555,7 @@ function ciNoticePrompt(items) {
   return [`${PLUGIN_MESSAGE_PREFIX} CI ${items.every((item) => item.pr.verdict !== "pending") ? "finished" : "needs a look"} on ${items.length === 1 ? "a member's PR" : `${items.length} members' PRs`}.`, "", blocks.join("\n\n"), "", "Then end your turn: the plugin messages you again when something else needs you."].join("\n");
 }
 function ciBlockedPrompt(items) {
-  const lines = items.map(({ title, branch, message }) => `- CI of ${title}'s branch \`${branch}\` can't be followed: ${message}`);
+  const lines = items.map(({ title, branch, message: message2 }) => `- CI of ${title}'s branch \`${branch}\` can't be followed: ${message2}`);
   return [`${PLUGIN_MESSAGE_PREFIX} The plugin can't follow the CI of ${items.length === 1 ? "a member's PR" : `${items.length} members' PRs`}.`, "", ...lines, "", "Watch it with `gh pr checks <pr>` once, or tell the user. Then end your turn."].join("\n");
 }
 function ciNoPrPrompt(items) {
@@ -8910,11 +8912,11 @@ function mentionPrompt2(run2, posts) {
     `处理与你负责部分相关的内容。用 \`${M2.post}\` 回答问题（kind "answer"，to 设为提问者）。如果有给你的就绪任务就接下（\`${M2.task}\`），否则发一条 "done" 帖子说明有什么变化，然后结束你的回合。`
   ].join("\n");
 }
-function broadcastPrompt2(run2, message, author = "lead") {
+function broadcastPrompt2(run2, message2, author = "lead") {
   const who = sameRole3(author, "lead") ? "协调器" : ` ${author} `;
   return [
     `${PLUGIN_MESSAGE_PREFIX} 团队运行 ${run2.id}（第 ${run2.round}/${run2.rounds} 轮）的黑板上有一条来自${who}的消息：`,
-    message.trim(),
+    message2.trim(),
     "",
     `阅读黑板（\`${M2.read}\`），据此行动，发一条 "done" 帖子说明有什么变化，然后结束你的回合。`
   ].join("\n");
@@ -8967,7 +8969,7 @@ function ciNoticePrompt2(items) {
   return [`${PLUGIN_MESSAGE_PREFIX} ${items.length === 1 ? "一个成员的 PR" : `${items.length} 个成员的 PR`}的 CI ${items.every((item) => item.pr.verdict !== "pending") ? "已结束" : "需要你看一下"}。`, "", blocks.join("\n\n"), "", "然后结束你的回合：run 里有别的事需要你时，插件会再次给你发消息。"].join("\n");
 }
 function ciBlockedPrompt2(items) {
-  const lines = items.map(({ title, branch, message }) => `- 无法跟踪 ${title} 的分支 \`${branch}\` 的 CI：${message}`);
+  const lines = items.map(({ title, branch, message: message2 }) => `- 无法跟踪 ${title} 的分支 \`${branch}\` 的 CI：${message2}`);
   return [`${PLUGIN_MESSAGE_PREFIX} 插件无法跟踪${items.length === 1 ? "一个成员的 PR" : ` ${items.length} 个成员的 PR`}的 CI。`, "", ...lines, "", "用 `gh pr checks <pr>` 看一次，或者告诉用户。然后结束你的回合。"].join("\n");
 }
 function ciNoPrPrompt2(items) {
@@ -9306,502 +9308,9 @@ function stampOf(input, punches) {
 }
 
 // src/worker/dock.ts
-import { mkdirSync } from "node:fs";
-import { readFile as readFile2, rename, writeFile } from "node:fs/promises";
-import { join as join4 } from "node:path";
-
-// src/worker/client.ts
-import { realpathSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-
-// src/worker/pr-lines.ts
-var VERDICT = {
-  en: { pending: "checks running", pass: "checks passed", fail: "checks failed", infra: "checks failed for the machine's reasons" },
-  zh: { pending: "检查进行中", pass: "检查通过", fail: "检查失败", infra: "检查失败（机器原因）" }
-};
-function checksSummary(pr, zh) {
-  const total = pr.checks.length;
-  if (!total) return zh ? "还没有检查上报" : "no checks reported yet";
-  const passed = pr.checks.filter((check) => check.bucket === "pass" || check.bucket === "skipping").length;
-  const running = pr.checks.filter((check) => check.bucket === "pending").length;
-  const failed2 = total - passed - running;
-  const parts = [zh ? `${passed}/${total} 通过` : `${passed}/${total} passed`];
-  if (running) parts.push(zh ? `${running} 进行中` : `${running} running`);
-  if (failed2) parts.push(zh ? `${failed2} 失败` : `${failed2} failed`);
-  return parts.join(zh ? "，" : ", ");
-}
-function prText(pr, zh) {
-  const sep2 = " · ";
-  const parts = [`#${pr.number}${pr.draft ? zh ? "（草稿）" : " (draft)" : ""}`];
-  if (pr.state !== "open") {
-    parts[0] += ` ${pr.state === "merged" ? zh ? "已合并" : "merged" : zh ? "已关闭" : "closed"}`;
-  } else {
-    parts[0] += ` ${VERDICT[zh ? "zh" : "en"][pr.verdict]} (${checksSummary(pr, zh)})`;
-    if (pr.queue) parts.push(zh ? `等待：${pr.queue}` : `waiting: ${pr.queue}`);
-    if (pr.failure) parts.push(zh ? `失败于作业 ${pr.failure.job}${pr.failure.step ? `，步骤 ${pr.failure.step}` : ""}` : `failed at job ${pr.failure.job}${pr.failure.step ? `, step ${pr.failure.step}` : ""}`);
-    if (pr.reran) parts.push(zh ? "插件已重跑一次" : "the plugin reran it once");
-    if (pr.humanMerge) parts.push(zh ? `必须由人合并：${pr.humanMerge.join("；")}` : `a human must merge: ${pr.humanMerge.join("; ")}`);
-  }
-  parts.push(pr.url);
-  return parts.join(sep2);
-}
-var prLine = (title, pr, zh) => `${title}: ${prText(pr, zh)}`;
-
-// src/worker/client.ts
-var CLIENT_BIN = "atelier";
-var VALUED = /* @__PURE__ */ new Set(["team", "preset", "mode", "language", "worktree", "timeout", "name"]);
-function parseArgs(input) {
-  const raw = input;
-  const list = Array.isArray(raw?.args) ? raw.args.filter((item) => typeof item === "string") : typeof raw?.text === "string" ? [raw.text] : [];
-  const words = [];
-  const flags = {};
-  for (let index = 0; index < list.length; index += 1) {
-    const item = list[index];
-    if (item === "--") {
-      words.push(...list.slice(index + 1));
-      break;
-    }
-    const match = item.match(/^--([a-z][a-z-]*)(?:=(.*))?$/);
-    if (!match) {
-      words.push(item);
-      continue;
-    }
-    const [, name2, value] = match;
-    const next = list[index + 1];
-    if (value !== void 0) flags[name2] = value;
-    else if (next !== void 0 && !next.startsWith("--") && (VALUED.has(name2) || name2 === "wait" && /^\d+$/.test(next))) flags[name2] = list[++index];
-    else flags[name2] = true;
-  }
-  return { words, flags };
-}
-var text = (value) => typeof value === "string" && value.trim() ? value.trim() : void 0;
-var ok = (lines, data) => ({ isError: false, text: lines.filter((line) => typeof line === "string").join("\n"), data });
-var fail = (message) => ({ isError: true, text: message, data: { error: message } });
-var CLIENT_HELP = `${CLIENT_BIN}: run tasks with an Atelier agent team in Orca, from any shell.
-
-  ${CLIENT_BIN} projects                         Orca's projects, their team files, and the presets
-  ${CLIENT_BIN} presets                          The preset teams: lead, roles, candidates, mode
-  ${CLIENT_BIN} presets save <team file> [--name <name>] [--no-roles]
-                                                 Save a .team.json as a preset, checked as the team editor checks
-                                                 it; a preset of that name is updated. --no-roles leaves out the
-                                                 fixed roles (their folders belong to one project)
-  ${CLIENT_BIN} presets rm <name|id>             Delete a preset, named in full or by id
-  ${CLIENT_BIN} start <path> [options] <request> Start a team session on the request; prints the lead's id
-      --preset <name|id>          a preset team (from \`presets\`), in this project or any other
-      --team <name|file>          a team file of the project (name or .agents/teams/… path); a preset name works
-                                  too when no team file has it. Default: the project's only team, else the
-                                  "Default team" setting
-      --mode auto|team|delegation|none   this session's mode (default: the team's)
-      --language zh|en            the agents' language (default: the team's, else Orca's)
-      --worktree <name>           run in a new worktree of the project instead of <path> itself
-      --wait [seconds]            then wait as \`wait\` does
-  ${CLIENT_BIN} board [--browser]                What waits on you across every commission (five first), the hands at
-                                                 work, the commissions by project and the measures; --browser opens
-                                                 the counter, live, in a tab of your default browser
-  ${CLIENT_BIN} sessions [--browser]             Team sessions and their state; --browser opens the board
-  ${CLIENT_BIN} status <lead>                    A session: mode, run, members, pending brief, the lead's last reply
-  ${CLIENT_BIN} wait <lead> [--timeout seconds]  Wait until the lead stops working (default 540 s): it replied,
-                                                 a brief waits for confirmation, or it needs a permission
-  ${CLIENT_BIN} say <lead> <message>             Send the lead a message, as the person it works for
-  ${CLIENT_BIN} confirm <lead>                   Confirm the brief and task plan waiting in team mode (as the panel's Confirm)
-  ${CLIENT_BIN} mode <lead> <auto|team|delegation|none>   Switch the session's mode (until auto has chosen)
-  ${CLIENT_BIN} report <lead|run> [--open] [--browser]   The run: brief, tasks, members and their results; --open shows it
-                                                 in Orca, --browser in a tab of your default browser (live)
-  ${CLIENT_BIN} end <lead>                       End the session (its agents keep running in Orca)
-
-  Add --json to any command for JSON. <path> is a project or workspace folder Orca knows; <lead> is the id \`start\`
-  printed (a prefix is enough).
-
-A typical run, for an agent driving it:
-  ${CLIENT_BIN} start ~/code/app --team web "Add a dark mode toggle to the settings page" --wait
-  ${CLIENT_BIN} start ~/code/app --preset "Fast pair" "Fix the flaky login test"
-  # team mode: the lead first asks questions and records a brief; answer with \`say\`, confirm with \`confirm\`
-  ${CLIENT_BIN} wait <lead>        # until the lead reports
-  ${CLIENT_BIN} report <lead>      # what each member did`;
-function pickPreset(presets, given) {
-  const key2 = given.trim().toLowerCase();
-  const exact = presets.find((entry) => entry.id === given.trim()) ?? presets.find((entry) => teamTitle(entry.team).toLowerCase() === key2);
-  if (exact) return exact;
-  const starts = presets.filter((entry) => teamTitle(entry.team).toLowerCase().startsWith(key2));
-  if (starts.length === 1) return starts[0];
-  const names = presets.map((entry) => `"${teamTitle(entry.team)}"`).join(", ") || `none yet (save one from the team editor, or with \`${CLIENT_BIN} presets save\`)`;
-  return starts.length ? `"${given}" matches ${starts.length} presets: ${starts.map((entry) => `"${teamTitle(entry.team)}"`).join(", ")}.` : `No preset "${given}". Presets: ${names}.`;
-}
-var presetLine = (preset) => {
-  const team = preset.team;
-  const runtime = (entry) => `${entry.agent}${entry.model ? `/${entry.model}` : ""}`;
-  return `${teamTitle(team)} (${preset.id}) · ${team.mode} · lead ${runtime(team.lead)} · ${team.roles.length} roles · ${team.candidates.length ? `candidates ${team.candidates.map(runtime).join(", ")}` : "no candidates"}`;
-};
-function pickLead(leads, given) {
-  if (!given) return leads.filter((lead) => !lead.ended).length === 1 ? leads.find((lead) => !lead.ended) : "Name the session: its lead id, from `atelier sessions`.";
-  const exact = leads.find((lead) => lead.terminalId === given);
-  if (exact) return exact;
-  const matches = leads.filter((lead) => lead.terminalId.startsWith(given) || lead.terminalId.includes(given));
-  if (matches.length === 1) return matches[0];
-  return matches.length ? `"${given}" matches ${matches.length} sessions: ${matches.map((lead) => lead.terminalId).join(", ")}.` : `No session "${given}". \`atelier sessions\` lists them.`;
-}
-var normalized = (path) => path.replace(/\/+$/, "");
-var realOr = (path) => {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-};
-var home = () => process.env.HOME ?? "";
-var expand = (path) => path.startsWith("~/") ? `${home()}${path.slice(1)}` : path;
-function placeOf(projects, workspaces, given) {
-  const path = normalized(realOr(expand(given)));
-  const inside = (root) => path === normalized(root) || path.startsWith(`${normalized(root)}/`);
-  const workspace = workspaces.filter((row) => inside(row.path)).sort((a, b) => b.path.length - a.path.length)[0];
-  const project = (workspace?.projectId ? projects.find((entry) => entry.id === workspace.projectId) : void 0) ?? projects.filter((entry) => inside(entry.path)).sort((a, b) => b.path.length - a.path.length)[0] ?? projects.find((entry) => entry.name === given);
-  if (!project) return null;
-  return { project, path: workspace ? normalized(workspace.path) : project.path };
-}
-var minutesText = (minutes) => minutes < 90 ? `${Math.round(minutes)} min` : minutes < 48 * 60 ? `${(minutes / 60).toFixed(1)} h` : `${(minutes / 1440).toFixed(1)} days`;
-function boardLines(view) {
-  const { waiting, hands: hands2, lanes, metrics } = view;
-  const lines = [waiting.length ? `Waiting on you (${waiting.length}):` : "Nothing waits on you."];
-  for (const item of waiting.slice(0, DECIDE_NOW)) {
-    lines.push(`- ${waitTitle(item, "en")} · ${item.project} · ${item.commission}${item.url ? ` · ${item.url}` : ""}`);
-  }
-  if (waiting.length > DECIDE_NOW) lines.push(`  and ${waiting.length - DECIDE_NOW} more`);
-  lines.push("", `Hands working: ${hands2.working} of ${hands2.cap}${hands2.byModel.length ? ` (${hands2.byModel.map(({ model, count }) => `${count} ${model}`).join(", ")})` : ""}`);
-  lines.push("", lanes.length ? "Commissions:" : "No open commissions.");
-  for (const lane of lanes) {
-    lines.push(`${lane.project}:`);
-    for (const commission of lane.commissions) {
-      const total = commission.tasks.todo + commission.tasks.doing + commission.tasks.done;
-      const prs = commission.prs.map((pr) => `#${pr.number} ${pr.state === "open" ? pr.verdict : pr.state}`).join(", ");
-      lines.push(`- ${commission.title} · ${commission.state} · ${commission.tasks.done}/${total} tasks${prs ? ` · PRs ${prs}` : ""}${commission.waiting ? ` · ${commission.waiting} waiting on you` : ""} · lead ${commission.leadId}`);
-    }
-  }
-  const { accepted, readyToMerge, ci: ci2, reverts } = metrics;
-  lines.push(
-    "",
-    `Measures (last 28 days${metrics.since ? `, counted since ${metrics.since.slice(0, 10)} when the ledger started` : ""}):`,
-    `- Accepted changes: ${accepted.week} this week, ${accepted.month} in 28 days`,
-    `- Per accepted change: ${metrics.costPerAccepted === null ? "no data" : `$${metrics.costPerAccepted.toFixed(2)} at API prices, ${(metrics.tokensPerAccepted ?? 0).toLocaleString("en-US")} fresh tokens (cache reads left out)`}`,
-    `- From ready to merged: ${readyToMerge.medianMinutes === null ? "no data" : `median ${minutesText(readyToMerge.medianMinutes)} over ${readyToMerge.samples} PRs`}`,
-    `- CI: ${ci2.failed} of ${ci2.finished} finished heads failed${ci2.infra ? `, ${ci2.infra} on infrastructure` : ""}${ci2.topSteps.length ? `; most failed: ${ci2.topSteps.map(({ step, count }) => `${step} (${count})`).join(", ")}` : ""}`,
-    `- Reverts: ${reverts === null ? "GitHub could not be asked" : reverts.count ? `${reverts.count} (${reverts.prs.join(", ")})` : "none"}`
-  );
-  return lines;
-}
-function sessionLines(lead) {
-  const run2 = lead.run;
-  return [
-    `${lead.terminalId}  ${lead.teamTitle} · ${lead.effective}${lead.locked ? " (locked)" : ""} · ${lead.ended ? "ended" : lead.state} · ${lead.path}`,
-    run2 ? `  run ${run2.id}: ${run2.title} · ${run2.mode} · ${run2.status} · round ${run2.round}/${run2.rounds}` : "  no run yet",
-    lead.pendingBrief && !lead.pendingBrief.confirmed ? `  a brief waits for confirmation: ${lead.pendingBrief.brief.title}` : null
-  ].filter((line) => !!line);
-}
-function briefLines(lead) {
-  const pending = lead.pendingBrief;
-  if (!pending) return [];
-  const { brief } = pending;
-  const list = (title, items) => items.length ? [title, ...items.map((item) => `  - ${item}`)] : [];
-  return [
-    `Brief${pending.confirmed ? " (confirmed)" : " (waiting for confirmation: `atelier confirm`, or `say` what to change)"}: ${brief.title}`,
-    `Goal: ${brief.goal}`,
-    ...list("Requirements:", brief.requirements),
-    ...list("Acceptance:", brief.acceptance),
-    ...list("Constraints:", brief.constraints),
-    ...list("Out of scope:", brief.outOfScope),
-    ...list("Task plan:", pending.tasks.map((task) => `${task.title}${task.role ? ` (${task.role})` : ""}${task.after.length ? ` after ${task.after.join(", ")}` : ""}`)),
-    `Roles: ${pending.roles.join(", ") || "-"} · rounds: ${pending.rounds}${pending.planApproval ? " · plans need approval" : ""}`
-  ];
-}
-function statusLines(lead, reply) {
-  return [
-    ...sessionLines(lead),
-    lead.members.length ? `Members: ${lead.members.map((member) => `${member.title} (${member.agent}${member.model ? `/${member.model}` : ""}, ${member.state})`).join("; ")}` : "Members: none started yet",
-    ...briefLines(lead),
-    reply ? `
-The lead's last reply:
-${reply}` : null
-  ].filter((line) => typeof line === "string");
-}
-function reportLines(run2) {
-  const lines = [`Run ${run2.id}: ${run2.title} · ${run2.mode} · ${run2.status} · round ${run2.round}/${run2.rounds}`];
-  if (run2.reason) lines.push(`Why this mode: ${run2.reason}`);
-  if (run2.brief) lines.push(`Brief: ${run2.brief.goal}`, ...run2.brief.acceptance.map((item) => `  ✓ ${item}`));
-  for (const batch of run2.batches) if (batch.summary) lines.push(`Summary (batch ${batch.round}): ${batch.summary}`);
-  if (run2.tasks.length) {
-    lines.push("Tasks:");
-    for (const task of run2.tasks) lines.push(`  ${task.id} [${task.state}] ${task.title}${task.ownerTitle ? ` — ${task.ownerTitle}` : task.role ? ` (${task.role})` : ""}${task.result ? `: ${task.result}` : ""}`);
-  }
-  lines.push("Members:");
-  for (const member of run2.members) {
-    lines.push(`  ${member.title} (${member.role}, ${member.agent ?? "?"}${member.model ? `/${member.model}` : ""}) ${member.state}${member.result ? `
-    ${member.result.replace(/\n/g, "\n    ")}` : ""}`);
-    if (member.pr) lines.push(`    PR ${prText(member.pr, false)}`);
-    if (member.ciError) lines.push(`    CI can't be followed: ${member.ciError}`);
-  }
-  return lines;
-}
-async function handleClient(request, deps) {
-  const { api } = deps;
-  const sleep2 = deps.sleep ?? ((ms) => new Promise((resolve2) => setTimeout(resolve2, ms)));
-  const now2 = deps.now ?? Date.now;
-  const command = request.command.trim().toLowerCase();
-  const { words, flags } = parseArgs(request.input);
-  const leads = async () => (await api.state()).leads;
-  const lead = async (given) => pickLead(await leads(), given);
-  const waitFor = async (terminalId, seconds) => {
-    const deadline = now2() + seconds * 1e3;
-    const started = now2();
-    let sawWork = false;
-    let idleSince = null;
-    for (; ; ) {
-      const view = await api.session({ terminalId });
-      if (!view) return fail(`The session ${terminalId} is gone.`);
-      const state = deps.state(terminalId) ?? view.state;
-      const leadWorking = state === "working";
-      const detail = !leadWorking && view.run?.status === "active" ? await api.runDetail({ runId: view.run.id }).catch(() => null) : null;
-      const members2 = (detail?.members ?? []).filter((member) => !member.retired);
-      const membersWorking = members2.filter((member) => member.state === "working").length;
-      const membersBlocked = members2.filter((member) => member.state === "attention");
-      const uncollected = members2.filter((member) => !member.collected && member.state !== "working" && member.state !== "attention").length;
-      const working = leadWorking || membersWorking > 0;
-      if (working) {
-        sawWork = true;
-        idleSince = null;
-      } else if (idleSince === null) idleSince = now2();
-      const briefWaits = !!view.pendingBrief && !view.pendingBrief.confirmed;
-      const idleFor = idleSince === null ? 0 : now2() - idleSince;
-      const settle2 = uncollected > 0 ? 9e4 : 4e3;
-      const outcome = view.ended ? "ended" : state === "blocked" ? "blocked" : membersBlocked.length ? "member" : briefWaits && !working ? "brief" : !working && (sawWork && idleFor >= settle2 || !sawWork && now2() - started >= 3e4 && idleFor >= settle2) ? "replied" : now2() >= deadline ? "timeout" : null;
-      if (outcome) {
-        const reply = await deps.lastReply(terminalId).catch(() => null);
-        const head = {
-          ended: "The session has ended.",
-          blocked: "The lead is waiting for a permission in Orca: allow or deny it there, then wait again.",
-          member: `A member waits for a person in Orca (a permission prompt in its terminal or chat): ${membersBlocked.map((member) => member.title).join(", ")}. Answer it there, then wait again.`,
-          brief: "The lead recorded a brief and waits for confirmation: `confirm` it, or `say` what to change.",
-          replied: "The lead finished its turn.",
-          timeout: `Still working after ${seconds} s (the lead or its members): wait again.`
-        }[outcome];
-        return ok([head, "", ...statusLines(view, reply)], { outcome, session: view, lastReply: reply });
-      }
-      await sleep2(2e3);
-    }
-  };
-  const savePresetFile = async (given) => {
-    if (!given) return fail(`Usage: ${CLIENT_BIN} presets save <team file> [--name <name>] [--no-roles]`);
-    if (flags.name !== void 0 && !text(flags.name)) return fail("--name takes the preset's name.");
-    const file = resolve(request.cwd, expand(given));
-    let source;
-    try {
-      source = await readFile(file, "utf8");
-    } catch (error2) {
-      return fail(`Can't read the team file ${file}: ${error2.message}`);
-    }
-    const parsed = parseTeam(source);
-    if (!parsed.ok) return fail([`${file} is not a valid team file:`, ...parsed.errors.map((error2) => `  - ${error2}`)].join("\n"));
-    const { preset: _origin, ...team } = parsed.team;
-    const name2 = text(flags.name) ?? teamTitle(parsed.team, file);
-    const dropped = flags["no-roles"] ? team.roles.length : 0;
-    const kept = { ...team, name: name2, roles: dropped ? [] : team.roles };
-    const existing = (await api.presets()).find((entry) => teamTitle(entry.team).toLowerCase() === name2.toLowerCase());
-    const saved = await api.savePreset({ preset: { ...existing ? { id: existing.id } : {}, team: kept } });
-    if (!saved.ok) return fail([`The preset "${name2}" was not saved:`, ...saved.errors.map((error2) => `  - ${error2}`)].join("\n"));
-    return ok(
-      [
-        `${existing ? "Updated" : "Saved"} the preset "${name2}" (${saved.id})${dropped ? `, without its ${dropped} fixed role${dropped === 1 ? "" : "s"}` : ""}.`,
-        `Start it in any project: \`${CLIENT_BIN} start <path> --preset "${name2}" <request>\``
-      ],
-      { preset: { id: saved.id, name: name2, updated: !!existing, roles: kept.roles.length, candidates: kept.candidates.length } }
-    );
-  };
-  const removePreset = async (given) => {
-    if (!given) return fail(`Usage: ${CLIENT_BIN} presets rm <name|id>`);
-    const presets = await api.presets();
-    const found2 = presets.find((entry) => entry.id === given) ?? presets.find((entry) => teamTitle(entry.team).toLowerCase() === given.toLowerCase());
-    if (!found2) return fail(`No preset "${given}" (name it in full, or by id). Presets: ${presets.map((entry) => `"${teamTitle(entry.team)}" (${entry.id})`).join(", ") || "none"}.`);
-    await api.deletePreset({ id: found2.id });
-    const name2 = teamTitle(found2.team);
-    return ok([`Deleted the preset "${name2}" (${found2.id}). Sessions started from it keep their copy of the team.`], { deleted: { id: found2.id, name: name2 } });
-  };
-  switch (command) {
-    case "":
-    case "help":
-    case "--help":
-    case "-h":
-      return ok([CLIENT_HELP], { help: CLIENT_HELP });
-    case "projects": {
-      const state = await api.state();
-      const lines = [];
-      for (const project of state.projects) {
-        lines.push(`${project.name}  ${project.path}`);
-        for (const team of project.teams) lines.push(`  team ${team.title} (${team.file})${team.mode ? ` · ${team.mode}` : ""}${team.errors.length ? ` · problems: ${team.errors.join("; ")}` : ""}`);
-        if (!project.teams.length) lines.push("  no team file yet");
-      }
-      if (state.presets.length) lines.push("", "Presets:", ...state.presets.map((preset) => `  ${teamTitle(preset.team)} (${preset.id}) · ${preset.team.mode}`));
-      return ok(lines.length ? lines : ["Orca has no projects yet."], { projects: state.projects, presets: state.presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: preset.team.mode })) });
-    }
-    case "presets": {
-      const [action, ...rest] = words;
-      if (action === "save") return savePresetFile(rest.join(" ").trim());
-      if (action === "rm") return removePreset(rest.join(" ").trim());
-      if (action) return fail(`Unknown presets command "${action}": use \`${CLIENT_BIN} presets\`, \`presets save <team file>\` or \`presets rm <name|id>\`.`);
-      const { presets } = await api.state();
-      return ok(presets.length ? presets.map(presetLine) : [`No presets yet. Save a team as a preset from the team editor, or with \`${CLIENT_BIN} presets save <team file>\`.`], {
-        presets: presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: preset.team.mode, lead: preset.team.lead, roles: preset.team.roles.map((role) => ({ name: role.name, agent: role.agent, model: role.model })), candidates: preset.team.candidates.map((entry) => ({ name: entry.name, agent: entry.agent, model: entry.model })) }))
-      });
-    }
-    case "sessions": {
-      const list = await leads();
-      const shown2 = flags.all ? list : list.filter((entry) => !entry.ended);
-      const lines = shown2.length ? shown2.flatMap(sessionLines) : ["No team sessions. Start one with `atelier start <path> <request>`."];
-      if (flags.browser) {
-        const opened = await api.openInBrowser({});
-        if (!opened.ok) return fail(opened.error ?? "The board could not be opened in the browser.");
-        return ok([...lines, "", `Opened in the browser: ${opened.url}`], { sessions: shown2, url: opened.url });
-      }
-      return ok(lines, { sessions: shown2 });
-    }
-    case "board": {
-      const view = await api.board();
-      const lines = boardLines(view);
-      if (flags.browser) {
-        const opened = await api.openInBrowser({});
-        if (!opened.ok) return fail(opened.error ?? "The board could not be opened in the browser.");
-        return ok([...lines, "", `Opened in the browser: ${opened.url}`], { board: view, url: opened.url });
-      }
-      return ok(lines, { board: view });
-    }
-    case "start": {
-      const [where, ...rest] = words;
-      const requestText = rest.join(" ").trim();
-      if (!where || !requestText) return fail(`Usage: ${CLIENT_BIN} start <project or workspace path> [--team <name>] [--mode <mode>] <request>`);
-      const state = await api.state();
-      const place = placeOf(state.projects, await deps.workspaces().catch(() => []), where);
-      if (!place) return fail(`Orca has no project at ${where}. Add the folder to Orca first; \`atelier projects\` lists them.`);
-      const { project, path } = place;
-      const mode = text(flags.mode);
-      if (mode && !isTeamMode(mode)) return fail(`--mode takes ${TEAM_MODES.join(", ")}.`);
-      const language = text(flags.language);
-      if (language && !isPromptLanguage(language)) return fail("--language takes zh or en.");
-      const presetWanted = text(flags.preset);
-      if (flags.preset !== void 0 && !presetWanted) return fail("--preset takes a preset's name or id (`atelier presets` lists them).");
-      if (presetWanted && flags.team !== void 0) return fail("Give --team or --preset, not both.");
-      const worktree = text(flags.worktree);
-      let file;
-      let preset;
-      let team;
-      if (presetWanted) {
-        const picked = pickPreset(state.presets, presetWanted);
-        if (typeof picked === "string") return fail(picked);
-        preset = picked;
-        team = { kind: "preset", presetId: preset.id };
-      } else if (worktree) {
-        const named = text(flags.team) ?? null;
-        const fallback = named ?? (state.settings.defaultTeam || null);
-        const picked = fallback ? pickPreset(state.presets, fallback) : void 0;
-        team = { kind: "named", name: named, root: project.path, ...picked && typeof picked !== "string" ? { presetId: picked.id } : {} };
-      } else {
-        const wanted = text(flags.team) ?? (project.teams.length === 1 ? project.teams[0].file : state.settings.defaultTeam || void 0);
-        if (!wanted) return fail(`${project.name} has ${project.teams.length ? `${project.teams.length} teams` : "no team file"}: name one with --team (${project.teams.map((team2) => team2.title).join(", ") || "none"}) or a preset with --preset (${state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none"}).`);
-        const key2 = wanted.toLowerCase();
-        file = project.teams.find((team2) => team2.file === wanted || team2.title.toLowerCase() === key2 || team2.file.toLowerCase().endsWith(`/${key2}.team.json`));
-        if (!file) {
-          const picked = pickPreset(state.presets, wanted);
-          preset = typeof picked === "string" ? void 0 : picked;
-        }
-        if (!file && !preset) return fail(`No team or preset "${wanted}" for ${project.name}. Teams: ${project.teams.map((team2) => team2.title).join(", ") || "none"}; presets: ${state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none"}.`);
-        if (file?.errors.length) return fail(`The team file ${file.file} has problems: ${file.errors.join("; ")}`);
-        team = file ? { kind: "file", file: file.file, root: project.path } : { kind: "preset", presetId: preset.id };
-      }
-      const input = {
-        ...worktree ? { projectPath: project.path, newWorkspace: { name: worktree } } : { workspacePath: path },
-        team,
-        request: requestText,
-        ...mode ? { mode } : {},
-        ...language ? { language } : {}
-      };
-      const started = await api.start(input);
-      const head = [`Started ${file ? `the team ${file.title}` : preset ? `the preset ${teamTitle(preset.team)}` : started.team} in ${started.path}.`, `Lead: ${started.terminalId}`];
-      if (flags.wait) {
-        const waited = await waitFor(started.terminalId, Number(text(flags.wait) ?? 540) || 540);
-        return { ...waited, text: [...head, "", waited.text].join("\n"), data: { started, ...waited.data } };
-      }
-      return ok([...head, `Next: \`${CLIENT_BIN} wait ${started.terminalId}\``], { started });
-    }
-    case "status": {
-      const found2 = await lead(words[0]);
-      if (typeof found2 === "string") return fail(found2);
-      const reply = await deps.lastReply(found2.terminalId).catch(() => null);
-      return ok(statusLines(found2, reply), { session: found2, lastReply: reply });
-    }
-    case "wait": {
-      const found2 = await lead(words[0]);
-      if (typeof found2 === "string") return fail(found2);
-      const seconds = Math.min(Math.max(Number(text(flags.timeout) ?? 540) || 540, 5), 3600);
-      return waitFor(found2.terminalId, seconds);
-    }
-    case "say": {
-      const [given, ...rest] = words;
-      const message = rest.join(" ").trim();
-      const found2 = await lead(given);
-      if (typeof found2 === "string") return fail(found2);
-      if (!message) return fail(`Usage: ${CLIENT_BIN} say <lead> <message>`);
-      if (found2.ended) return fail("That session has ended.");
-      const sent = await deps.send(found2.terminalId, message);
-      return sent ? ok([`Sent to ${found2.terminalId}. \`${CLIENT_BIN} wait ${found2.terminalId}\` waits for its answer.`], { sent: true }) : fail("Orca did not take the message: the lead's terminal may be gone.");
-    }
-    case "confirm": {
-      const found2 = await lead(words[0]);
-      if (typeof found2 === "string") return fail(found2);
-      if (!found2.pendingBrief || found2.pendingBrief.confirmed) return fail("No brief waits for confirmation in that session.");
-      const result = await api.confirmBrief({ terminalId: found2.terminalId });
-      return result.ok ? ok([`Confirmed "${found2.pendingBrief.brief.title}". The lead starts the team now.`], result) : fail(result.error ?? "The brief could not be confirmed.");
-    }
-    case "mode": {
-      const [given, mode] = words;
-      const found2 = await lead(given);
-      if (typeof found2 === "string") return fail(found2);
-      if (!mode || !isTeamMode(mode)) return fail(`Usage: ${CLIENT_BIN} mode <lead> <${TEAM_MODES.join("|")}>`);
-      const result = await api.setMode({ terminalId: found2.terminalId, mode });
-      return result.ok ? ok([`The session runs in ${mode} mode now.`], result) : fail(result.error ?? "The mode could not be changed.");
-    }
-    case "report": {
-      const given = words[0];
-      const list = await leads();
-      const found2 = given ? pickLead(list, given) : pickLead(list, void 0);
-      if (flags.open && typeof found2 !== "string" && !found2.run) {
-        const opened = await api.openTicket({ leadId: found2.terminalId });
-        return opened.ok ? ok(["Opened the commission's ticket in Orca."], opened) : fail(opened.error ?? "The ticket could not be opened.");
-      }
-      const runId = typeof found2 === "string" ? given : found2.run?.id;
-      if (!runId) return fail(typeof found2 === "string" ? found2 : "That session has no run yet.");
-      const run2 = await api.runDetail({ runId });
-      if (!run2) return fail(typeof found2 === "string" ? found2 : `No run ${runId}.`);
-      if (flags.open) {
-        const opened = await api.openTicket({ leadId: run2.leadAgentId });
-        if (!opened.ok) return fail(opened.error ?? "The ticket could not be opened.");
-      }
-      if (flags.browser) {
-        const opened = await api.openInBrowser({ runId: run2.id });
-        if (!opened.ok) return fail(opened.error ?? "The ticket could not be opened in the browser.");
-        return ok([...reportLines(run2), "", `Opened in the browser: ${opened.url}`], { run: run2, url: opened.url });
-      }
-      return ok(reportLines(run2), { run: run2 });
-    }
-    case "end": {
-      const found2 = await lead(words[0]);
-      if (typeof found2 === "string") return fail(found2);
-      const ended = await api.endSession({ terminalId: found2.terminalId });
-      if (!ended.ok) return fail(ended.error ?? "The session could not be ended.");
-      return ok([`Ended the session ${found2.terminalId} and closed its run. Its agents stay open in Orca.`], { ended: true });
-    }
-    default:
-      return fail(`Unknown command "${request.command}".
-
-${CLIENT_HELP}`);
-  }
-}
+import { mkdirSync as mkdirSync2 } from "node:fs";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { join as join5 } from "node:path";
 
 // src/worker/gh.ts
 import { execFile as execFile2 } from "node:child_process";
@@ -9851,8 +9360,8 @@ function run(file, args, timeout, maxBuffer, cwd) {
   });
 }
 var GhError = class extends Error {
-  constructor(reason, message) {
-    super(message);
+  constructor(reason, message2) {
+    super(message2);
     this.reason = reason;
     this.name = "GhError";
   }
@@ -9871,9 +9380,9 @@ async function ghStatus() {
   if (r.code === 0) return { ok: true, path: gh2 };
   const text2 = `${r.stderr}
 ${r.stdout}`;
-  const message = authProblem(r.stderr.trim() ? r.stderr : r.stdout);
-  if (r.code === null || NETWORK_PATTERN.test(text2) && !AUTH_PATTERN.test(text2)) return { ok: false, reason: "gh-failed", message: message || "gh could not reach github.com." };
-  return { ok: false, reason: "gh-auth", message: message || "gh is not signed in to github.com (run `gh auth login`)." };
+  const message2 = authProblem(r.stderr.trim() ? r.stderr : r.stdout);
+  if (r.code === null || NETWORK_PATTERN.test(text2) && !AUTH_PATTERN.test(text2)) return { ok: false, reason: "gh-failed", message: message2 || "gh could not reach github.com." };
+  return { ok: false, reason: "gh-auth", message: message2 || "gh is not signed in to github.com (run `gh auth login`)." };
 }
 async function gh(args, timeout = GH_TIMEOUT_MS, maxBuffer = BUFFER) {
   const file = await findCli("gh");
@@ -10150,6 +9659,174 @@ async function queueStatus(repo, sha, jobs, names = []) {
   return job ? { state: job.state, job: String(job.job ?? ""), reason: String(job.reason ?? "") } : null;
 }
 
+// src/worker/tailnet.ts
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { join as join4 } from "node:path";
+var DEFAULT_TAILNET_PORT = 47700;
+function tailnetPortOf(value) {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1024 && value <= 65535 ? value : DEFAULT_TAILNET_PORT;
+}
+function inTailscaleRange(address) {
+  const parts = address.split(".");
+  if (parts.length !== 4 || !parts.every((part) => /^\d{1,3}$/.test(part))) return false;
+  const [a, b] = parts.map(Number);
+  return a === 100 && b >= 64 && b <= 127 && parts.every((part) => Number(part) <= 255);
+}
+function inTailscaleV6(address) {
+  return /^fd7a:115c:a1e0:/i.test(address.split("%")[0] ?? "");
+}
+function tailnetAddress(interfaces) {
+  for (const entries of Object.values(interfaces)) {
+    const list = entries ?? [];
+    const isV4 = (family) => family === "IPv4" || family === 4;
+    const isV6 = (family) => family === "IPv6" || family === 6;
+    if (!list.some((entry) => isV6(entry.family) && inTailscaleV6(entry.address))) continue;
+    for (const entry of list) if (isV4(entry.family) && !entry.internal && inTailscaleRange(entry.address)) return entry.address;
+  }
+  return null;
+}
+function tailnetHosts(address) {
+  return (host, port) => host === `${address}:${port}`;
+}
+var TOKEN_SHAPE = /^[A-Za-z0-9_-]{32}$/;
+function errorCode(error2) {
+  return error2 instanceof Error && "code" in error2 && typeof error2.code === "string" ? error2.code : void 0;
+}
+function loadTailnetToken(dir, log = () => void 0) {
+  const path = join4(dir, "tailnet-token");
+  let text2 = null;
+  try {
+    text2 = readFileSync(path, "utf8").trim();
+  } catch (error2) {
+    if (errorCode(error2) !== "ENOENT") throw error2;
+  }
+  if (text2 !== null && TOKEN_SHAPE.test(text2)) {
+    try {
+      chmodSync(path, 384);
+    } catch (error2) {
+      log(`the tailnet token file ${path} could not be made private: ${String(error2)}`);
+    }
+    return text2;
+  }
+  if (text2 !== null) log(`the tailnet token file ${path} does not hold a token; replacing it with a new one, so the old link stops working`);
+  const token = randomBytes(24).toString("base64url");
+  writePrivate(dir, "tailnet-token", `${token}
+`);
+  return token;
+}
+function writePrivate(dir, name2, text2) {
+  mkdirSync(dir, { recursive: true });
+  const temp = join4(dir, `.${name2}.${process.pid}.tmp`);
+  try {
+    writeFileSync(temp, text2, { mode: 384 });
+    chmodSync(temp, 384);
+    renameSync(temp, join4(dir, name2));
+  } catch (error2) {
+    try {
+      unlinkSync(temp);
+    } catch {
+    }
+    throw error2;
+  }
+}
+function createTailnetCounter(deps) {
+  let running = null;
+  let state = { url: null, reason: "off" };
+  let disposed = false;
+  let chain = Promise.resolve();
+  let lastNote = "";
+  const note = (message2) => {
+    if (message2 === lastNote) return;
+    lastNote = message2;
+    deps.log(message2);
+  };
+  const stop = () => {
+    running?.web.close();
+    running = null;
+  };
+  const settle2 = (next) => {
+    const moved = next.url !== state.url || next.reason !== state.reason;
+    state = next;
+    if (moved) deps.changed();
+    return next;
+  };
+  const failed2 = (error2) => {
+    const message2 = error2 instanceof Error ? error2.message : String(error2);
+    note(`Counter on your tailnet: ${message2}`);
+    return settle2({ url: null, reason: "failed", error: message2 });
+  };
+  async function apply() {
+    if (disposed) return state;
+    let read;
+    try {
+      read = await deps.readSettings();
+    } catch (error2) {
+      const message2 = error2 instanceof Error ? error2.message : String(error2);
+      note(`Counter on your tailnet: the settings could not be read: ${message2}`);
+      return { url: null, reason: "failed", error: message2 };
+    }
+    if (disposed) return state;
+    if (read.tailnetCounter !== true) {
+      stop();
+      lastNote = "";
+      return settle2({ url: null, reason: "off" });
+    }
+    try {
+      const port = tailnetPortOf(read.tailnetPort);
+      const address = tailnetAddress(deps.interfaces());
+      if (address === null) {
+        stop();
+        note("Counter on your tailnet is on, but this Mac has no Tailscale address; it starts when Tailscale is up.");
+        return settle2({ url: null, reason: "no-tailnet" });
+      }
+      const token = deps.loadToken();
+      const key2 = `${address}:${port}:${token}`;
+      if (running?.key === key2) return state;
+      stop();
+      const web = deps.start({ host: address, port, token, acceptHost: tailnetHosts(address) });
+      await web.ready.catch(() => void 0);
+      if (disposed) {
+        web.close();
+        return state;
+      }
+      if (web.failed()) {
+        web.close();
+        return failed2(new Error(`it could not listen on ${address}:${port}: ${web.error() ?? "unknown error"}`));
+      }
+      running = { key: key2, web };
+      note(`Counter on your tailnet: listening on ${address}:${port}`);
+      return settle2({ url: web.url() });
+    } catch (error2) {
+      stop();
+      return failed2(error2);
+    }
+  }
+  const refresh = () => {
+    const next = chain.then(apply, apply);
+    chain = next.catch(() => void 0);
+    return next;
+  };
+  let subscription = null;
+  try {
+    subscription = deps.watch?.(() => void refresh()) ?? null;
+  } catch {
+    subscription = null;
+  }
+  if (subscription === null) deps.log("Counter on your tailnet: setting changes take effect within two minutes");
+  return {
+    refresh,
+    current: () => state,
+    post: (event, data) => running?.web.post(event, data),
+    dispose() {
+      disposed = true;
+      stop();
+      subscription?.dispose();
+      subscription = null;
+    }
+  };
+}
+
 // src/worker/dock.ts
 var liveGh = {
   status: ghStatus,
@@ -10164,7 +9841,8 @@ var liveGh = {
 };
 var RERUNS_FILE = "dock-reruns.json";
 var FIRST_READ = "Reading GitHub for the first time; try again in a moment.";
-var ALREADY_RERUN = "already rerun on this commit";
+var ALREADY_RERUN = "already-rerun";
+var message = (error2) => error2 instanceof Error ? error2.message : String(error2);
 var BAD = { FAILURE: true, TIMED_OUT: true, CANCELLED: true, ACTION_REQUIRED: true, STARTUP_FAILURE: true, ERROR: true };
 var BAD_STATES = { FAILURE: true, ERROR: true };
 var WAITING_STATES = { PENDING: true, EXPECTED: true };
@@ -10196,54 +9874,64 @@ function createDock(deps) {
   const { gh: gh2, store: store2 } = deps;
   const where = /* @__PURE__ */ new Map();
   let last = null;
+  let readError = null;
   let reading = null;
   const defaults = /* @__PURE__ */ new Map();
   let login = null;
-  const commissioned = /* @__PURE__ */ new Map();
   const commissioning = /* @__PURE__ */ new Set();
   const rerunning = /* @__PURE__ */ new Set();
   let reruns = null;
   async function rerunShas() {
     if (reruns) return reruns;
-    let list = [];
+    let text2;
     try {
-      list = JSON.parse(await readFile2(join4(deps.dir, RERUNS_FILE), "utf8")).shas;
+      text2 = await readFile(join5(deps.dir, RERUNS_FILE), "utf8");
     } catch (error2) {
-      if (error2.code !== "ENOENT") throw new Error(`could not read ${RERUNS_FILE}: ${error2 instanceof Error ? error2.message : String(error2)}`);
+      if (errorCode(error2) !== "ENOENT") throw new Error(`could not read ${RERUNS_FILE}: ${message(error2)}`);
+      return reruns = /* @__PURE__ */ new Set();
     }
-    reruns = new Set(Array.isArray(list) ? list.filter((sha) => typeof sha === "string") : []);
-    return reruns;
+    let list;
+    try {
+      list = JSON.parse(text2);
+    } catch (error2) {
+      throw new Error(`could not read ${RERUNS_FILE}: ${message(error2)}`);
+    }
+    const shas = typeof list === "object" && list !== null && "shas" in list ? list.shas : null;
+    if (!Array.isArray(shas) || !shas.every((sha) => typeof sha === "string")) throw new Error(`could not read ${RERUNS_FILE}: it is not a list of commits`);
+    return reruns = new Set(shas);
   }
-  async function saveRerun(sha) {
-    const shas = await rerunShas();
-    shas.add(sha);
-    mkdirSync(deps.dir, { recursive: true });
-    const file = join4(deps.dir, RERUNS_FILE);
+  async function saveRerun(sha, keep = true) {
+    const shas = new Set(await rerunShas());
+    if (keep) shas.add(sha);
+    else shas.delete(sha);
+    mkdirSync2(deps.dir, { recursive: true });
+    const file = join5(deps.dir, RERUNS_FILE);
     const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
     await writeFile(temp, JSON.stringify({ shas: [...shas] }));
     await rename(temp, file);
+    reruns = shas;
   }
   function commissionsOf(project) {
+    const leads = store2.leads().filter((lead) => !lead.endedAt && (lead.projectName === project.name || lead.projectName === baseName(project.path))).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (!leads.length) return [];
     const runs = store2.allRuns();
-    return store2.leads().filter((lead) => !lead.endedAt && (lead.projectName === project.name || lead.projectName === baseName(project.path))).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((lead) => {
+    return leads.map((lead) => {
       const own2 = runs.filter((run2) => run2.leadAgentId === lead.terminalId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       const title = redactPaths(own2[0]?.title || teamTitle(lead.team));
       const numbers2 = new Set(own2.flatMap((run2) => [...numbersIn(run2.title), ...numbersIn(run2.brief?.title ?? "")]));
       return { lead, title, numbers: numbers2 };
     });
   }
-  function ticketOf(project, repo, kind) {
-    const commissions = commissionsOf(project);
+  function ticketOf(commissions, repo, kind) {
     const number3 = "issue" in kind ? kind.issue : kind.pr;
-    const named = commissions.find((entry) => entry.numbers.has(number3));
+    const named = ("issue" in kind ? commissions.find((entry) => entry.lead.issue === `${repo}#${number3}`) : void 0) ?? commissions.find((entry) => entry.numbers.has(number3));
     if (named) return { leadId: named.lead.terminalId, title: named.title };
     if ("pr" in kind) {
       const member = store2.members().find((entry) => entry.worktree?.branch === kind.branch && commissions.some((c) => c.lead.terminalId === entry.leadTerminalId));
       const owner = commissions.find((entry) => entry.lead.terminalId === member?.leadTerminalId);
       return owner ? { leadId: owner.lead.terminalId, title: owner.title } : null;
     }
-    const started = commissioned.get(`${repo}#${number3}`);
-    return started && commissions.some((entry) => entry.lead.terminalId === started.leadId) ? { leadId: started.leadId, title: started.title } : null;
+    return null;
   }
   async function readLane(project, previous) {
     let repo = null;
@@ -10284,19 +9972,27 @@ function createDock(deps) {
   async function readAll() {
     await store2.load();
     const projects = (await deps.projects()).filter((project) => project.kind === "git");
+    const named = /* @__PURE__ */ new Map();
+    for (const project of projects) named.set(project.name, (named.get(project.name) ?? 0) + 1);
     where.clear();
-    for (const project of projects) where.set(project.name, { path: project.path });
+    for (const project of projects) if (named.get(project.name) === 1) where.set(project.name, { path: project.path });
     const before = new Map((last?.lanes ?? []).map((lane) => [lane.project, lane]));
     const status = await gh2.status();
     const lanes = [];
-    for (const project of projects) {
-      const previous = before.get(project.name);
-      lanes.push(status.ok ? await readLane(project, previous) : { ...previous ?? emptyLane(project.name, null, null), problem: status.message });
+    for (const [name2, count] of named) {
+      const project = projects.find((entry) => entry.name === name2);
+      if (count > 1) lanes.push(emptyLane(name2, null, `${count} Orca projects are named "${name2}"; rename one to see it on the dock.`));
+      else lanes.push(status.ok ? await readLane(project, before.get(name2)) : { ...before.get(name2) ?? emptyLane(name2, null, null), problem: status.message });
     }
     last = { lanes, at: (/* @__PURE__ */ new Date()).toISOString() };
   }
   function refresh() {
-    reading ??= readAll().finally(() => {
+    reading ??= readAll().then(() => {
+      readError = null;
+    }, (error2) => {
+      readError = message(error2);
+      throw error2;
+    }).finally(() => {
       reading = null;
     });
     return reading;
@@ -10305,21 +10001,28 @@ function createDock(deps) {
     if (!last) {
       refresh().catch((error2) => deps.log(`dock: the first read failed: ${String(error2)}`));
       const projects = (await deps.projects()).filter((project) => project.kind === "git");
-      return { lanes: projects.map((project) => emptyLane(project.name, null, FIRST_READ)), at: (/* @__PURE__ */ new Date()).toISOString() };
+      const problem = readError ? `Could not read the projects: ${readError}` : FIRST_READ;
+      return { lanes: projects.map((project) => emptyLane(project.name, null, problem)), at: (/* @__PURE__ */ new Date()).toISOString() };
     }
     await store2.load();
-    const shas = await rerunShas().catch((error2) => {
+    const shas = await rerunShas().then((set) => ({ set, problem: null }), (error2) => {
       deps.log(`dock: ${String(error2)}`);
-      return /* @__PURE__ */ new Set();
+      return { set: /* @__PURE__ */ new Set(), problem: message(error2) };
     });
+    const rerunOf = (run2) => {
+      if (run2.conclusion !== "failure") return null;
+      if (shas.problem) return { offered: false, reason: shas.problem };
+      return shas.set.has(run2.sha) ? { offered: false, reason: ALREADY_RERUN } : { offered: true, reason: null };
+    };
     const lanes = last.lanes.map((lane) => {
-      const project = { name: lane.project, path: where.get(lane.project)?.path ?? "" };
+      const place = where.get(lane.project);
+      const commissions = place ? commissionsOf({ name: lane.project, path: place.path }) : [];
       const repo = lane.repo ?? "";
       return {
         ...lane,
-        issues: lane.issues.map((issue2) => ({ ...issue2, ticket: ticketOf(project, repo, { issue: issue2.number }) })),
-        prs: lane.prs.map((pr) => ({ ...pr, ticket: ticketOf(project, repo, { pr: pr.number, branch: pr.branch }) })),
-        runs: lane.runs.map((run2) => ({ ...run2, rerun: run2.conclusion === "failure" ? shas.has(run2.sha) ? { offered: false, reason: ALREADY_RERUN } : { offered: true, reason: null } : null }))
+        issues: lane.issues.map((issue2) => ({ ...issue2, ticket: ticketOf(commissions, repo, { issue: issue2.number }) })),
+        prs: lane.prs.map((pr) => ({ ...pr, ticket: ticketOf(commissions, repo, { pr: pr.number, branch: pr.branch }) })),
+        runs: lane.runs.map((run2) => ({ ...run2, rerun: rerunOf(run2) }))
       };
     });
     return { lanes, at: last.at };
@@ -10339,26 +10042,26 @@ function createDock(deps) {
     commissioning.add(key2);
     try {
       await store2.load();
-      const ticket = ticketOf({ name: name2, path: place.path }, repo, { issue: number3 });
+      const ticket = ticketOf(commissionsOf({ name: name2, path: place.path }), repo, { issue: number3 });
       if (ticket) return { ok: false, error: `${key2} is already on a commission: "${ticket.title}".` };
       let now2;
       try {
         now2 = await gh2.issueNow(repo, number3);
       } catch (error2) {
-        return { ok: false, error: `Could not read ${key2} on GitHub: ${error2 instanceof Error ? error2.message : String(error2)}` };
+        return { ok: false, error: `Could not read ${key2} on GitHub: ${message(error2)}` };
       }
       if (now2.state !== "OPEN") return { ok: false, error: `${key2} is ${now2.state.toLowerCase()} on GitHub.` };
-      const picked = pickPreset(await deps.presets(), "fix");
-      if (typeof picked === "string") return { ok: false, error: `The fix preset is needed to commission an issue. ${picked}` };
+      const fixes = (await deps.presets()).filter((preset) => teamTitle(preset.team).trim().toLowerCase() === "fix");
+      if (fixes.length !== 1) return { ok: false, error: fixes.length ? `${fixes.length} presets are named "fix"; keep one to commission an issue.` : `A preset named "fix" is needed to commission an issue; restore it in the Teams tab.` };
       const title = now2.title.replace(/\s+/g, " ").trim().slice(0, 200);
       try {
-        const started = await deps.start({ workspacePath: place.path, team: { kind: "preset", presetId: picked.id }, request: `Fix GitHub issue ${key2}: ${title}
-${issue2.url}` });
-        commissioned.set(key2, { leadId: started.terminalId, title: `Fix ${key2}: ${title}` });
+        const started = await deps.start({ workspacePath: place.path, team: { kind: "preset", presetId: fixes[0].id }, request: `Fix GitHub issue ${key2}: ${title}
+${issue2.url}`, issue: key2 });
         deps.log(`dock: commissioned ${name2} #${number3}, lead ${started.terminalId}`);
         return { ok: true, leadId: started.terminalId };
       } catch (error2) {
-        return { ok: false, error: `The commission could not start: ${error2 instanceof Error ? error2.message : String(error2)}` };
+        deps.log(`dock: commissioning ${name2} #${number3} failed: ${message(error2)}`);
+        return { ok: false, error: `The commission could not start: ${message(error2)}. A foreman may already be running for ${key2}: check the floor before trying again.` };
       }
     } finally {
       commissioning.delete(key2);
@@ -10380,20 +10083,21 @@ ${issue2.url}` });
     } catch (error2) {
       return { ok: false, error: error2 instanceof Error ? error2.message : String(error2) };
     }
-    if (shas.has(run2.sha) || rerunning.has(run2.sha)) return { ok: false, error: `Run ${runId} was ${ALREADY_RERUN} (${run2.sha.slice(0, 7)}); fix it or rerun it on GitHub.` };
+    if (shas.has(run2.sha) || rerunning.has(run2.sha)) return { ok: false, error: `Run ${runId} was already rerun on this commit (${run2.sha.slice(0, 7)}); fix it or rerun it on GitHub.` };
     rerunning.add(run2.sha);
     try {
-      const reran = await gh2.rerunFailed(repo, runId);
-      if (!reran.ok) {
-        deps.log(`dock: rerun of ${name2} run ${runId} refused: ${reran.message}`);
-        return { ok: false, error: reran.message || `GitHub did not rerun run ${runId}.` };
-      }
-      deps.log(`dock: reran the failed jobs of ${name2} run ${runId}`);
       try {
         await saveRerun(run2.sha);
       } catch (error2) {
-        deps.log(`dock: reran ${name2} run ${runId} but could not save its commit to ${RERUNS_FILE}: ${String(error2)}`);
+        return { ok: false, error: `Run ${runId} was not rerun: its commit could not be saved to ${RERUNS_FILE}: ${message(error2)}` };
       }
+      const reran = await gh2.rerunFailed(repo, runId);
+      if (!reran.ok) {
+        deps.log(`dock: rerun of ${name2} run ${runId} refused: ${reran.message}`);
+        await saveRerun(run2.sha, false).catch((error2) => deps.log(`dock: could not free ${run2.sha.slice(0, 7)} in ${RERUNS_FILE}: ${message(error2)}`));
+        return { ok: false, error: reran.message || `GitHub did not rerun run ${runId}.` };
+      }
+      deps.log(`dock: reran the failed jobs of ${name2} run ${runId}`);
       return { ok: true };
     } finally {
       rerunning.delete(run2.sha);
@@ -10460,11 +10164,11 @@ function handsOf(view) {
 }
 
 // src/worker/ledger.ts
-import { appendFile, readFile as readFile3, writeFile as writeFile2 } from "node:fs/promises";
-import { join as join5 } from "node:path";
+import { appendFile, readFile as readFile2, writeFile as writeFile2 } from "node:fs/promises";
+import { join as join6 } from "node:path";
 var FILE = "ledger.jsonl";
 async function appendLedger(dir, entry) {
-  await appendFile(join5(dir, FILE), `${JSON.stringify(entry)}
+  await appendFile(join6(dir, FILE), `${JSON.stringify(entry)}
 `);
 }
 function ledgerFromRuns(runs, projectOf) {
@@ -10498,12 +10202,12 @@ function ledgerFromRuns(runs, projectOf) {
 async function seedLedger(dir, entries) {
   const text2 = entries.map((entry) => `${JSON.stringify(entry)}
 `).join("");
-  await writeFile2(join5(dir, FILE), text2, { flag: "wx" }).catch((error2) => {
+  await writeFile2(join6(dir, FILE), text2, { flag: "wx" }).catch((error2) => {
     if (error2.code !== "EEXIST") throw error2;
   });
 }
 async function readLedger(dir) {
-  const raw = await readFile3(join5(dir, FILE), "utf8").catch(() => "");
+  const raw = await readFile2(join6(dir, FILE), "utf8").catch(() => "");
   const entries = [];
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
@@ -10517,13 +10221,13 @@ async function readLedger(dir) {
 }
 
 // src/worker/transcripts.ts
-import { readdir, readFile as readFile4, stat as stat2 } from "node:fs/promises";
+import { readdir, readFile as readFile3, stat as stat2 } from "node:fs/promises";
 import { homedir as homedir4 } from "node:os";
-import { join as join6 } from "node:path";
+import { join as join7 } from "node:path";
 function claudeProjectDirs(cwd) {
-  const base = process.env.CLAUDE_CONFIG_DIR || join6(homedir4(), ".claude");
+  const base = process.env.CLAUDE_CONFIG_DIR || join7(homedir4(), ".claude");
   const variants = /* @__PURE__ */ new Set([cwd, cwd.replace(/^\/private\//, "/"), cwd.startsWith("/tmp/") ? `/private${cwd}` : cwd]);
-  return [...variants].map((dir) => join6(base, "projects", dir.replace(/[^A-Za-z0-9]/g, "-")));
+  return [...variants].map((dir) => join7(base, "projects", dir.replace(/[^A-Za-z0-9]/g, "-")));
 }
 function textOf(content) {
   if (typeof content === "string") return content;
@@ -10535,7 +10239,7 @@ async function claudeTranscript(cwd, sessionId) {
   for (const dir of claudeProjectDirs(cwd)) {
     let raw;
     try {
-      raw = await readFile4(join6(dir, `${sessionId}.jsonl`), "utf8");
+      raw = await readFile3(join7(dir, `${sessionId}.jsonl`), "utf8");
     } catch {
       continue;
     }
@@ -10560,7 +10264,7 @@ async function claudeTurn(cwd, sessionId) {
   for (const dir of claudeProjectDirs(cwd)) {
     let raw;
     try {
-      raw = await readFile4(join6(dir, `${sessionId}.jsonl`), "utf8");
+      raw = await readFile3(join7(dir, `${sessionId}.jsonl`), "utf8");
     } catch {
       continue;
     }
@@ -10583,7 +10287,7 @@ async function claudeTurn(cwd, sessionId) {
   return { found: false, ended: false, endedAt: 0, text: "" };
 }
 function ompSessionsRoot() {
-  return join6(process.env.PI_CODING_AGENT_DIR || join6(homedir4(), ".omp", "agent"), "sessions");
+  return join7(process.env.PI_CODING_AGENT_DIR || join7(homedir4(), ".omp", "agent"), "sessions");
 }
 function ompSessionDirs(root, cwd) {
   const home2 = homedir4();
@@ -10594,7 +10298,7 @@ function ompSessionDirs(root, cwd) {
     else if (path.startsWith(`${home2}/`)) names.add(`-${dash(path.slice(home2.length))}`);
     names.add(`--${dash(path)}--`);
   }
-  return [...names].map((name2) => join6(root, name2));
+  return [...names].map((name2) => join7(root, name2));
 }
 var ompFiles = /* @__PURE__ */ new Map();
 var ompMisses = /* @__PURE__ */ new Map();
@@ -10607,11 +10311,11 @@ async function ompSessionFile(cwd, sessionId) {
   const findIn = async (dir) => (await readdir(dir).catch(() => [])).find((name2) => name2.endsWith(suffix));
   const likely = ompSessionDirs(root, cwd);
   const scanAll = Date.now() - (ompMisses.get(sessionId) ?? 0) >= OMP_MISS_MS;
-  const others = scanAll ? (await readdir(root).catch(() => [])).map((name2) => join6(root, name2)).filter((dir) => !likely.includes(dir)) : [];
+  const others = scanAll ? (await readdir(root).catch(() => [])).map((name2) => join7(root, name2)).filter((dir) => !likely.includes(dir)) : [];
   for (const dir of [...likely, ...others]) {
     const name2 = await findIn(dir);
     if (!name2) continue;
-    const file = join6(dir, name2);
+    const file = join7(dir, name2);
     ompFiles.set(sessionId, file);
     ompMisses.delete(sessionId);
     return file;
@@ -10626,7 +10330,7 @@ async function ompTurn(cwd, sessionId) {
   if (!file) return missing;
   let raw;
   try {
-    raw = await readFile4(file, "utf8");
+    raw = await readFile3(file, "utf8");
   } catch {
     ompFiles.delete(sessionId);
     return missing;
@@ -10658,7 +10362,7 @@ async function ompUsage(cwd, sessionId, sinceMs) {
   let read = usageReads.get(file);
   if (!read || read.mtimeMs !== mtimeMs) {
     const entries = [];
-    const text2 = await readFile4(file, "utf8").catch(() => null);
+    const text2 = await readFile3(file, "utf8").catch(() => null);
     if (text2 === null) return null;
     for (const line of text2.split("\n")) {
       if (!line.includes('"usage"')) continue;
@@ -10926,9 +10630,9 @@ function traceTask(was, task, actor, emit, delegation = false) {
 }
 
 // src/worker/collab.ts
-import { randomBytes } from "node:crypto";
-import { readFile as readFile6 } from "node:fs/promises";
-import { isAbsolute, join as join8 } from "node:path";
+import { randomBytes as randomBytes2 } from "node:crypto";
+import { readFile as readFile5 } from "node:fs/promises";
+import { isAbsolute, join as join9 } from "node:path";
 
 // src/worker/orchestra.ts
 var supported = null;
@@ -11126,11 +10830,44 @@ var Orchestra = class {
   }
 };
 
+// src/worker/pr-lines.ts
+var VERDICT = {
+  en: { pending: "checks running", pass: "checks passed", fail: "checks failed", infra: "checks failed for the machine's reasons" },
+  zh: { pending: "检查进行中", pass: "检查通过", fail: "检查失败", infra: "检查失败（机器原因）" }
+};
+function checksSummary(pr, zh) {
+  const total = pr.checks.length;
+  if (!total) return zh ? "还没有检查上报" : "no checks reported yet";
+  const passed = pr.checks.filter((check) => check.bucket === "pass" || check.bucket === "skipping").length;
+  const running = pr.checks.filter((check) => check.bucket === "pending").length;
+  const failed2 = total - passed - running;
+  const parts = [zh ? `${passed}/${total} 通过` : `${passed}/${total} passed`];
+  if (running) parts.push(zh ? `${running} 进行中` : `${running} running`);
+  if (failed2) parts.push(zh ? `${failed2} 失败` : `${failed2} failed`);
+  return parts.join(zh ? "，" : ", ");
+}
+function prText(pr, zh) {
+  const sep2 = " · ";
+  const parts = [`#${pr.number}${pr.draft ? zh ? "（草稿）" : " (draft)" : ""}`];
+  if (pr.state !== "open") {
+    parts[0] += ` ${pr.state === "merged" ? zh ? "已合并" : "merged" : zh ? "已关闭" : "closed"}`;
+  } else {
+    parts[0] += ` ${VERDICT[zh ? "zh" : "en"][pr.verdict]} (${checksSummary(pr, zh)})`;
+    if (pr.queue) parts.push(zh ? `等待：${pr.queue}` : `waiting: ${pr.queue}`);
+    if (pr.failure) parts.push(zh ? `失败于作业 ${pr.failure.job}${pr.failure.step ? `，步骤 ${pr.failure.step}` : ""}` : `failed at job ${pr.failure.job}${pr.failure.step ? `, step ${pr.failure.step}` : ""}`);
+    if (pr.reran) parts.push(zh ? "插件已重跑一次" : "the plugin reran it once");
+    if (pr.humanMerge) parts.push(zh ? `必须由人合并：${pr.humanMerge.join("；")}` : `a human must merge: ${pr.humanMerge.join("; ")}`);
+  }
+  parts.push(pr.url);
+  return parts.join(sep2);
+}
+var prLine = (title, pr, zh) => `${title}: ${prText(pr, zh)}`;
+
 // src/worker/store.ts
 import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
-import { mkdirSync as mkdirSync2 } from "node:fs";
-import { readdir as readdir2, readFile as readFile5, rename as rename2, unlink, writeFile as writeFile3 } from "node:fs/promises";
-import { join as join7 } from "node:path";
+import { mkdirSync as mkdirSync3 } from "node:fs";
+import { readdir as readdir2, readFile as readFile4, rename as rename2, unlink, writeFile as writeFile3 } from "node:fs/promises";
+import { join as join8 } from "node:path";
 var actors = new AsyncLocalStorage2();
 var asActor = (actor, work) => actors.run(actor, work);
 async function writeAtomic(file, text2) {
@@ -11141,7 +10878,7 @@ async function writeAtomic(file, text2) {
 var Store = class {
   constructor(dir) {
     this.dir = dir;
-    mkdirSync2(join7(dir, "runs"), { recursive: true });
+    mkdirSync3(join8(dir, "runs"), { recursive: true });
   }
   runs = /* @__PURE__ */ new Map();
   queues = /* @__PURE__ */ new Map();
@@ -11153,13 +10890,13 @@ var Store = class {
   load() {
     this.loaded ??= (async () => {
       try {
-        this.index = { leads: {}, members: {}, launches: {}, planners: {}, ...JSON.parse(await readFile5(join7(this.dir, "index.json"), "utf8")) };
+        this.index = { leads: {}, members: {}, launches: {}, planners: {}, ...JSON.parse(await readFile4(join8(this.dir, "index.json"), "utf8")) };
       } catch {
       }
-      for (const name2 of await readdir2(join7(this.dir, "runs")).catch(() => [])) {
+      for (const name2 of await readdir2(join8(this.dir, "runs")).catch(() => [])) {
         if (!name2.endsWith(".json")) continue;
         try {
-          const run2 = normalizeRun(JSON.parse(await readFile5(join7(this.dir, "runs", name2), "utf8")));
+          const run2 = normalizeRun(JSON.parse(await readFile4(join8(this.dir, "runs", name2), "utf8")));
           this.runs.set(run2.id, run2);
         } catch {
         }
@@ -11222,7 +10959,7 @@ var Store = class {
   async save(id) {
     const run2 = this.runs.get(id);
     if (!run2) return;
-    await writeAtomic(join7(this.dir, "runs", `${id}.json`), JSON.stringify(run2, null, 2) + "\n");
+    await writeAtomic(join8(this.dir, "runs", `${id}.json`), JSON.stringify(run2, null, 2) + "\n");
     this.onChange(id);
   }
   /** Forgets closed runs past the newest `keep`. */
@@ -11230,7 +10967,7 @@ var Store = class {
     const closed = [...this.runs.values()].filter((run2) => run2.status === "closed").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     for (const run2 of closed.slice(keep)) {
       this.runs.delete(run2.id);
-      await unlink(join7(this.dir, "runs", `${run2.id}.json`)).catch(() => void 0);
+      await unlink(join8(this.dir, "runs", `${run2.id}.json`)).catch(() => void 0);
     }
   }
   // ----- Sessions
@@ -11253,7 +10990,7 @@ var Store = class {
   updateIndex(change) {
     const next = this.indexQueue.catch(() => void 0).then(async () => {
       if (change(this.index) === false) return;
-      await writeAtomic(join7(this.dir, "index.json"), JSON.stringify(this.index, null, 2) + "\n");
+      await writeAtomic(join8(this.dir, "index.json"), JSON.stringify(this.index, null, 2) + "\n");
       this.onChange(null);
     });
     this.indexQueue = next;
@@ -11397,8 +11134,8 @@ var newLaunchId = () => `L${Math.floor(Math.random() * 4294967296).toString(16).
 // src/worker/collab.ts
 var BOARD_LIMIT = 24e3;
 var now = () => (/* @__PURE__ */ new Date()).toISOString();
-var ok2 = (text2, structuredContent) => ({ text: text2, ...structuredContent === void 0 ? {} : { structuredContent } });
-var fail2 = (text2) => ({ isError: true, text: text2 });
+var ok = (text2, structuredContent) => ({ text: text2, ...structuredContent === void 0 ? {} : { structuredContent } });
+var fail = (text2) => ({ isError: true, text: text2 });
 var key = (value) => value.trim().toLowerCase();
 var sleep = (ms, signal) => new Promise((resolve2) => {
   const timer = setTimeout(resolve2, ms);
@@ -11448,7 +11185,7 @@ async function userConfirmed(leadId, pending, quote) {
   const after = Date.parse(pending.at);
   const transcript = lead ? await claudeTranscript(lead.path, lead.agentSessionId) : null;
   if (transcript) {
-    const messages = transcript.filter((message) => message.role === "user").map((message) => ({ role: "user", text: message.text, seq: message.at }));
+    const messages = transcript.filter((message2) => message2.role === "user").map((message2) => ({ role: "user", text: message2.text, seq: message2.at }));
     if (confirmsBrief(messages, after, quote)) return true;
   }
   const screen = await orca().readTerminal(leadId, 400);
@@ -11650,7 +11387,7 @@ async function lastMessage(id) {
   const sessionId = orca().agents.get(id)?.sessionId ?? null;
   if (lead && sessionId && agent !== "omp") {
     const transcript = await claudeTranscript(lead.path, sessionId);
-    const last = transcript?.filter((message) => message.role === "assistant").at(-1)?.text;
+    const last = transcript?.filter((message2) => message2.role === "assistant").at(-1)?.text;
     if (last) return last;
   }
   const screen = lastReplyFromScreen(await orca().readTerminal(id, 300));
@@ -11922,12 +11659,12 @@ async function notReached(runId, agentId, dispatchedAt, missed) {
   });
 }
 var DISPATCH_MARGIN_MS = 3e3;
-async function finishIfCurrent(runId, seen, endedAt, outcome, message) {
+async function finishIfCurrent(runId, seen, endedAt, outcome, message2) {
   const after = await store.mutate(runId, (current) => {
     const member = memberOf(current, seen.agentId);
     if (!member || member.state !== "working" && member.state !== "attention" || member.dispatchedAt !== seen.dispatchedAt) return current;
     if (Date.parse(member.dispatchedAt) > endedAt - DISPATCH_MARGIN_MS) return current;
-    return finishMember(current, seen.agentId, outcome, message, now());
+    return finishMember(current, seen.agentId, outcome, message2, now());
   });
   const session = store.member(seen.agentId);
   const finished2 = memberOf(after, seen.agentId)?.state !== "working" && memberOf(after, seen.agentId)?.state !== "attention";
@@ -11952,9 +11689,9 @@ async function reconcile(runId) {
       if (dispatch2) {
         const settled = Orchestra.settled(dispatch2);
         if (settled.settled) {
-          const message = reports.get(member.agentId) ?? await lastMessage(member.agentId);
+          const message2 = reports.get(member.agentId) ?? await lastMessage(member.agentId);
           reports.delete(member.agentId);
-          await finishIfCurrent(runId, member, Date.now(), outcomeOf(dispatch2), message);
+          await finishIfCurrent(runId, member, Date.now(), outcomeOf(dispatch2), message2);
           continue;
         }
         const gone = /exit|unverifi/i.test(dispatch2.liveness ?? "");
@@ -11968,9 +11705,9 @@ async function reconcile(runId) {
           const turn = await memberTurnEnded(member.agentId, member);
           const ended = state2 === "done" || state2 === "waiting" ? turn.ended || stale : turn.ended;
           if (ended) {
-            const message = reports.get(member.agentId) ?? turn.text ?? await lastMessage(member.agentId);
+            const message2 = reports.get(member.agentId) ?? turn.text ?? await lastMessage(member.agentId);
             reports.delete(member.agentId);
-            await finishIfCurrent(runId, member, Date.now(), "completed", message);
+            await finishIfCurrent(runId, member, Date.now(), "completed", message2);
             continue;
           }
         }
@@ -11994,9 +11731,9 @@ async function reconcile(runId) {
     } else if (state === "done" || state === "waiting") {
       const turn = await memberTurnEnded(member.agentId, member);
       if (turn.ended || Date.now() - Date.parse(member.dispatchedAt) > 6e5) {
-        const message = reports.get(member.agentId) ?? turn.text ?? await lastMessage(member.agentId);
+        const message2 = reports.get(member.agentId) ?? turn.text ?? await lastMessage(member.agentId);
         reports.delete(member.agentId);
-        await finishIfCurrent(runId, member, Date.now(), "completed", message);
+        await finishIfCurrent(runId, member, Date.now(), "completed", message2);
       }
     } else if (member.state === "attention") {
       await store.mutate(runId, (current) => memberOf(current, member.agentId)?.state === "attention" ? updateMember(current, member.agentId, { state: "working" }, now()) : current);
@@ -12030,22 +11767,22 @@ async function onAgentStatus(payload) {
       if (orchestra?.governs(session)) dispatch2 = Orchestra.informative(await orchestra.show(session.dispatchId));
       if (dispatch2) {
         if (Orchestra.settled(dispatch2).settled) {
-          const message = reports.get(terminalId) ?? await lastMessage(terminalId);
+          const message2 = reports.get(terminalId) ?? await lastMessage(terminalId);
           reports.delete(terminalId);
-          await finishIfCurrent(run2.id, member, Date.now(), outcomeOf(dispatch2, payload.mainAgent), message);
+          await finishIfCurrent(run2.id, member, Date.now(), outcomeOf(dispatch2, payload.mainAgent), message2);
           await advance(run2.id);
         } else if (reports.has(terminalId)) {
-          const message = reports.get(terminalId);
+          const message2 = reports.get(terminalId);
           reports.delete(terminalId);
-          await finishIfCurrent(run2.id, member, Date.now(), "completed", message);
+          await finishIfCurrent(run2.id, member, Date.now(), "completed", message2);
           await advance(run2.id);
         }
       } else {
         const turn = await memberTurnEnded(terminalId, member);
         if (turn.ended) {
-          const message = reports.get(terminalId) ?? turn.text ?? await lastMessage(terminalId);
+          const message2 = reports.get(terminalId) ?? turn.text ?? await lastMessage(terminalId);
           reports.delete(terminalId);
-          await finishIfCurrent(run2.id, member, Date.now(), outcomeOf(null, payload.mainAgent), message);
+          await finishIfCurrent(run2.id, member, Date.now(), outcomeOf(null, payload.mainAgent), message2);
           await advance(run2.id);
         }
       }
@@ -12071,7 +11808,7 @@ async function finishPlanner(terminalId) {
     if (delay) await sleep(delay);
     const turn = await claudeTurn(job.root, orca().agents.get(terminalId)?.sessionId ?? null);
     if (turn.found && !(turn.ended && turn.endedAt >= since)) continue;
-    const parsed = parseTeam(await readFile6(join8(job.root, job.file), "utf8").catch(() => ""));
+    const parsed = parseTeam(await readFile5(join9(job.root, job.file), "utf8").catch(() => ""));
     await store.setPlanner({ ...job, status: parsed.ok ? "done" : "failed", errors: parsed.ok ? [] : parsed.errors, endedAt: now() });
     if (parsed.ok) {
       const workspaces = await orca().listWorkspaces().catch(() => []);
@@ -12109,10 +11846,10 @@ var failures = /* @__PURE__ */ new Map();
 var rerunAt = /* @__PURE__ */ new Map();
 var nullReads = /* @__PURE__ */ new Map();
 var tellingCi = /* @__PURE__ */ new Set();
-function logOnce(key2, message) {
-  if (loggedProblems.has(`${key2}:${message}`)) return;
-  loggedProblems.add(`${key2}:${message}`);
-  orca().orca.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`);
+function logOnce(key2, message2) {
+  if (loggedProblems.has(`${key2}:${message2}`)) return;
+  loggedProblems.add(`${key2}:${message2}`);
+  orca().orca.log(`${PLUGIN_MESSAGE_PREFIX} ${message2}`);
 }
 var remoteOfBase = (base) => base.indexOf("/") > 0 ? base.slice(0, base.indexOf("/")) : "origin";
 var runOfMember = (member) => store.allRuns().filter((run2) => run2.leadAgentId === member.leadTerminalId && memberOf(run2, member.terminalId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
@@ -12304,18 +12041,18 @@ async function followMember(seen, box) {
 }
 async function noteCiFailure(member, error2, logKey = member.terminalId) {
   const kind = error2 instanceof GhError ? error2.reason : "gh-failed";
-  const message = error2 instanceof Error ? error2.message : String(error2);
-  logOnce(logKey, `CI of ${member.title}: ${message}`);
+  const message2 = error2 instanceof Error ? error2.message : String(error2);
+  logOnce(logKey, `CI of ${member.title}: ${message2}`);
   const before = failures.get(member.terminalId);
-  const count = before?.message === message ? before.count + 1 : 1;
-  failures.set(member.terminalId, { message, count });
-  const lasting = kind !== "gh-failed" || PERSISTENT_ERROR.test(message) && !RATE_LIMIT.test(message);
+  const count = before?.message === message2 ? before.count + 1 : 1;
+  failures.set(member.terminalId, { message: message2, count });
+  const lasting = kind !== "gh-failed" || PERSISTENT_ERROR.test(message2) && !RATE_LIMIT.test(message2);
   if (!lasting && count < CI_REPEATS) return;
   const lastTold = store.member(member.terminalId)?.ciTold?.[kind];
   const quiet = !!lastTold && Date.now() - Date.parse(lastTold) < TOLD_COOLDOWN_MS;
   await store.updateCiError(member.terminalId, (current) => {
-    if (current && current.kind === kind) return current.message === message ? current : { ...current, message };
-    return { kind, message, since: now(), ...quiet ? { told: true } : {} };
+    if (current && current.kind === kind) return current.message === message2 ? current : { ...current, message: message2 };
+    return { kind, message: message2, since: now(), ...quiet ? { told: true } : {} };
   });
 }
 async function clearCiError(member) {
@@ -12634,7 +12371,7 @@ function buildTools(lang) {
   const memberReadsOne = `${MEMBER_TOOLS.read} '{"task":"T1"}'`;
   const oneTask = (run2, id) => {
     const task = taskOf(run2, id);
-    return task ? ok2(taskDetail(run2, task, lang)) : fail2(tr(`There is no task ${id}. Tasks: ${run2.tasks.map((entry) => entry.id).join(", ") || "none"}.`, `没有任务 ${id}。现有任务：${run2.tasks.map((entry) => entry.id).join(", ") || "无"}。`));
+    return task ? ok(taskDetail(run2, task, lang)) : fail(tr(`There is no task ${id}. Tasks: ${run2.tasks.map((entry) => entry.id).join(", ") || "none"}.`, `没有任务 ${id}。现有任务：${run2.tasks.map((entry) => entry.id).join(", ") || "无"}。`));
   };
   const resultsText = (run2) => {
     if (run2.mode === "team") {
@@ -12659,7 +12396,7 @@ function buildTools(lang) {
       const ctx = await leadContext(agent);
       const run2 = store.leadRun(agent.id, false);
       const source = ctx.locked ? tr(" (auto settled on it; locked for this session)", "（自动模式已确定，本会话锁定）") : ctx.override ? tr(` (switched by the user for this session; the team file says ${ctx.team.mode})`, `（用户为本会话切换；团队文件设置为 ${modeName(ctx.team.mode)}）`) : tr(" (from the team file)", "（来自团队文件）");
-      return leadMail(agent.id, ok2([
+      return leadMail(agent.id, ok([
         tr(`Team file: ${ctx.file}`, `团队文件：${ctx.file}`) + (ctx.team.goal.trim() ? tr(` · goal: ${ctx.team.goal.trim()}`, ` · 目标：${ctx.team.goal.trim()}`) : ""),
         tr(`Mode: ${ctx.effective}${source}.`, `模式：${modeName(ctx.effective)}${source}。`),
         MODE_HINT[ctx.effective],
@@ -12687,26 +12424,26 @@ function buildTools(lang) {
     }),
     async execute({ name: name2, candidate, instructions, folders, remove }, { agent }) {
       const ctx = await leadContext(agent);
-      if (!ctx.team.candidates.length) return fail2(tr(`This team has no candidate members, so it uses its fixed roles: ${ctx.team.roles.map((role2) => role2.name).join(", ")}.`, `这个团队没有候选成员，只用固定角色：${ctx.team.roles.map((role2) => role2.name).join(", ")}。`));
+      if (!ctx.team.candidates.length) return fail(tr(`This team has no candidate members, so it uses its fixed roles: ${ctx.team.roles.map((role2) => role2.name).join(", ")}.`, `这个团队没有候选成员，只用固定角色：${ctx.team.roles.map((role2) => role2.name).join(", ")}。`));
       const roleName = name2.trim();
-      if (RESERVED.has(key(roleName))) return fail2(tr(`"${roleName}" is reserved; pick another name.`, `「${roleName}」是保留名，请换一个。`));
-      if (ctx.team.roles.some((role2) => key(role2.name) === key(roleName))) return fail2(tr(`"${roleName}" is a fixed role of the team; pick another name.`, `「${roleName}」是团队的固定角色，请换一个名字。`));
-      if (ctx.team.candidates.some((entry) => key(entry.name) === key(roleName))) return fail2(tr(`"${roleName}" is a candidate's name, not a job; name the role after its job, such as api or tester.`, `「${roleName}」是候选成员的名字，不是岗位；请按岗位给角色起名，例如 api 或 tester。`));
+      if (RESERVED.has(key(roleName))) return fail(tr(`"${roleName}" is reserved; pick another name.`, `「${roleName}」是保留名，请换一个。`));
+      if (ctx.team.roles.some((role2) => key(role2.name) === key(roleName))) return fail(tr(`"${roleName}" is a fixed role of the team; pick another name.`, `「${roleName}」是团队的固定角色，请换一个名字。`));
+      if (ctx.team.candidates.some((entry) => key(entry.name) === key(roleName))) return fail(tr(`"${roleName}" is a candidate's name, not a job; name the role after its job, such as api or tester.`, `「${roleName}」是候选成员的名字，不是岗位；请按岗位给角色起名，例如 api 或 tester。`));
       const existing = ctx.sessionRoles.find((role2) => key(role2.name) === key(roleName));
       const active = store.leadRun(agent.id, true);
       const busy3 = active?.members.some((member) => !member.retired && key(member.role) === key(roleName) && (member.state === "working" || member.state === "attention"));
       if (remove) {
-        if (!existing) return fail2(tr(`There is no role "${roleName}" you formed.`, `你没有建过角色「${roleName}」。`));
-        if (busy3) return fail2(tr(`A member of ${roleName} is still working: end your turn, and change the role once the plugin tells you it reported.`, `${roleName} 的成员还在工作：先结束你的回合，插件告诉你它已汇报后再修改这个角色。`));
+        if (!existing) return fail(tr(`There is no role "${roleName}" you formed.`, `你没有建过角色「${roleName}」。`));
+        if (busy3) return fail(tr(`A member of ${roleName} is still working: end your turn, and change the role once the plugin tells you it reported.`, `${roleName} 的成员还在工作：先结束你的回合，插件告诉你它已汇报后再修改这个角色。`));
         await store.setSessionRoles(agent.id, ctx.sessionRoles.filter((role2) => role2 !== existing));
         if (active) await store.mutate(active.id, (current) => retireRole(current, roleName, now()));
-        return leadMail(agent.id, ok2(tr(`Removed ${roleName}.`, `已删除 ${roleName}。`)));
+        return leadMail(agent.id, ok(tr(`Removed ${roleName}.`, `已删除 ${roleName}。`)));
       }
       const pick2 = candidate ? ctx.team.candidates.find((entry) => key(entry.name) === key(candidate)) : existing ? ctx.team.candidates.find((entry) => key(entry.name) === key(existing.candidate)) : void 0;
       const list = ctx.team.candidates.map((entry) => `${entry.name} (${runtimeLabel(entry)})`).join(", ");
-      if (!pick2) return fail2(candidate ? tr(`There is no candidate "${candidate}". Candidates: ${list}.`, `没有候选成员「${candidate}」。候选成员：${list}。`) : tr(`Pick a candidate for the new role. Candidates: ${list}.`, `请为新角色选择一个候选成员。候选成员：${list}。`));
+      if (!pick2) return fail(candidate ? tr(`There is no candidate "${candidate}". Candidates: ${list}.`, `没有候选成员「${candidate}」。候选成员：${list}。`) : tr(`Pick a candidate for the new role. Candidates: ${list}.`, `请为新角色选择一个候选成员。候选成员：${list}。`));
       const moved = existing !== void 0 && (existing.agent !== pick2.agent || existing.model !== pick2.model || existing.effort !== pick2.effort);
-      if (moved && busy3) return fail2(tr(`A member of ${roleName} is still working on ${existing.candidate}: end your turn, and change it once the plugin tells you it reported.`, `${roleName} 的成员还在 ${existing.candidate} 上工作：先结束你的回合，插件告诉你它已汇报后再修改。`));
+      if (moved && busy3) return fail(tr(`A member of ${roleName} is still working on ${existing.candidate}: end your turn, and change it once the plugin tells you it reported.`, `${roleName} 的成员还在 ${existing.candidate} 上工作：先结束你的回合，插件告诉你它已汇报后再修改。`));
       const role = {
         name: existing?.name ?? roleName,
         candidate: pick2.name,
@@ -12723,7 +12460,7 @@ function buildTools(lang) {
         await advance(active.id);
       }
       const where = `${pick2.name} (${runtimeLabel(pick2)})`;
-      return leadMail(agent.id, ok2(tr(
+      return leadMail(agent.id, ok(tr(
         `${existing ? "Updated" : "Formed"} ${role.name} on ${where}${role.folders.length ? `, folders ${role.folders.join(", ")}` : ""}.${moved ? " Its earlier member is retired." : ""}`,
         `已${existing ? "更新" : "建立"}角色 ${role.name}，运行在 ${where}${role.folders.length ? `，文件夹 ${role.folders.join(", ")}` : ""}。${moved ? "它之前的成员已退役。" : ""}`
       )));
@@ -12751,9 +12488,9 @@ function buildTools(lang) {
     }),
     async execute({ tasks, title, reason }, { agent }) {
       const ctx = await leadContext(agent);
-      if (!allowsMode(ctx.effective, "delegation")) return fail2(refusal(ctx));
+      if (!allowsMode(ctx.effective, "delegation")) return fail(refusal(ctx));
       const resolved = jobRoles(ctx, tasks);
-      if (typeof resolved === "string") return fail2(resolved);
+      if (typeof resolved === "string") return fail(resolved);
       const misplaced = tasks.flatMap((entry, index) => {
         const at = `${tr("Task", "任务")} ${index + 1} (${entry.role})`;
         if (!entry.worktree && (entry.base !== void 0 || entry.issue !== void 0)) return [tr(`${at}: base and issue go with a worktree; give it a worktree name, or drop them.`, `${at}：base 和 issue 要和 worktree 一起使用；请填 worktree 名，或去掉它们。`)];
@@ -12761,7 +12498,7 @@ function buildTools(lang) {
         if (entry.worktree && entry.base === void 0) return [tr(`${at}: a worktree needs base, the branch its PR merges into (such as origin/main, or fork/main in a fork). Ask the user if you don't know it.`, `${at}：worktree 需要 base，即它的 PR 要合并进的分支（例如 origin/main；在 fork 中是 fork/main）。不确定就问用户。`)];
         return [];
       });
-      if (misplaced.length) return fail2(misplaced.join("\n"));
+      if (misplaced.length) return fail(misplaced.join("\n"));
       const units = [];
       const byRole = /* @__PURE__ */ new Map();
       const refused = [];
@@ -12793,16 +12530,16 @@ function buildTools(lang) {
           units.push(fresh);
         }
       }
-      if (!units.length) return fail2(refused.join("\n"));
+      if (!units.length) return fail(refused.join("\n"));
       let run2 = store.leadRun(agent.id, true);
       if (run2 && run2.mode !== "delegation") {
         const blocked = await closeActive(agent.id, lang);
-        if (blocked) return fail2(blocked);
+        if (blocked) return fail(blocked);
         run2 = void 0;
       }
       if (run2) {
         const busy3 = [...byRole.values()].filter((group) => run2.members.some((member) => key(member.role) === key(group.spec.name) && !store.member(member.agentId)?.worktree && (member.state === "working" || member.state === "attention")));
-        if (busy3.length) return fail2(tr(`${busy3.map((group) => group.spec.name).join(", ")} still work on run ${run2.id}: end your turn until they report (the plugin tells you), or use ${L.send} to change their task.`, `${busy3.map((group) => group.spec.name).join(", ")} 还在运行 ${run2.id} 中工作：先结束你的回合等它们汇报（插件会通知你），或用 ${L.send} 修改它们的任务。`));
+        if (busy3.length) return fail(tr(`${busy3.map((group) => group.spec.name).join(", ")} still work on run ${run2.id}: end your turn until they report (the plugin tells you), or use ${L.send} to change their task.`, `${busy3.map((group) => group.spec.name).join(", ")} 还在运行 ${run2.id} 中工作：先结束你的回合等它们汇报（插件会通知你），或用 ${L.send} 修改它们的任务。`));
       }
       const liveClaims = (run2?.members ?? []).flatMap((member) => {
         const tree = member.state === "working" || member.state === "attention" ? store.member(member.agentId)?.worktree : void 0;
@@ -12853,7 +12590,7 @@ ${task}` : task), lang, made);
           lines.push(`- ${spec.name}: ${tr("not started", "未启动")}: ${error2 instanceof Error ? error2.message : String(error2)}${kept}`);
         }
       }
-      return ok2([
+      return ok([
         tr(`Delegation run ${run2.id} "${run2.title}", batch ${run2.round}:`, `委派运行 ${run2.id}「${run2.title}」，第 ${run2.round} 批：`),
         ...lines,
         ...warnings.length ? ["", tr("Warnings:", "注意："), ...warnings.map((warning) => `- ${warning}`)] : [],
@@ -12895,22 +12632,22 @@ ${task}` : task), lang, made);
     }),
     async execute({ brief, tasks, roles, rounds, planApproval, reason }, { agent }) {
       const ctx = await leadContext(agent);
-      if (!allowsMode(ctx.effective, "team")) return fail2(refusal(ctx));
+      if (!allowsMode(ctx.effective, "team")) return fail(refusal(ctx));
       const plan2 = (tasks ?? []).map((task) => ({ title: task.title, detail: task.detail, role: task.role?.trim() || null, after: (task.after ?? []).map(String), files: task.files }));
       const asks = [...(tasks ?? []).filter((task) => task.role?.trim()).map((task) => ({ role: task.role, candidate: task.candidate })), ...(roles ?? []).map((role) => ({ role }))];
       const resolved = jobRoles(ctx, asks);
-      if (typeof resolved === "string") return fail2(resolved);
+      if (typeof resolved === "string") return fail(resolved);
       const specs = teamSpecs(resolved.ctx, roles, plan2);
-      if (typeof specs === "string") return fail2(specs);
+      if (typeof specs === "string") return fail(specs);
       const check = addTasks(createRun({ id: "R0", leadAgentId: agent.id, workspaceId: ctx.workspaceId, mode: "team", title: "check", language: lang, now: now() }), plan2, "lead", now());
-      if (check.errors.length) return fail2(`${tr("The task plan has problems:", "任务计划有问题：")}
+      if (check.errors.length) return fail(`${tr("The task plan has problems:", "任务计划有问题：")}
 ${check.errors.map((error2) => `- ${error2}`).join("\n")}`);
       const tail = await orca().readTerminal(agent.id, 400);
       const recorded = { title: brief.title.trim(), goal: brief.goal.trim(), requirements: brief.requirements, acceptance: brief.acceptance, constraints: brief.constraints, outOfScope: brief.outOfScope };
       const pending = { brief: recorded, roles: specs.map((spec) => spec.name), rounds: rounds ?? DEFAULT_TEAM_ROUNDS, reason: reason?.trim() ?? "", tasks: plan2, planApproval: planApproval === true, seq: 0, at: now(), transcript: tail };
       if (resolved.formed.length) await store.setSessionRoles(agent.id, resolved.ctx.sessionRoles);
       await store.setPendingBrief(agent.id, pending);
-      return ok2([
+      return ok([
         tr("Brief recorded. Show it to the user as below, with the task plan and the roles taking part, ask them to confirm or correct it, and end your turn. Don't start members yet.", "需求简报已记录。请把下面的简报、任务计划和参与角色展示给用户，请对方确认或修改，然后结束本轮。先不要启动成员。"),
         "",
         briefText({ ...recorded, userConfirmation: "" }, lang),
@@ -12936,20 +12673,20 @@ ${check.errors.map((error2) => `- ${error2}`).join("\n")}`);
     }),
     async execute({ userConfirmation }, { agent }) {
       const ctx = await leadContext(agent);
-      if (!allowsMode(ctx.effective, "team")) return fail2(refusal(ctx));
+      if (!allowsMode(ctx.effective, "team")) return fail(refusal(ctx));
       const pending = store.pendingBrief(agent.id);
-      if (!pending) return fail2(tr(`No brief is recorded. Finish intake: run ${L.brief} with the brief and task plan, show them to the user and end your turn; start the team after they confirm.`, `还没有记录需求简报。请先完成需求对接：用 ${L.brief} 记录简报和任务计划，展示给用户并结束本轮；用户确认后再启动团队。`));
+      if (!pending) return fail(tr(`No brief is recorded. Finish intake: run ${L.brief} with the brief and task plan, show them to the user and end your turn; start the team after they confirm.`, `还没有记录需求简报。请先完成需求对接：用 ${L.brief} 记录简报和任务计划，展示给用户并结束本轮；用户确认后再启动团队。`));
       if (!await userConfirmed(agent.id, pending, userConfirmation)) {
-        return fail2(tr(
+        return fail(tr(
           `userConfirmation must quote the user's reply to the brief recorded with ${L.brief}: a message they sent after you showed it. It does not match one. Show the user the brief, end your turn, and call this tool once they confirm. A request, or anything said before the brief, cannot confirm it.`,
           `userConfirmation 必须引用用户对 ${L.brief} 所记录简报的回复，也就是你展示简报之后用户发的消息，现在对不上。请把简报展示给用户并结束本轮，等用户确认后再调用。需求本身或简报之前说的话都不能算确认。`
         ));
       }
       const tasks = pending.tasks ?? [];
       const specs = teamSpecs(ctx, pending.roles, tasks);
-      if (typeof specs === "string") return fail2(`${specs} ${tr(`Record the brief again with ${L.brief}.`, `请用 ${L.brief} 重新记录简报。`)}`);
+      if (typeof specs === "string") return fail(`${specs} ${tr(`Record the brief again with ${L.brief}.`, `请用 ${L.brief} 重新记录简报。`)}`);
       const blocked = await closeActive(agent.id, lang);
-      if (blocked) return fail2(blocked);
+      if (blocked) return fail(blocked);
       await lockIfAuto(ctx, agent.id, "team");
       const full = { ...pending.brief, userConfirmation: userConfirmation.trim() };
       let run2 = await store.create(createRun({ id: store.newId(), leadAgentId: agent.id, workspaceId: ctx.workspaceId, mode: "team", title: full.title, reason: pending.reason, rounds: pending.rounds, brief: full, planApproval: pending.planApproval, language: lang, now: now() }));
@@ -12980,7 +12717,7 @@ ${check.errors.map((error2) => `- ${error2}`).join("\n")}`);
       } finally {
         for (const lock of locks) staffing.delete(lock);
       }
-      return ok2([
+      return ok([
         tr(`Team run ${run2.id} "${run2.title}" started, ${run2.rounds} round${run2.rounds === 1 ? "" : "s"}${run2.planApproval ? ", plans need your approval" : ""}. The brief is post #1 on the board.`, `团队运行 ${run2.id}「${run2.title}」已启动，共 ${run2.rounds} 轮${run2.planApproval ? "，计划需要你审批" : ""}。简报是黑板上的第 1 条帖子。`),
         ...lines,
         "",
@@ -13025,13 +12762,13 @@ ${check.errors.map((error2) => `- ${error2}`).join("\n")}`);
     async execute({ add, update, review: review2 }, { agent }) {
       const ctx = await leadContext(agent);
       const run2 = leadTeamRun(agent.id);
-      if (!run2 || run2.status !== "active") return fail2(tr(`There is no team run in progress. Start one with ${L.kickoff} after intake.`, `没有进行中的团队运行。完成需求对接后用 ${L.kickoff} 启动。`));
+      if (!run2 || run2.status !== "active") return fail(tr(`There is no team run in progress. Start one with ${L.kickoff} after intake.`, `没有进行中的团队运行。完成需求对接后用 ${L.kickoff} 启动。`));
       const anyone = (role) => key(role) === "anyone" || role.trim() === "任何人";
       const named = [...add ?? [], ...update ?? []].filter((entry) => typeof entry.role === "string" && entry.role.trim() !== "" && !anyone(entry.role));
       const resolved = jobRoles(ctx, named);
-      if (typeof resolved === "string") return fail2(resolved);
+      if (typeof resolved === "string") return fail(resolved);
       const helperRole = named.find((entry) => roleSpec(resolved.ctx, entry.role)?.name === HELPER);
-      if (helperRole) return fail2(unknownRole(ctx, helperRole.role));
+      if (helperRole) return fail(unknownRole(ctx, helperRole.role));
       if (resolved.formed.length) await store.setSessionRoles(agent.id, resolved.ctx.sessionRoles);
       const roleName = (role) => roleSpec(resolved.ctx, role)?.name ?? role;
       const errors = [];
@@ -13069,7 +12806,7 @@ ${check.errors.map((error2) => `- ${error2}`).join("\n")}`);
       });
       await advance(run2.id);
       const latest = store.get(run2.id);
-      return leadMail(agent.id, ok2([
+      return leadMail(agent.id, ok([
         errors.length ? `${tr("Some changes were not made:", "部分修改没有完成：")}
 ${errors.map((error2) => `- ${error2}`).join("\n")}
 ` : tr("Done.", "已完成。"),
@@ -13090,16 +12827,16 @@ ${errors.map((error2) => `- ${error2}`).join("\n")}
       message: string2().min(1),
       roles: array(string2().min(1)).optional().describe(tr("Only these roles; every member of the run when omitted", "只发给这些角色；不填则发给本次运行的所有成员"))
     }),
-    async execute({ message, roles }, { agent }) {
+    async execute({ message: message2, roles }, { agent }) {
       await leadContext(agent);
       const run2 = leadTeamRun(agent.id);
-      if (!run2) return fail2(tr(`There is no team run. Start one with ${L.kickoff} after intake.`, `没有团队运行。完成需求对接后用 ${L.kickoff} 启动。`));
+      if (!run2) return fail(tr(`There is no team run. Start one with ${L.kickoff} after intake.`, `没有团队运行。完成需求对接后用 ${L.kickoff} 启动。`));
       const wanted = roles?.length ? new Set(roles.map(key)) : null;
       const targets = run2.members.filter((member) => member.state !== "failed" && !member.retired && (!wanted || wanted.has(key(member.role))));
-      if (!targets.length) return fail2(tr(`No member of run ${run2.id} matches ${roles?.join(", ")}.`, `运行 ${run2.id} 中没有成员匹配 ${roles?.join(", ")}。`));
+      if (!targets.length) return fail(tr(`No member of run ${run2.id} matches ${roles?.join(", ")}.`, `运行 ${run2.id} 中没有成员匹配 ${roles?.join(", ")}。`));
       let posted = 0;
       let next = await store.mutate(run2.id, (current) => {
-        const result = addPost({ ...current, status: "active" }, { author: "lead", agentId: agent.id, kind: "note", text: message, to: roles?.length ? roles : [TO_ALL], files: [] }, now());
+        const result = addPost({ ...current, status: "active" }, { author: "lead", agentId: agent.id, kind: "note", text: message2, to: roles?.length ? roles : [TO_ALL], files: [] }, now());
         posted = result.post.seq;
         return result.run;
       });
@@ -13112,7 +12849,7 @@ ${errors.map((error2) => `- ${error2}`).join("\n")}
         next = await store.mutate(run2.id, (current) => markInbox(wakeMembers(current, [member.agentId], now()), member.agentId, Math.max(posted, unread.at(-1)?.seq ?? 0), now()));
       }
       const running = targets.filter((member) => !idle.includes(member));
-      return leadMail(agent.id, ok2([
+      return leadMail(agent.id, ok([
         tr(`Posted on the board of run ${run2.id} (round ${next.round} of ${next.rounds}).`, `已发到运行 ${run2.id} 的黑板（第 ${next.round}/${next.rounds} 轮）。`),
         idle.length ? tr(`Sent to: ${idle.map((member) => member.title).join(", ")}.`, `已发给：${idle.map((member) => member.title).join(", ")}。`) : "",
         running.length ? tr(`Still working, it reaches them with their next tool result: ${running.map((member) => member.title).join(", ")}.`, `仍在工作的成员会在下一次工具返回中收到：${running.map((member) => member.title).join(", ")}。`) : "",
@@ -13132,40 +12869,40 @@ ${errors.map((error2) => `- ${error2}`).join("\n")}
       agentId: string2().optional().describe(tr("The member's agent id, when several members share a role", "成员的 agent id（多个成员共用一个角色时）")),
       message: string2().min(1)
     }),
-    async execute({ role, agentId, message }, { agent }) {
+    async execute({ role, agentId, message: message2 }, { agent }) {
       const ctx = await leadContext(agent);
       const run2 = store.leadRun(agent.id, false);
-      if (!run2) return fail2(tr(`There is no run yet. Use ${L.delegate} or ${L.kickoff}.`, `还没有运行。请用 ${L.delegate} 或 ${L.kickoff}。`));
+      if (!run2) return fail(tr(`There is no run yet. Use ${L.delegate} or ${L.kickoff}.`, `还没有运行。请用 ${L.delegate} 或 ${L.kickoff}。`));
       const member = agentId ? memberOf(run2, agentId) : [...run2.members].reverse().find((entry) => role !== void 0 && key(entry.role) === key(role) && !entry.retired);
-      if (!member) return fail2(tr(`No member of run ${run2.id} matches ${agentId ?? role ?? "(no role or agentId given)"}. Members: ${run2.members.map((entry) => memberName(entry)).join(", ")}.`, `运行 ${run2.id} 中没有成员匹配 ${agentId ?? role ?? "（未给出 role 或 agentId）"}。成员：${run2.members.map((entry) => memberName(entry, true)).join(", ")}。`));
-      if (!await isIdleAgent(member.agentId, ctx.lead.workspaceId)) return fail2(tr(`${member.title} is still working: end your turn and send it once it has reported (the plugin tells you), so the message doesn't interrupt it. In team mode, a board post reaches it in its next command output.`, `${member.title} 还在工作：先结束你的回合，等它汇报后再发（插件会通知你），以免打断它。团队模式下，黑板帖子会在它下一次命令输出中送达。`));
+      if (!member) return fail(tr(`No member of run ${run2.id} matches ${agentId ?? role ?? "(no role or agentId given)"}. Members: ${run2.members.map((entry) => memberName(entry)).join(", ")}.`, `运行 ${run2.id} 中没有成员匹配 ${agentId ?? role ?? "（未给出 role 或 agentId）"}。成员：${run2.members.map((entry) => memberName(entry, true)).join(", ")}。`));
+      if (!await isIdleAgent(member.agentId, ctx.lead.workspaceId)) return fail(tr(`${member.title} is still working: end your turn and send it once it has reported (the plugin tells you), so the message doesn't interrupt it. In team mode, a board post reaches it in its next command output.`, `${member.title} 还在工作：先结束你的回合，等它汇报后再发（插件会通知你），以免打断它。团队模式下，黑板帖子会在它下一次命令输出中送达。`));
       const spec = roleSpec(ctx, member.role);
       const header = spec ? headerFor(spec, run2.language) : "";
       const MP = promptsFor(run2.language);
       if (run2.mode === "team") {
         let posted = 0;
         const withPost = await store.mutate(run2.id, (current) => {
-          const result = addPost({ ...current, status: "active" }, { author: "lead", agentId: agent.id, kind: "note", text: message, to: [member.title], files: [] }, now());
+          const result = addPost({ ...current, status: "active" }, { author: "lead", agentId: agent.id, kind: "note", text: message2, to: [member.title], files: [] }, now());
           posted = result.post.seq;
           return result.run;
         });
         const unread = inboxOf(withPost, member.agentId);
         const sent = await sendIfIdle(member.agentId, MP.mentionPrompt(withPost, unread)).catch(() => false);
-        if (!sent) return leadMail(agent.id, fail2(tr(`${member.title} just started working; it gets your message with its next tool result.`, `${member.title} 刚开始工作，会在下一次工具返回中收到你的消息。`)));
+        if (!sent) return leadMail(agent.id, fail(tr(`${member.title} just started working; it gets your message with its next tool result.`, `${member.title} 刚开始工作，会在下一次工具返回中收到你的消息。`)));
         await store.mutate(run2.id, (current) => markInbox(wakeMembers(current, [member.agentId], now()), member.agentId, Math.max(posted, unread.at(-1)?.seq ?? 0), now()));
       } else {
         const sent = await sendIfIdle(member.agentId, MP.delegationTaskPrompt(run2, header ? `${header}
 
-${message}` : message)).catch(() => false);
-        if (!sent) return leadMail(agent.id, fail2(tr(`${member.title} just started working: end your turn and send it once it has reported.`, `${member.title} 刚开始工作：先结束你的回合，等它汇报后再发。`)));
+${message2}` : message2)).catch(() => false);
+        if (!sent) return leadMail(agent.id, fail(tr(`${member.title} just started working: end your turn and send it once it has reported.`, `${member.title} 刚开始工作：先结束你的回合，等它汇报后再发。`)));
         await store.mutate(run2.id, (current) => {
           const batch = startBatch({ ...current, status: "active" }, now());
-          const opened = addBatch(batch, { title: excerpt(message.split("\n").find((line) => line.trim()) ?? message, 60), reason: "", warnings: [], followUp: true }, now());
-          return mirrorTask(updateMember(opened, member.agentId, { state: "working", collected: false, task: message, dispatchedAt: now() }, now()), member.role, member.agentId, member.title, message);
+          const opened = addBatch(batch, { title: excerpt(message2.split("\n").find((line) => line.trim()) ?? message2, 60), reason: "", warnings: [], followUp: true }, now());
+          return mirrorTask(updateMember(opened, member.agentId, { state: "working", collected: false, task: message2, dispatchedAt: now() }, now()), member.role, member.agentId, member.title, message2);
         });
         if (spec) await store.log(run2.id, [contextEvent(member.agentId, spec, true, member.title)]);
       }
-      return leadMail(agent.id, ok2(tr(`Sent to ${member.title}. End your turn; the plugin messages you when it reports.`, `已发给 ${member.title}。结束你的回合；它汇报后插件会给你发消息。`)));
+      return leadMail(agent.id, ok(tr(`Sent to ${member.title}. End your turn; the plugin messages you when it reports.`, `已发给 ${member.title}。结束你的回合；它汇报后插件会给你发消息。`)));
     }
   });
   const waitTool = defineTool({
@@ -13180,7 +12917,7 @@ ${message}` : message)).catch(() => false);
     async execute(_input, { agent }) {
       const ctx = await leadContext(agent);
       const first = store.leadRun(agent.id, false);
-      if (!first) return fail2(tr(`There is no run yet. Use ${L.delegate} or ${L.kickoff}.`, `还没有运行。请用 ${L.delegate} 或 ${L.kickoff}。`));
+      if (!first) return fail(tr(`There is no run yet. Use ${L.delegate} or ${L.kickoff}.`, `还没有运行。请用 ${L.delegate} 或 ${L.kickoff}。`));
       if (first.members.some((member) => member.state === "working" || member.state === "attention")) await reconcile(first.id).catch((error2) => console.error(`[atelier] reconcile ${first.id} failed`, error2));
       const finished2 = (run3) => runFinished(run3) && !isStaffing(run3.id) && (run3.mode !== "team" || !staffableRoles(ctx, run3).length);
       const run2 = store.get(first.id);
@@ -13191,7 +12928,7 @@ ${message}` : message)).catch(() => false);
       const stalled = promptsFor(lang).stalledLine(run2);
       const head = final ? run2.mode === "team" ? tr("The team run has finished. Check the done tasks against the brief's acceptance criteria, send back what misses them, and report to the user.", "团队运行已结束。请对照简报的验收标准检查已完成的任务，把不达标的打回，然后向用户汇报。") + (stalled ? `
 ${stalled}` : "") : tr("Every member has finished.", "所有成员都已完成。") : pendingPlans(run2).length ? tr(`Plans wait for your approval: review them with ${L.tasks}, then end your turn.`, `有计划等你审批：用 ${L.tasks} 审批，然后结束你的回合。`) : run2.members.some((member) => member.state === "attention") ? tr(`A member needs the user (a permission prompt or an error): tell the user which one. ${endTurn}`, `有成员需要用户处理（权限请求或出错）：告诉用户是哪一个。${endTurn}`) : tr(`Members are still working. ${endTurn}`, `成员还在工作。${endTurn}`);
-      return leadMail(agent.id, ok2(`${head}
+      return leadMail(agent.id, ok(`${head}
 
 ${text2}`, { runId: run2.id, final, members: run2.members.map(({ role, title, state }) => ({ role, title, state })) }));
     }
@@ -13207,11 +12944,11 @@ ${text2}`, { runId: run2.id, final, members: run2.members.map(({ role, title, st
     async execute({ since, task }, { agent }) {
       await leadContext(agent);
       const run2 = leadTeamRun(agent.id);
-      if (!run2) return fail2(tr("There is no team run.", "没有团队运行。"));
+      if (!run2) return fail(tr("There is no team run.", "没有团队运行。"));
       if (task) return leadMail(agent.id, oneTask(run2, task));
       const page = boardPage(run2, since ?? 0, BOARD_LIMIT);
       await store.mutate(run2.id, (current) => ({ ...current, leadReadSeq: Math.max(current.leadReadSeq, page.lastSeq) }));
-      return leadMail(agent.id, ok2(`${runSummary(run2, leadReadsOne)}
+      return leadMail(agent.id, ok(`${runSummary(run2, leadReadsOne)}
 
 ${page.text}`));
     }
@@ -13232,9 +12969,9 @@ ${page.text}`));
       const archiveMembers = closeMembers ?? legacyArchive;
       await leadContext(agent);
       const run2 = store.leadRun(agent.id, true);
-      if (!run2) return ok2(tr("No run is in progress.", "没有进行中的运行。"));
+      if (!run2) return ok(tr("No run is in progress.", "没有进行中的运行。"));
       const working = workingMembers(run2);
-      if (working.length) return fail2(tr(`${working.map((member) => member.title).join(", ")} still work: end your turn until they report (the plugin tells you).`, `${working.map((member) => member.title).join(", ")} 还在工作：先结束你的回合，等它们汇报（插件会通知你）。`));
+      if (working.length) return fail(tr(`${working.map((member) => member.title).join(", ")} still work: end your turn until they report (the plugin tells you).`, `${working.map((member) => member.title).join(", ")} 还在工作：先结束你的回合，等它们汇报（插件会通知你）。`));
       await store.mutate(run2.id, (current) => {
         const noted = note?.trim() && current.mode === "team" ? addPost(current, { author: "lead", agentId: agent.id, kind: "note", text: note.trim(), to: [], files: [] }, now()).run : current;
         return { ...noted, status: "closed", claims: [], updatedAt: now() };
@@ -13258,7 +12995,7 @@ ${page.text}`));
       const open2 = run2.tasks.filter((task) => task.state === "todo" || task.state === "doing");
       const ids = open2.map((task) => task.id).join(", ");
       const stoppedNote = zh ? `已停止 ${stopped} 个成员的 Orca 工作单元。` : ` Stopped ${stopped} member worker${stopped === 1 ? "" : "s"} in Orca.`;
-      return ok2(zh ? `已结束运行 ${run2.id}「${run2.title}」。${archiveMembers ? `已关闭 ${archived} 个成员的终端。${stopped ? stoppedNote : ""}` : ""}${open2.length ? `还有 ${open2.length} 个任务未完成：${ids}。` : ""}` : `Closed run ${run2.id} "${run2.title}".${archiveMembers ? ` Closed ${archived} member terminal${archived === 1 ? "" : "s"}.${stopped ? stoppedNote : ""}` : ""}${open2.length ? ` ${open2.length} task${open2.length === 1 ? " was" : "s were"} still open: ${ids}.` : ""}`);
+      return ok(zh ? `已结束运行 ${run2.id}「${run2.title}」。${archiveMembers ? `已关闭 ${archived} 个成员的终端。${stopped ? stoppedNote : ""}` : ""}${open2.length ? `还有 ${open2.length} 个任务未完成：${ids}。` : ""}` : `Closed run ${run2.id} "${run2.title}".${archiveMembers ? ` Closed ${archived} member terminal${archived === 1 ? "" : "s"}.${stopped ? stoppedNote : ""}` : ""}${open2.length ? ` ${open2.length} task${open2.length === 1 ? " was" : "s were"} still open: ${ids}.` : ""}`);
     }
   });
   const releaseTool = defineTool({
@@ -13277,18 +13014,18 @@ ${page.text}`));
       const matches = mine.filter((entry) => entry.terminalId === wanted.trim() || [entry.title, entry.role, entry.worktree?.name ?? ""].some((name2) => key(name2) === key(wanted)));
       const present = matches.filter((entry) => entry.worktree && !entry.worktree.removedAt);
       const found2 = present.length ? present : matches;
-      if (found2.length > 1) return fail2(tr(`More than one member matches "${wanted}": ${found2.map((entry) => entry.title).join(", ")}. Name one of them.`, `有多个成员匹配「${wanted}」：${found2.map((entry) => entry.title).join("、")}。请指明其中一个。`));
+      if (found2.length > 1) return fail(tr(`More than one member matches "${wanted}": ${found2.map((entry) => entry.title).join(", ")}. Name one of them.`, `有多个成员匹配「${wanted}」：${found2.map((entry) => entry.title).join("、")}。请指明其中一个。`));
       const member = found2[0];
-      if (!member) return fail2(tr(`You have no member "${wanted}". Members with a worktree: ${mine.filter((entry) => entry.worktree && !entry.worktree.removedAt).map((entry) => entry.title).join(", ") || "none"}.`, `你没有成员「${wanted}」。有工作树的成员：${mine.filter((entry) => entry.worktree && !entry.worktree.removedAt).map((entry) => entry.title).join("、") || "无"}。`));
+      if (!member) return fail(tr(`You have no member "${wanted}". Members with a worktree: ${mine.filter((entry) => entry.worktree && !entry.worktree.removedAt).map((entry) => entry.title).join(", ") || "none"}.`, `你没有成员「${wanted}」。有工作树的成员：${mine.filter((entry) => entry.worktree && !entry.worktree.removedAt).map((entry) => entry.title).join("、") || "无"}。`));
       const worktree = member.worktree;
-      if (!worktree) return fail2(tr(`${member.title} has no worktree of its own: it works in your checkout, so there is nothing to release.`, `${member.title} 没有自己的工作树：它在你的检出目录里工作，没有可释放的内容。`));
-      if (worktree.removedAt) return fail2(tr(`The worktree ${worktree.name} of ${member.title} was already removed.`, `${member.title} 的工作树 ${worktree.name} 已经删除。`));
+      if (!worktree) return fail(tr(`${member.title} has no worktree of its own: it works in your checkout, so there is nothing to release.`, `${member.title} 没有自己的工作树：它在你的检出目录里工作，没有可释放的内容。`));
+      if (worktree.removedAt) return fail(tr(`The worktree ${worktree.name} of ${member.title} was already removed.`, `${member.title} 的工作树 ${worktree.name} 已经删除。`));
       const runs = store.allRuns().filter((run2) => run2.leadAgentId === agent.id && memberOf(run2, member.terminalId));
       const tracked = runs.some((run2) => workingMembers(run2).some((entry) => entry.agentId === member.terminalId));
       const live = !tracked && await agentAlive(member.terminalId, ctx.lead.workspaceId) && !await isIdleAgent(member.terminalId, ctx.lead.workspaceId);
-      if (tracked || live) return fail2(tr(`${member.title} is still working or waiting for input: end your turn and release it once it has reported (the plugin tells you). Nothing was removed.`, `${member.title} 还在工作或在等待输入：先结束你的回合，等它汇报后再释放（插件会通知你）。没有删除任何东西。`));
+      if (tracked || live) return fail(tr(`${member.title} is still working or waiting for input: end your turn and release it once it has reported (the plugin tells you). Nothing was removed.`, `${member.title} 还在工作或在等待输入：先结束你的回合，等它汇报后再释放（插件会通知你）。没有删除任何东西。`));
       const result = await orca().removeWorktree({ id: worktree.id, path: worktree.path, branch: worktree.branch, repoPath: ctx.lead.path });
-      if (!result.removed) return fail2(tr(`Orca did not remove the worktree ${worktree.name} of ${member.title}; nothing changed, and ${member.title} stays. Orca says: ${result.message}`, `Orca 没有删除 ${member.title} 的工作树 ${worktree.name}；没有任何改动，${member.title} 保持原样。Orca 的消息：${result.message}`));
+      if (!result.removed) return fail(tr(`Orca did not remove the worktree ${worktree.name} of ${member.title}; nothing changed, and ${member.title} stays. Orca says: ${result.message}`, `Orca 没有删除 ${member.title} 的工作树 ${worktree.name}；没有任何改动，${member.title} 保持原样。Orca 的消息：${result.message}`));
       await store.patchMember(member.terminalId, { worktree: { ...worktree, removedAt: now() } });
       for (const run2 of runs) if (!memberOf(run2, member.terminalId)?.retired) await store.mutate(run2.id, (current) => retireMember(current, member.terminalId, now()));
       const pushed = {
@@ -13298,7 +13035,7 @@ ${page.text}`));
         unknown: tr(`Could not tell whether ${worktree.branch} was pushed; the local branch is kept.`, `无法判断 ${worktree.branch} 是否已推送；本地分支已保留。`)
       };
       const lost = result.branch.kept === false ? tr(` WARNING: this Orca host also deleted the local branch ${worktree.branch}; its last commit was ${result.branch.head ?? "unknown"}${result.push === "pushed" ? "" : ", which was not pushed, so it is no longer on any branch (recover it with git branch <name> <commit> while git still has it)"}.`, ` 警告：这个 Orca 版本还删除了本地分支 ${worktree.branch}；它的最后一个提交是 ${result.branch.head ?? "未知"}${result.push === "pushed" ? "" : "，该提交未推送，现在不在任何分支上（在 git 还保留时可用 git branch <名称> <提交> 找回）"}。`) : "";
-      return leadMail(agent.id, ok2(tr(`Removed the worktree ${worktree.name} (${worktree.path}) of ${member.title}, who is retired. ${pushed[result.push]}${lost}`, `已删除 ${member.title} 的工作树 ${worktree.name}（${worktree.path}），该成员已退役。${pushed[result.push]}${lost}`)));
+      return leadMail(agent.id, ok(tr(`Removed the worktree ${worktree.name} (${worktree.path}) of ${member.title}, who is retired. ${pushed[result.push]}${lost}`, `已删除 ${member.title} 的工作树 ${worktree.name}（${worktree.path}），该成员已退役。${pushed[result.push]}${lost}`)));
     }
   });
   const readTool = defineTool({
@@ -13312,7 +13049,7 @@ ${page.text}`));
     async execute({ since, task }, { agent }) {
       await store.load();
       const found2 = await memberTeamRun(agent.id);
-      if (!found2) return fail2(notInTeam);
+      if (!found2) return fail(notInTeam);
       const { run: run2, member } = found2;
       if (task) return withMail(run2.id, agent.id, oneTask(run2, task));
       const claims = run2.claims.length ? `
@@ -13321,7 +13058,7 @@ ${tr("Claimed paths", "已认领的路径")}: ${run2.claims.map((claim2) => `${c
       const page = boardPage(run2, since ?? 0, BOARD_LIMIT);
       const ready = run2.tasks.filter((task2) => taskReady(run2, task2) && mayTake(member, task2)).map((task2) => task2.id);
       await store.mutate(run2.id, (current) => markInbox(updateMember(current, agent.id, { readSeq: Math.max(memberOf(current, agent.id)?.readSeq ?? 0, page.lastSeq) }, now()), agent.id, page.lastSeq, now()));
-      return withMail(run2.id, agent.id, ok2([
+      return withMail(run2.id, agent.id, ok([
         tr(`Team run ${run2.id}, round ${run2.round} of ${run2.rounds}. You are ${key(member.title) === key(member.role) ? `the ${member.role} member` : memberName(member)}.`, `团队运行 ${run2.id}，第 ${run2.round}/${run2.rounds} 轮。你是${key(member.title) === key(member.role) ? ` ${member.role} 角色的成员` : ` ${memberName(member, true)}`}。`) + (member.retired ? tr(" You were replaced in this run: take no more tasks.", "你在这次运行中已被替换：不要再领取任务。") : ""),
         "",
         taskBoardText(run2, lang, memberReadsOne),
@@ -13347,7 +13084,7 @@ ${tr("Claimed paths", "已认领的路径")}: ${run2.claims.map((claim2) => `${c
     async execute({ kind, text: text2, to, files }, { agent }) {
       await store.load();
       const found2 = await memberTeamRun(agent.id);
-      if (!found2) return fail2(notInTeam);
+      if (!found2) return fail(notInTeam);
       const { member } = found2;
       const recipients = [...new Set((to ?? []).map((name2) => name2.trim()).filter(Boolean))];
       let posted = 0;
@@ -13379,7 +13116,7 @@ ${tr("Claimed paths", "已认领的路径")}: ${run2.claims.map((claim2) => `${c
           notes.push(tr(`${target.title} will see it on the board.`, `${target.title} 会在黑板上看到。`));
         }
       }
-      return withMail(run2.id, agent.id, ok2([tr(`Posted #${posted}.`, `已发帖 #${posted}。`), ...notes, kind === "done" ? tr("Your claims are released. End your turn now unless a task is ready for you.", "你的认领已释放。如果没有可领取的任务，请现在结束本轮。") : ""].filter(Boolean).join(" ")));
+      return withMail(run2.id, agent.id, ok([tr(`Posted #${posted}.`, `已发帖 #${posted}。`), ...notes, kind === "done" ? tr("Your claims are released. End your turn now unless a task is ready for you.", "你的认领已释放。如果没有可领取的任务，请现在结束本轮。") : ""].filter(Boolean).join(" ")));
     }
   });
   const claimTool = defineTool({
@@ -13396,10 +13133,10 @@ ${tr("Claimed paths", "已认领的路径")}: ${run2.claims.map((claim2) => `${c
     async execute({ paths, release }, { agent }) {
       await store.load();
       const found2 = await memberTeamRun(agent.id);
-      if (!found2) return fail2(notInTeam);
+      if (!found2) return fail(notInTeam);
       if (release) {
         await store.mutate(found2.run.id, (current) => releaseClaims(current, agent.id, paths));
-        return withMail(found2.run.id, agent.id, ok2(tr(`Released ${paths.join(", ")}.`, `已释放 ${paths.join(", ")}。`)));
+        return withMail(found2.run.id, agent.id, ok(tr(`Released ${paths.join(", ")}.`, `已释放 ${paths.join(", ")}。`)));
       }
       let conflicts = [];
       await store.mutate(found2.run.id, (current) => {
@@ -13409,9 +13146,9 @@ ${tr("Claimed paths", "已认领的路径")}: ${run2.claims.map((claim2) => `${c
       });
       if (conflicts.length) {
         await store.log(found2.run.id, [{ component: "claims", action: "conflict", direction: "in", from: agent.id, to: [...new Set(conflicts.map((conflict) => conflict.heldBy))], subject: conflicts.map((conflict) => conflict.path).join(", "), note: conflicts.map((conflict) => `${conflict.held} (${conflict.heldBy})`).join(", ") }]);
-        return withMail(found2.run.id, agent.id, fail2(zh ? `没有认领任何路径：${conflicts.map((conflict) => `${conflict.path} 与 ${conflict.held} 重叠（被 ${conflict.heldBy} 持有）`).join("；")}。请在黑板上问对方（${MEMBER_TOOLS.post}，kind "question"，设置 "to"），不要直接修改。` : `Nothing claimed: ${conflicts.map((conflict) => `${conflict.path} overlaps ${conflict.held}, held by ${conflict.heldBy}`).join("; ")}. Ask them on the board (${MEMBER_TOOLS.post} kind "question" with "to") instead of editing it.`));
+        return withMail(found2.run.id, agent.id, fail(zh ? `没有认领任何路径：${conflicts.map((conflict) => `${conflict.path} 与 ${conflict.held} 重叠（被 ${conflict.heldBy} 持有）`).join("；")}。请在黑板上问对方（${MEMBER_TOOLS.post}，kind "question"，设置 "to"），不要直接修改。` : `Nothing claimed: ${conflicts.map((conflict) => `${conflict.path} overlaps ${conflict.held}, held by ${conflict.heldBy}`).join("; ")}. Ask them on the board (${MEMBER_TOOLS.post} kind "question" with "to") instead of editing it.`));
       }
-      return withMail(found2.run.id, agent.id, ok2(tr(`Claimed ${paths.join(", ")}. Your claims are released when you post "done" or your turn ends.`, `已认领 ${paths.join(", ")}。发 "done" 帖子或本轮结束时会自动释放。`)));
+      return withMail(found2.run.id, agent.id, ok(tr(`Claimed ${paths.join(", ")}. Your claims are released when you post "done" or your turn ends.`, `已认领 ${paths.join(", ")}。发 "done" 帖子或本轮结束时会自动释放。`)));
     }
   });
   const taskTool = defineTool({
@@ -13436,7 +13173,7 @@ ${tr("Claimed paths", "已认领的路径")}: ${run2.claims.map((claim2) => `${c
     async execute(input, { agent }) {
       await store.load();
       const found2 = await memberTeamRun(agent.id);
-      if (!found2) return fail2(notInTeam);
+      if (!found2) return fail(notInTeam);
       const { member } = found2;
       const runId = found2.run.id;
       const need = (value, what) => value?.trim() ? null : tr(`Give ${what}.`, `请提供${what}。`);
@@ -13444,10 +13181,10 @@ ${tr("Claimed paths", "已认领的路径")}: ${run2.claims.map((claim2) => `${c
       let reply = "";
       if (input.action === "show") {
         const missing = need(input.id, tr("the task's id", "任务编号"));
-        return withMail(runId, agent.id, missing ? fail2(missing) : oneTask(found2.run, input.id));
+        return withMail(runId, agent.id, missing ? fail(missing) : oneTask(found2.run, input.id));
       }
       if (input.action === "claim") {
-        if (member.retired) return withMail(runId, agent.id, fail2(tr("You were replaced in this run; take no more tasks. End your turn.", "你在这次运行中已被替换，不要再领取任务。请结束本轮。")));
+        if (member.retired) return withMail(runId, agent.id, fail(tr("You were replaced in this run; take no more tasks. End your turn.", "你在这次运行中已被替换，不要再领取任务。请结束本轮。")));
         let task;
         await store.mutate(runId, (current) => {
           const result = claimTask(current, agent.id, input.id, now());
@@ -13530,9 +13267,9 @@ ${tr("Claimed paths", "已认领的路径")}: ${run2.claims.map((claim2) => `${c
           if (rejected) reply = tr(`${rejected.id} goes back to ${rejected.role ?? "anyone"} with your reason.`, `${rejected.id} 已带着你的理由退回给 ${rejected.role ?? "任何人"}。`);
         }
       }
-      if (error2) return withMail(runId, agent.id, fail2(error2));
+      if (error2) return withMail(runId, agent.id, fail(error2));
       await advance(runId);
-      return withMail(runId, agent.id, ok2(reply));
+      return withMail(runId, agent.id, ok(reply));
     }
   });
   const reportTool = defineTool({
@@ -13547,11 +13284,11 @@ ${tr("Claimed paths", "已认领的路径")}: ${run2.claims.map((claim2) => `${c
       await store.load();
       const run2 = store.memberRun(agent.id);
       const member = run2 ? memberOf(run2, agent.id) : void 0;
-      if (!run2 || !member) return fail2(notInTeam);
+      if (!run2 || !member) return fail(notInTeam);
       if (run2.mode === "team") {
         await store.mutate(run2.id, (current) => addPost(touchMember(current, agent.id, now()), { author: member.role, agentId: agent.id, kind: "done", text: result, to: [], files: [] }, now()).run);
         await advance(run2.id);
-        return withMail(run2.id, agent.id, ok2(tr("Posted as done. End your turn unless a task is ready for you.", "已作为 done 帖子发出。如果没有可领取的任务，请结束本轮。")));
+        return withMail(run2.id, agent.id, ok(tr("Posted as done. End your turn unless a task is ready for you.", "已作为 done 帖子发出。如果没有可领取的任务，请结束本轮。")));
       }
       if (member.state === "working" || member.state === "attention") {
         await store.mutate(run2.id, (current) => finishMember(current, agent.id, "completed", result, now()));
@@ -13564,7 +13301,7 @@ ${tr("Claimed paths", "已认领的路径")}: ${run2.claims.map((claim2) => `${c
         const done = await orchestra.workerDone(agent.id, session.dispatchId, session.orcaTaskId, "succeeded", member.title, excerpt(result, 4e3));
         if (done) await store.patchMember(session.terminalId, { dispatchId: void 0, orcaTaskId: void 0 });
       }
-      return ok2(tr("The lead has your report. End your turn now.", "协调器已收到你的汇报。请现在结束本轮。"));
+      return ok(tr("The lead has your report. End your turn now.", "协调器已收到你的汇报。请现在结束本轮。"));
     }
   });
   const askTool = defineTool({
@@ -13585,34 +13322,34 @@ ${tr("Claimed paths", "已认领的路径")}: ${run2.claims.map((claim2) => `${c
     async execute({ question, options, recommended }, { agent }) {
       await store.load();
       const lead = store.lead(agent.id);
-      if (!lead) return fail2(tr("This terminal is not an agent team's lead.", "这个终端不是智能体团队的协调器。"));
-      if (lead.endedAt) return fail2(tr("The master ended this commission, so no counter shows a question for it. Tell the master in your reply instead.", "用户已结束这个委托，柜台不会再显示它的问题。请直接在回复中告诉用户。"));
+      if (!lead) return fail(tr("This terminal is not an agent team's lead.", "这个终端不是智能体团队的协调器。"));
+      if (lead.endedAt) return fail(tr("The master ended this commission, so no counter shows a question for it. Tell the master in your reply instead.", "用户已结束这个委托，柜台不会再显示它的问题。请直接在回复中告诉用户。"));
       const text2 = question.trim();
-      if (!text2 || text2.length > 500) return fail2(tr(`question must be 1 to 500 characters (it has ${text2.length}).`, `question 必须是 1 到 500 个字符（现在是 ${text2.length} 个）。`));
-      if (options.length < 2 || options.length > 5) return fail2(tr(`options must have 2 to 5 entries (it has ${options.length}). Give the master real choices, not a yes/no that hides the tradeoff.`, `options 必须有 2 到 5 项（现在是 ${options.length} 项）。请给用户真正的选择。`));
+      if (!text2 || text2.length > 500) return fail(tr(`question must be 1 to 500 characters (it has ${text2.length}).`, `question 必须是 1 到 500 个字符（现在是 ${text2.length} 个）。`));
+      if (options.length < 2 || options.length > 5) return fail(tr(`options must have 2 to 5 entries (it has ${options.length}). Give the master real choices, not a yes/no that hides the tradeoff.`, `options 必须有 2 到 5 项（现在是 ${options.length} 项）。请给用户真正的选择。`));
       const seen = /* @__PURE__ */ new Set();
       const clean = [];
       for (const [index, option] of options.entries()) {
         const label = option.label.trim();
         const detail = option.detail?.trim() || null;
         const at = `options[${index}]`;
-        if (!label || label.length > 80) return fail2(tr(`${at}.label must be 1 to 80 characters (it has ${label.length}).`, `${at}.label 必须是 1 到 80 个字符（现在是 ${label.length} 个）。`));
-        if (/[\u0000-\u001f\u007f]/.test(label)) return fail2(tr(`${at}.label must be one line, without line breaks or control characters: it is typed back to you as it is.`, `${at}.label 必须是一行，不能有换行或控制字符：它会原样发回给你。`));
-        if (seen.has(key(label))) return fail2(tr(`${at}.label "${label}" repeats another option (labels are compared without case). Give each option its own label.`, `${at}.label「${label}」与另一个选项重复（比较时不分大小写）。每个选项要有自己的标签。`));
+        if (!label || label.length > 80) return fail(tr(`${at}.label must be 1 to 80 characters (it has ${label.length}).`, `${at}.label 必须是 1 到 80 个字符（现在是 ${label.length} 个）。`));
+        if (/[\u0000-\u001f\u007f]/.test(label)) return fail(tr(`${at}.label must be one line, without line breaks or control characters: it is typed back to you as it is.`, `${at}.label 必须是一行，不能有换行或控制字符：它会原样发回给你。`));
+        if (seen.has(key(label))) return fail(tr(`${at}.label "${label}" repeats another option (labels are compared without case). Give each option its own label.`, `${at}.label「${label}」与另一个选项重复（比较时不分大小写）。每个选项要有自己的标签。`));
         seen.add(key(label));
-        if (detail && detail.length > 200) return fail2(tr(`${at}.detail must be at most 200 characters (it has ${detail.length}).`, `${at}.detail 最多 200 个字符（现在是 ${detail.length} 个）。`));
+        if (detail && detail.length > 200) return fail(tr(`${at}.detail must be at most 200 characters (it has ${detail.length}).`, `${at}.detail 最多 200 个字符（现在是 ${detail.length} 个）。`));
         clean.push({ label, detail });
       }
-      if (recommended !== void 0 && (recommended < 0 || recommended >= clean.length)) return fail2(tr(`recommended must be a position from 0 to ${clean.length - 1}, counted in options (it is ${recommended}).`, `recommended 必须是 0 到 ${clean.length - 1} 之间的位置，按 options 计（现在是 ${recommended}）。`));
-      const asked = { id: randomBytes(4).toString("hex"), text: text2, options: clean, recommended: recommended ?? null, at: now() };
+      if (recommended !== void 0 && (recommended < 0 || recommended >= clean.length)) return fail(tr(`recommended must be a position from 0 to ${clean.length - 1}, counted in options (it is ${recommended}).`, `recommended 必须是 0 到 ${clean.length - 1} 之间的位置，按 options 计（现在是 ${recommended}）。`));
+      const asked = { id: randomBytes2(4).toString("hex"), text: text2, options: clean, recommended: recommended ?? null, at: now() };
       const open2 = await store.openQuestion(agent.id, asked);
       if (open2) {
-        return fail2(tr(
+        return fail(tr(
           `A question is already open and the master may be reading it: "${open2.text}" Options: ${open2.options.map((option) => option.label).join(" / ")}. It cannot be withdrawn or replaced in this version; its answer will arrive in your terminal as a message starting ${PLUGIN_MESSAGE_PREFIX}. Keep working on what does not depend on it, and ask the next question after the answer.`,
           `已有一个未回答的问题，用户可能正在看：「${open2.text}」选项：${open2.options.map((option) => option.label).join(" / ")}。这个版本里问题不能撤回或替换；回答会以 ${PLUGIN_MESSAGE_PREFIX} 开头的消息发到你的终端。先做不依赖它的工作，等回答后再提下一个问题。`
         ));
       }
-      return ok2(tr(
+      return ok(tr(
         `Question put to the master. It waits on their counter. The answer arrives in your terminal as a message starting ${PLUGIN_MESSAGE_PREFIX}, with the chosen option's label. Keep working on what does not depend on it; do not guess the answer or act as if one option were chosen.`,
         `问题已交给用户，显示在用户的柜台上。回答会以 ${PLUGIN_MESSAGE_PREFIX} 开头的消息发到你的终端，内容是所选选项的标签。继续做不依赖它的工作；不要猜答案，也不要当作某个选项已被选中。`
       ), { questionId: asked.id });
@@ -13660,8 +13397,8 @@ async function handleShim(request, caller = null) {
   if (request.command.trim().toLowerCase() === "check-team") {
     const given = String(request.input?.file ?? request.input?.text ?? "").trim();
     if (!given) return { isError: true, text: "Usage: atelier-team check-team <path to a .team.json file>" };
-    const path = isAbsolute(given) ? given : join8(request.cwd, given);
-    const parsed2 = parseTeam(await readFile6(path, "utf8").catch(() => ""));
+    const path = isAbsolute(given) ? given : join9(request.cwd, given);
+    const parsed2 = parseTeam(await readFile5(path, "utf8").catch(() => ""));
     return parsed2.ok ? { isError: false, text: `OK: ${given} is a valid team (${parsed2.team.roles.length} roles, ${parsed2.team.candidates.length} candidates, mode ${parsed2.team.mode}).` } : { isError: true, text: `${given} has problems:
 ${parsed2.errors.map((error2) => `- ${error2}`).join("\n")}` };
   }
@@ -13712,35 +13449,35 @@ ${text2}`;
 
 // src/worker/teams.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { mkdir, readdir as readdir3, readFile as readFile7, writeFile as writeFile4 } from "node:fs/promises";
-import { join as join9 } from "node:path";
+import { mkdir, readdir as readdir3, readFile as readFile6, writeFile as writeFile4 } from "node:fs/promises";
+import { join as join10 } from "node:path";
 async function teamFiles(root) {
-  const dir = join9(root, TEAMS_DIR);
+  const dir = join10(root, TEAMS_DIR);
   const names = await readdir3(dir).catch(() => []);
   const files = [];
   for (const name2 of names.filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
     const file = `${TEAMS_DIR}/${name2}`;
-    const parsed = parseTeam(await readFile7(join9(dir, name2), "utf8").catch(() => ""));
+    const parsed = parseTeam(await readFile6(join10(dir, name2), "utf8").catch(() => ""));
     files.push(parsed.ok ? { file, title: teamTitle(parsed.team, file), team: parsed.team, errors: [] } : { file, title: name2.slice(0, -TEAM_SUFFIX.length), team: null, errors: parsed.errors });
   }
   return files;
 }
 async function ensureIgnored(root) {
-  const ignore = join9(root, ".agents", ".gitignore");
+  const ignore = join10(root, ".agents", ".gitignore");
   if (!existsSync2(ignore)) await writeFile4(ignore, "# Atelier plugin: preset edits are local; team files are shared.\nruns/\n").catch(() => void 0);
 }
 async function saveTeamFile(root, team, file) {
   const checked = checkTeam(team);
   if (!checked.ok) throw new Error(checked.errors.join("\n"));
-  await mkdir(join9(root, TEAMS_DIR), { recursive: true });
+  await mkdir(join10(root, TEAMS_DIR), { recursive: true });
   await ensureIgnored(root);
   let relative = file;
   if (!relative) {
     const base = teamFileName(teamTitle(checked.team));
     relative = `${TEAMS_DIR}/${base}`;
-    for (let index = 2; existsSync2(join9(root, relative)); index += 1) relative = `${TEAMS_DIR}/${base.slice(0, -TEAM_SUFFIX.length)}-${index}${TEAM_SUFFIX}`;
+    for (let index = 2; existsSync2(join10(root, relative)); index += 1) relative = `${TEAMS_DIR}/${base.slice(0, -TEAM_SUFFIX.length)}-${index}${TEAM_SUFFIX}`;
   }
-  await writeFile4(join9(root, relative), serializeTeam(checked.team));
+  await writeFile4(join10(root, relative), serializeTeam(checked.team));
   return relative;
 }
 var PRESETS_KEY = "presets";
@@ -13771,7 +13508,7 @@ async function seedPresets(orca2, folder) {
   const seeded = new Set(Array.isArray(stored) ? stored.filter((entry) => typeof entry === "string") : []);
   const shipped = [];
   for (const name2 of (await readdir3(folder).catch(() => [])).filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
-    const parsed = parseTeam(await readFile7(join9(folder, name2), "utf8").catch(() => ""));
+    const parsed = parseTeam(await readFile6(join10(folder, name2), "utf8").catch(() => ""));
     if (parsed.ok && !seeded.has(teamTitle(parsed.team))) shipped.push(parsed.team);
   }
   if (!shipped.length) return { added: [], skipped: [] };
@@ -13791,7 +13528,7 @@ async function seedPresets(orca2, folder) {
 async function teamOfLead(orca2, lead) {
   const source = lead.source;
   if (source.kind === "file") {
-    const parsed = parseTeam(await readFile7(join9(source.root ?? lead.path, source.file), "utf8").catch(() => ""));
+    const parsed = parseTeam(await readFile6(join10(source.root ?? lead.path, source.file), "utf8").catch(() => ""));
     if (parsed.ok) return { team: parsed.team, source: source.file };
     return { team: lead.team, source: `${source.file} (unreadable now; using the copy taken when the session started)` };
   }
@@ -13835,9 +13572,9 @@ async function modelChoices(agent, wait, sources) {
 
 // src/worker/orca-models.ts
 import { randomUUID } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync as readFileSync2 } from "node:fs";
 import { createConnection } from "node:net";
-import { dirname as dirname2, join as join10 } from "node:path";
+import { dirname as dirname2, join as join11 } from "node:path";
 var RUNTIME_FILE = "orca-runtime.json";
 var SHORT_SOCKET_DIR = "/tmp/.orca-daemon-";
 var LOCAL_PIPE = /^\\\\[.?]\\pipe\\(?!\.\.?$)[^\\/]+$/i;
@@ -13863,7 +13600,7 @@ function socketTrusted(endpoint, uid = process.getuid?.()) {
 function runtimeOf(profile, trusted = socketTrusted, os = process.platform) {
   let meta2;
   try {
-    meta2 = JSON.parse(readFileSync(join10(profile, RUNTIME_FILE), "utf8"));
+    meta2 = JSON.parse(readFileSync2(join11(profile, RUNTIME_FILE), "utf8"));
   } catch {
     return null;
   }
@@ -13908,8 +13645,8 @@ function readCatalog(runtime, params, timeoutMs) {
         }
         if (frame._keepalive === true || frame.id !== id) continue;
         if (frame.ok === true) return finish(null, frame.result);
-        const message = typeof frame.error?.message === "string" ? frame.error.message : "Orca refused the request.";
-        return finish(Object.assign(new Error(message), { code: typeof frame.error?.code === "string" ? frame.error.code : void 0 }));
+        const message2 = typeof frame.error?.message === "string" ? frame.error.message : "Orca refused the request.";
+        return finish(Object.assign(new Error(message2), { code: typeof frame.error?.code === "string" ? frame.error.code : void 0 }));
       }
     });
     socket.on("error", (error2) => finish(error2));
@@ -13962,8 +13699,8 @@ var OrcaModels = class {
 // src/worker/preset-edits.ts
 import { createHash as createHash2 } from "node:crypto";
 import { watch } from "node:fs";
-import { mkdir as mkdir2, readdir as readdir4, readFile as readFile8, rm, writeFile as writeFile5 } from "node:fs/promises";
-import { join as join11 } from "node:path";
+import { mkdir as mkdir2, readdir as readdir4, readFile as readFile7, rm, writeFile as writeFile5 } from "node:fs/promises";
+import { join as join12 } from "node:path";
 var PRESET_EDIT_DIR = ".agents/runs/presets";
 var STATE_KEY = "presetEdits";
 var presetEditFile = (id) => `${PRESET_EDIT_DIR}/${id}${TEAM_SUFFIX}`;
@@ -13985,11 +13722,11 @@ var PresetEdits = class {
    * A file the user changed since the plugin last wrote it is taken into the preset first and left as it is.
    */
   async open(root, preset) {
-    await mkdir2(join11(root, PRESET_EDIT_DIR), { recursive: true });
+    await mkdir2(join12(root, PRESET_EDIT_DIR), { recursive: true });
     await ensureIgnored(root);
     const file = presetEditFile(preset.id);
-    const path = join11(root, file);
-    const existing = await readFile8(path, "utf8").catch(() => null);
+    const path = join12(root, file);
+    const existing = await readFile7(path, "utf8").catch(() => null);
     if (existing !== null && digest(existing) !== (await this.state()).seen[path]) {
       await this.sync(root, `${preset.id}${TEAM_SUFFIX}`);
     } else {
@@ -14009,15 +13746,15 @@ var PresetEdits = class {
     const kept = (await this.state()).roots.filter((root) => this.follow(root));
     await this.save((current) => ({ ...current, roots: kept }));
     for (const root of kept) {
-      const names = await readdir4(join11(root, PRESET_EDIT_DIR)).catch(() => []);
+      const names = await readdir4(join12(root, PRESET_EDIT_DIR)).catch(() => []);
       for (const name2 of names.filter((entry) => entry.endsWith(TEAM_SUFFIX))) await this.sync(root, name2).catch(() => false);
     }
   }
   /** Removes a deleted preset's edit files, so a later save can't bring it back. */
   async forget(id) {
     const { roots } = await this.state();
-    for (const root of roots) await rm(join11(root, presetEditFile(id)), { force: true }).catch(() => void 0);
-    await this.save((current) => ({ ...current, seen: Object.fromEntries(Object.entries(current.seen).filter(([path]) => !roots.some((root) => path === join11(root, presetEditFile(id))))) }));
+    for (const root of roots) await rm(join12(root, presetEditFile(id)), { force: true }).catch(() => void 0);
+    await this.save((current) => ({ ...current, seen: Object.fromEntries(Object.entries(current.seen).filter(([path]) => !roots.some((root) => path === join12(root, presetEditFile(id))))) }));
   }
   close() {
     for (const watcher of this.watchers.values()) watcher.close();
@@ -14042,7 +13779,7 @@ var PresetEdits = class {
   follow(root) {
     if (this.watchers.has(root)) return true;
     try {
-      const watcher = watch(join11(root, PRESET_EDIT_DIR), (_event, name2) => {
+      const watcher = watch(join12(root, PRESET_EDIT_DIR), (_event, name2) => {
         if (typeof name2 === "string" && name2.endsWith(TEAM_SUFFIX)) this.schedule(root, name2);
       });
       watcher.on("error", () => {
@@ -14056,7 +13793,7 @@ var PresetEdits = class {
     }
   }
   schedule(root, name2) {
-    const key2 = join11(root, name2);
+    const key2 = join12(root, name2);
     clearTimeout(this.timers.get(key2));
     this.timers.set(key2, setTimeout(() => {
       this.timers.delete(key2);
@@ -14070,8 +13807,8 @@ var PresetEdits = class {
    */
   async sync(root, name2) {
     const id = name2.slice(0, -TEAM_SUFFIX.length);
-    const path = join11(root, PRESET_EDIT_DIR, name2);
-    const text2 = await readFile8(path, "utf8").catch(() => null);
+    const path = join12(root, PRESET_EDIT_DIR, name2);
+    const text2 = await readFile7(path, "utf8").catch(() => null);
     if (text2 === null) return false;
     const hash = digest(text2);
     if ((await this.state()).seen[path] === hash) return false;
@@ -14345,7 +14082,7 @@ ${prompt}` };
     where.onStarted?.();
     await store2.updateIndex((index) => {
       const lead = index.leads[terminalId];
-      index.leads[terminalId] = { ...lead ?? { ...base, terminalId, workspaceId: null, agentSessionId: null, createdAt: (/* @__PURE__ */ new Date()).toISOString(), endedAt: null }, workspaceId: lead?.workspaceId ?? where.workspaceId, path: where.path, projectName: where.projectName };
+      index.leads[terminalId] = { ...lead ?? { ...base, terminalId, workspaceId: null, agentSessionId: null, createdAt: (/* @__PURE__ */ new Date()).toISOString(), endedAt: null }, workspaceId: lead?.workspaceId ?? where.workspaceId, path: where.path, projectName: where.projectName, ...input.issue ? { issue: input.issue } : {} };
     });
     return { terminalId, workspaceId: store2.lead(terminalId)?.workspaceId ?? where.workspaceId, path: where.path, team: source.kind === "file" ? `the team ${teamTitle(picked.team, source.file)}` : sourceLabel };
   }
@@ -14812,7 +14549,7 @@ ${prompt}` };
   }
   const dock = createDock({ gh: deps.dockGh ?? liveGh, store: store2, get dir() {
     return store2.dir;
-  }, projects, presets: () => readPresets(orca2), start, log: (message) => deps.log?.(message) });
+  }, projects, presets: () => readPresets(orca2), start, log: (message2) => deps.log?.(message2) });
   return {
     state,
     openTeamFile: async ({ root, file }) => openFileAt(root, file),
@@ -14822,7 +14559,7 @@ ${prompt}` };
       const settings = await deps.settings();
       const lang = toLanguage(language, settings.language === "auto" ? languageFromLocale(deps.locale()) : settings.language);
       let file = `${TEAMS_DIR}/${teamFileName(name2 || "team")}`;
-      for (let index = 2; existsSync3(join12(root, file)); index += 1) file = `${TEAMS_DIR}/${teamFileName(`${name2 || "team"}-${index}`)}`;
+      for (let index = 2; existsSync3(join13(root, file)); index += 1) file = `${TEAMS_DIR}/${teamFileName(`${name2 || "team"}-${index}`)}`;
       const launchId = newLaunchId();
       const prompt = plannerPrompt(goal, file, lang);
       await store2.addLaunch({ id: launchId, kind: "planner", prompt, systemPrompt: "", planner: { root, file, goal }, createdAt: (/* @__PURE__ */ new Date()).toISOString() });
@@ -14929,23 +14666,481 @@ ${prompt}`, focus: false });
   };
 }
 
+// src/worker/client.ts
+import { realpathSync } from "node:fs";
+import { readFile as readFile8 } from "node:fs/promises";
+import { resolve } from "node:path";
+var CLIENT_BIN = "atelier";
+var VALUED = /* @__PURE__ */ new Set(["team", "preset", "mode", "language", "worktree", "timeout", "name"]);
+function parseArgs(input) {
+  const raw = input;
+  const list = Array.isArray(raw?.args) ? raw.args.filter((item) => typeof item === "string") : typeof raw?.text === "string" ? [raw.text] : [];
+  const words = [];
+  const flags = {};
+  for (let index = 0; index < list.length; index += 1) {
+    const item = list[index];
+    if (item === "--") {
+      words.push(...list.slice(index + 1));
+      break;
+    }
+    const match = item.match(/^--([a-z][a-z-]*)(?:=(.*))?$/);
+    if (!match) {
+      words.push(item);
+      continue;
+    }
+    const [, name2, value] = match;
+    const next = list[index + 1];
+    if (value !== void 0) flags[name2] = value;
+    else if (next !== void 0 && !next.startsWith("--") && (VALUED.has(name2) || name2 === "wait" && /^\d+$/.test(next))) flags[name2] = list[++index];
+    else flags[name2] = true;
+  }
+  return { words, flags };
+}
+var text = (value) => typeof value === "string" && value.trim() ? value.trim() : void 0;
+var ok2 = (lines, data) => ({ isError: false, text: lines.filter((line) => typeof line === "string").join("\n"), data });
+var fail2 = (message2) => ({ isError: true, text: message2, data: { error: message2 } });
+var CLIENT_HELP = `${CLIENT_BIN}: run tasks with an Atelier agent team in Orca, from any shell.
+
+  ${CLIENT_BIN} projects                         Orca's projects, their team files, and the presets
+  ${CLIENT_BIN} presets                          The preset teams: lead, roles, candidates, mode
+  ${CLIENT_BIN} presets save <team file> [--name <name>] [--no-roles]
+                                                 Save a .team.json as a preset, checked as the team editor checks
+                                                 it; a preset of that name is updated. --no-roles leaves out the
+                                                 fixed roles (their folders belong to one project)
+  ${CLIENT_BIN} presets rm <name|id>             Delete a preset, named in full or by id
+  ${CLIENT_BIN} start <path> [options] <request> Start a team session on the request; prints the lead's id
+      --preset <name|id>          a preset team (from \`presets\`), in this project or any other
+      --team <name|file>          a team file of the project (name or .agents/teams/… path); a preset name works
+                                  too when no team file has it. Default: the project's only team, else the
+                                  "Default team" setting
+      --mode auto|team|delegation|none   this session's mode (default: the team's)
+      --language zh|en            the agents' language (default: the team's, else Orca's)
+      --worktree <name>           run in a new worktree of the project instead of <path> itself
+      --wait [seconds]            then wait as \`wait\` does
+  ${CLIENT_BIN} board [--browser]                What waits on you across every commission (five first), the hands at
+                                                 work, the commissions by project and the measures; --browser opens
+                                                 the counter, live, in a tab of your default browser
+  ${CLIENT_BIN} sessions [--browser]             Team sessions and their state; --browser opens the board
+  ${CLIENT_BIN} status <lead>                    A session: mode, run, members, pending brief, the lead's last reply
+  ${CLIENT_BIN} wait <lead> [--timeout seconds]  Wait until the lead stops working (default 540 s): it replied,
+                                                 a brief waits for confirmation, or it needs a permission
+  ${CLIENT_BIN} say <lead> <message>             Send the lead a message, as the person it works for
+  ${CLIENT_BIN} confirm <lead>                   Confirm the brief and task plan waiting in team mode (as the panel's Confirm)
+  ${CLIENT_BIN} mode <lead> <auto|team|delegation|none>   Switch the session's mode (until auto has chosen)
+  ${CLIENT_BIN} report <lead|run> [--open] [--browser]   The run: brief, tasks, members and their results; --open shows it
+                                                 in Orca, --browser in a tab of your default browser (live)
+  ${CLIENT_BIN} end <lead>                       End the session (its agents keep running in Orca)
+
+  Add --json to any command for JSON. <path> is a project or workspace folder Orca knows; <lead> is the id \`start\`
+  printed (a prefix is enough).
+
+A typical run, for an agent driving it:
+  ${CLIENT_BIN} start ~/code/app --team web "Add a dark mode toggle to the settings page" --wait
+  ${CLIENT_BIN} start ~/code/app --preset "Fast pair" "Fix the flaky login test"
+  # team mode: the lead first asks questions and records a brief; answer with \`say\`, confirm with \`confirm\`
+  ${CLIENT_BIN} wait <lead>        # until the lead reports
+  ${CLIENT_BIN} report <lead>      # what each member did`;
+function pickPreset(presets, given) {
+  const key2 = given.trim().toLowerCase();
+  const exact = presets.find((entry) => entry.id === given.trim()) ?? presets.find((entry) => teamTitle(entry.team).toLowerCase() === key2);
+  if (exact) return exact;
+  const starts = presets.filter((entry) => teamTitle(entry.team).toLowerCase().startsWith(key2));
+  if (starts.length === 1) return starts[0];
+  const names = presets.map((entry) => `"${teamTitle(entry.team)}"`).join(", ") || `none yet (save one from the team editor, or with \`${CLIENT_BIN} presets save\`)`;
+  return starts.length ? `"${given}" matches ${starts.length} presets: ${starts.map((entry) => `"${teamTitle(entry.team)}"`).join(", ")}.` : `No preset "${given}". Presets: ${names}.`;
+}
+var presetLine = (preset) => {
+  const team = preset.team;
+  const runtime = (entry) => `${entry.agent}${entry.model ? `/${entry.model}` : ""}`;
+  return `${teamTitle(team)} (${preset.id}) · ${team.mode} · lead ${runtime(team.lead)} · ${team.roles.length} roles · ${team.candidates.length ? `candidates ${team.candidates.map(runtime).join(", ")}` : "no candidates"}`;
+};
+function pickLead(leads, given) {
+  if (!given) return leads.filter((lead) => !lead.ended).length === 1 ? leads.find((lead) => !lead.ended) : "Name the session: its lead id, from `atelier sessions`.";
+  const exact = leads.find((lead) => lead.terminalId === given);
+  if (exact) return exact;
+  const matches = leads.filter((lead) => lead.terminalId.startsWith(given) || lead.terminalId.includes(given));
+  if (matches.length === 1) return matches[0];
+  return matches.length ? `"${given}" matches ${matches.length} sessions: ${matches.map((lead) => lead.terminalId).join(", ")}.` : `No session "${given}". \`atelier sessions\` lists them.`;
+}
+var normalized = (path) => path.replace(/\/+$/, "");
+var realOr = (path) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+var home = () => process.env.HOME ?? "";
+var expand = (path) => path.startsWith("~/") ? `${home()}${path.slice(1)}` : path;
+function placeOf(projects, workspaces, given) {
+  const path = normalized(realOr(expand(given)));
+  const inside = (root) => path === normalized(root) || path.startsWith(`${normalized(root)}/`);
+  const workspace = workspaces.filter((row) => inside(row.path)).sort((a, b) => b.path.length - a.path.length)[0];
+  const project = (workspace?.projectId ? projects.find((entry) => entry.id === workspace.projectId) : void 0) ?? projects.filter((entry) => inside(entry.path)).sort((a, b) => b.path.length - a.path.length)[0] ?? projects.find((entry) => entry.name === given);
+  if (!project) return null;
+  return { project, path: workspace ? normalized(workspace.path) : project.path };
+}
+var minutesText = (minutes) => minutes < 90 ? `${Math.round(minutes)} min` : minutes < 48 * 60 ? `${(minutes / 60).toFixed(1)} h` : `${(minutes / 1440).toFixed(1)} days`;
+function boardLines(view) {
+  const { waiting, hands: hands2, lanes, metrics } = view;
+  const lines = [waiting.length ? `Waiting on you (${waiting.length}):` : "Nothing waits on you."];
+  for (const item of waiting.slice(0, DECIDE_NOW)) {
+    lines.push(`- ${waitTitle(item, "en")} · ${item.project} · ${item.commission}${item.url ? ` · ${item.url}` : ""}`);
+  }
+  if (waiting.length > DECIDE_NOW) lines.push(`  and ${waiting.length - DECIDE_NOW} more`);
+  lines.push("", `Hands working: ${hands2.working} of ${hands2.cap}${hands2.byModel.length ? ` (${hands2.byModel.map(({ model, count }) => `${count} ${model}`).join(", ")})` : ""}`);
+  lines.push("", lanes.length ? "Commissions:" : "No open commissions.");
+  for (const lane of lanes) {
+    lines.push(`${lane.project}:`);
+    for (const commission of lane.commissions) {
+      const total = commission.tasks.todo + commission.tasks.doing + commission.tasks.done;
+      const prs = commission.prs.map((pr) => `#${pr.number} ${pr.state === "open" ? pr.verdict : pr.state}`).join(", ");
+      lines.push(`- ${commission.title} · ${commission.state} · ${commission.tasks.done}/${total} tasks${prs ? ` · PRs ${prs}` : ""}${commission.waiting ? ` · ${commission.waiting} waiting on you` : ""} · lead ${commission.leadId}`);
+    }
+  }
+  const { accepted, readyToMerge, ci: ci2, reverts } = metrics;
+  lines.push(
+    "",
+    `Measures (last 28 days${metrics.since ? `, counted since ${metrics.since.slice(0, 10)} when the ledger started` : ""}):`,
+    `- Accepted changes: ${accepted.week} this week, ${accepted.month} in 28 days`,
+    `- Per accepted change: ${metrics.costPerAccepted === null ? "no data" : `$${metrics.costPerAccepted.toFixed(2)} at API prices, ${(metrics.tokensPerAccepted ?? 0).toLocaleString("en-US")} fresh tokens (cache reads left out)`}`,
+    `- From ready to merged: ${readyToMerge.medianMinutes === null ? "no data" : `median ${minutesText(readyToMerge.medianMinutes)} over ${readyToMerge.samples} PRs`}`,
+    `- CI: ${ci2.failed} of ${ci2.finished} finished heads failed${ci2.infra ? `, ${ci2.infra} on infrastructure` : ""}${ci2.topSteps.length ? `; most failed: ${ci2.topSteps.map(({ step, count }) => `${step} (${count})`).join(", ")}` : ""}`,
+    `- Reverts: ${reverts === null ? "GitHub could not be asked" : reverts.count ? `${reverts.count} (${reverts.prs.join(", ")})` : "none"}`
+  );
+  return lines;
+}
+function sessionLines(lead) {
+  const run2 = lead.run;
+  return [
+    `${lead.terminalId}  ${lead.teamTitle} · ${lead.effective}${lead.locked ? " (locked)" : ""} · ${lead.ended ? "ended" : lead.state} · ${lead.path}`,
+    run2 ? `  run ${run2.id}: ${run2.title} · ${run2.mode} · ${run2.status} · round ${run2.round}/${run2.rounds}` : "  no run yet",
+    lead.pendingBrief && !lead.pendingBrief.confirmed ? `  a brief waits for confirmation: ${lead.pendingBrief.brief.title}` : null
+  ].filter((line) => !!line);
+}
+function briefLines(lead) {
+  const pending = lead.pendingBrief;
+  if (!pending) return [];
+  const { brief } = pending;
+  const list = (title, items) => items.length ? [title, ...items.map((item) => `  - ${item}`)] : [];
+  return [
+    `Brief${pending.confirmed ? " (confirmed)" : " (waiting for confirmation: `atelier confirm`, or `say` what to change)"}: ${brief.title}`,
+    `Goal: ${brief.goal}`,
+    ...list("Requirements:", brief.requirements),
+    ...list("Acceptance:", brief.acceptance),
+    ...list("Constraints:", brief.constraints),
+    ...list("Out of scope:", brief.outOfScope),
+    ...list("Task plan:", pending.tasks.map((task) => `${task.title}${task.role ? ` (${task.role})` : ""}${task.after.length ? ` after ${task.after.join(", ")}` : ""}`)),
+    `Roles: ${pending.roles.join(", ") || "-"} · rounds: ${pending.rounds}${pending.planApproval ? " · plans need approval" : ""}`
+  ];
+}
+function statusLines(lead, reply) {
+  return [
+    ...sessionLines(lead),
+    lead.members.length ? `Members: ${lead.members.map((member) => `${member.title} (${member.agent}${member.model ? `/${member.model}` : ""}, ${member.state})`).join("; ")}` : "Members: none started yet",
+    ...briefLines(lead),
+    reply ? `
+The lead's last reply:
+${reply}` : null
+  ].filter((line) => typeof line === "string");
+}
+function reportLines(run2) {
+  const lines = [`Run ${run2.id}: ${run2.title} · ${run2.mode} · ${run2.status} · round ${run2.round}/${run2.rounds}`];
+  if (run2.reason) lines.push(`Why this mode: ${run2.reason}`);
+  if (run2.brief) lines.push(`Brief: ${run2.brief.goal}`, ...run2.brief.acceptance.map((item) => `  ✓ ${item}`));
+  for (const batch of run2.batches) if (batch.summary) lines.push(`Summary (batch ${batch.round}): ${batch.summary}`);
+  if (run2.tasks.length) {
+    lines.push("Tasks:");
+    for (const task of run2.tasks) lines.push(`  ${task.id} [${task.state}] ${task.title}${task.ownerTitle ? ` — ${task.ownerTitle}` : task.role ? ` (${task.role})` : ""}${task.result ? `: ${task.result}` : ""}`);
+  }
+  lines.push("Members:");
+  for (const member of run2.members) {
+    lines.push(`  ${member.title} (${member.role}, ${member.agent ?? "?"}${member.model ? `/${member.model}` : ""}) ${member.state}${member.result ? `
+    ${member.result.replace(/\n/g, "\n    ")}` : ""}`);
+    if (member.pr) lines.push(`    PR ${prText(member.pr, false)}`);
+    if (member.ciError) lines.push(`    CI can't be followed: ${member.ciError}`);
+  }
+  return lines;
+}
+async function handleClient(request, deps) {
+  const { api } = deps;
+  const sleep2 = deps.sleep ?? ((ms) => new Promise((resolve2) => setTimeout(resolve2, ms)));
+  const now2 = deps.now ?? Date.now;
+  const command = request.command.trim().toLowerCase();
+  const { words, flags } = parseArgs(request.input);
+  const leads = async () => (await api.state()).leads;
+  const lead = async (given) => pickLead(await leads(), given);
+  const waitFor = async (terminalId, seconds) => {
+    const deadline = now2() + seconds * 1e3;
+    const started = now2();
+    let sawWork = false;
+    let idleSince = null;
+    for (; ; ) {
+      const view = await api.session({ terminalId });
+      if (!view) return fail2(`The session ${terminalId} is gone.`);
+      const state = deps.state(terminalId) ?? view.state;
+      const leadWorking = state === "working";
+      const detail = !leadWorking && view.run?.status === "active" ? await api.runDetail({ runId: view.run.id }).catch(() => null) : null;
+      const members2 = (detail?.members ?? []).filter((member) => !member.retired);
+      const membersWorking = members2.filter((member) => member.state === "working").length;
+      const membersBlocked = members2.filter((member) => member.state === "attention");
+      const uncollected = members2.filter((member) => !member.collected && member.state !== "working" && member.state !== "attention").length;
+      const working = leadWorking || membersWorking > 0;
+      if (working) {
+        sawWork = true;
+        idleSince = null;
+      } else if (idleSince === null) idleSince = now2();
+      const briefWaits = !!view.pendingBrief && !view.pendingBrief.confirmed;
+      const idleFor = idleSince === null ? 0 : now2() - idleSince;
+      const settle2 = uncollected > 0 ? 9e4 : 4e3;
+      const outcome = view.ended ? "ended" : state === "blocked" ? "blocked" : membersBlocked.length ? "member" : briefWaits && !working ? "brief" : !working && (sawWork && idleFor >= settle2 || !sawWork && now2() - started >= 3e4 && idleFor >= settle2) ? "replied" : now2() >= deadline ? "timeout" : null;
+      if (outcome) {
+        const reply = await deps.lastReply(terminalId).catch(() => null);
+        const head = {
+          ended: "The session has ended.",
+          blocked: "The lead is waiting for a permission in Orca: allow or deny it there, then wait again.",
+          member: `A member waits for a person in Orca (a permission prompt in its terminal or chat): ${membersBlocked.map((member) => member.title).join(", ")}. Answer it there, then wait again.`,
+          brief: "The lead recorded a brief and waits for confirmation: `confirm` it, or `say` what to change.",
+          replied: "The lead finished its turn.",
+          timeout: `Still working after ${seconds} s (the lead or its members): wait again.`
+        }[outcome];
+        return ok2([head, "", ...statusLines(view, reply)], { outcome, session: view, lastReply: reply });
+      }
+      await sleep2(2e3);
+    }
+  };
+  const savePresetFile = async (given) => {
+    if (!given) return fail2(`Usage: ${CLIENT_BIN} presets save <team file> [--name <name>] [--no-roles]`);
+    if (flags.name !== void 0 && !text(flags.name)) return fail2("--name takes the preset's name.");
+    const file = resolve(request.cwd, expand(given));
+    let source;
+    try {
+      source = await readFile8(file, "utf8");
+    } catch (error2) {
+      return fail2(`Can't read the team file ${file}: ${error2.message}`);
+    }
+    const parsed = parseTeam(source);
+    if (!parsed.ok) return fail2([`${file} is not a valid team file:`, ...parsed.errors.map((error2) => `  - ${error2}`)].join("\n"));
+    const { preset: _origin, ...team } = parsed.team;
+    const name2 = text(flags.name) ?? teamTitle(parsed.team, file);
+    const dropped = flags["no-roles"] ? team.roles.length : 0;
+    const kept = { ...team, name: name2, roles: dropped ? [] : team.roles };
+    const existing = (await api.presets()).find((entry) => teamTitle(entry.team).toLowerCase() === name2.toLowerCase());
+    const saved = await api.savePreset({ preset: { ...existing ? { id: existing.id } : {}, team: kept } });
+    if (!saved.ok) return fail2([`The preset "${name2}" was not saved:`, ...saved.errors.map((error2) => `  - ${error2}`)].join("\n"));
+    return ok2(
+      [
+        `${existing ? "Updated" : "Saved"} the preset "${name2}" (${saved.id})${dropped ? `, without its ${dropped} fixed role${dropped === 1 ? "" : "s"}` : ""}.`,
+        `Start it in any project: \`${CLIENT_BIN} start <path> --preset "${name2}" <request>\``
+      ],
+      { preset: { id: saved.id, name: name2, updated: !!existing, roles: kept.roles.length, candidates: kept.candidates.length } }
+    );
+  };
+  const removePreset = async (given) => {
+    if (!given) return fail2(`Usage: ${CLIENT_BIN} presets rm <name|id>`);
+    const presets = await api.presets();
+    const found2 = presets.find((entry) => entry.id === given) ?? presets.find((entry) => teamTitle(entry.team).toLowerCase() === given.toLowerCase());
+    if (!found2) return fail2(`No preset "${given}" (name it in full, or by id). Presets: ${presets.map((entry) => `"${teamTitle(entry.team)}" (${entry.id})`).join(", ") || "none"}.`);
+    await api.deletePreset({ id: found2.id });
+    const name2 = teamTitle(found2.team);
+    return ok2([`Deleted the preset "${name2}" (${found2.id}). Sessions started from it keep their copy of the team.`], { deleted: { id: found2.id, name: name2 } });
+  };
+  switch (command) {
+    case "":
+    case "help":
+    case "--help":
+    case "-h":
+      return ok2([CLIENT_HELP], { help: CLIENT_HELP });
+    case "projects": {
+      const state = await api.state();
+      const lines = [];
+      for (const project of state.projects) {
+        lines.push(`${project.name}  ${project.path}`);
+        for (const team of project.teams) lines.push(`  team ${team.title} (${team.file})${team.mode ? ` · ${team.mode}` : ""}${team.errors.length ? ` · problems: ${team.errors.join("; ")}` : ""}`);
+        if (!project.teams.length) lines.push("  no team file yet");
+      }
+      if (state.presets.length) lines.push("", "Presets:", ...state.presets.map((preset) => `  ${teamTitle(preset.team)} (${preset.id}) · ${preset.team.mode}`));
+      return ok2(lines.length ? lines : ["Orca has no projects yet."], { projects: state.projects, presets: state.presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: preset.team.mode })) });
+    }
+    case "presets": {
+      const [action, ...rest] = words;
+      if (action === "save") return savePresetFile(rest.join(" ").trim());
+      if (action === "rm") return removePreset(rest.join(" ").trim());
+      if (action) return fail2(`Unknown presets command "${action}": use \`${CLIENT_BIN} presets\`, \`presets save <team file>\` or \`presets rm <name|id>\`.`);
+      const { presets } = await api.state();
+      return ok2(presets.length ? presets.map(presetLine) : [`No presets yet. Save a team as a preset from the team editor, or with \`${CLIENT_BIN} presets save <team file>\`.`], {
+        presets: presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: preset.team.mode, lead: preset.team.lead, roles: preset.team.roles.map((role) => ({ name: role.name, agent: role.agent, model: role.model })), candidates: preset.team.candidates.map((entry) => ({ name: entry.name, agent: entry.agent, model: entry.model })) }))
+      });
+    }
+    case "sessions": {
+      const list = await leads();
+      const shown2 = flags.all ? list : list.filter((entry) => !entry.ended);
+      const lines = shown2.length ? shown2.flatMap(sessionLines) : ["No team sessions. Start one with `atelier start <path> <request>`."];
+      if (flags.browser) {
+        const opened = await api.openInBrowser({});
+        if (!opened.ok) return fail2(opened.error ?? "The board could not be opened in the browser.");
+        return ok2([...lines, "", `Opened in the browser: ${opened.url}`], { sessions: shown2, url: opened.url });
+      }
+      return ok2(lines, { sessions: shown2 });
+    }
+    case "board": {
+      const view = await api.board();
+      const lines = boardLines(view);
+      if (flags.browser) {
+        const opened = await api.openInBrowser({});
+        if (!opened.ok) return fail2(opened.error ?? "The board could not be opened in the browser.");
+        return ok2([...lines, "", `Opened in the browser: ${opened.url}`], { board: view, url: opened.url });
+      }
+      return ok2(lines, { board: view });
+    }
+    case "start": {
+      const [where, ...rest] = words;
+      const requestText = rest.join(" ").trim();
+      if (!where || !requestText) return fail2(`Usage: ${CLIENT_BIN} start <project or workspace path> [--team <name>] [--mode <mode>] <request>`);
+      const state = await api.state();
+      const place = placeOf(state.projects, await deps.workspaces().catch(() => []), where);
+      if (!place) return fail2(`Orca has no project at ${where}. Add the folder to Orca first; \`atelier projects\` lists them.`);
+      const { project, path } = place;
+      const mode = text(flags.mode);
+      if (mode && !isTeamMode(mode)) return fail2(`--mode takes ${TEAM_MODES.join(", ")}.`);
+      const language = text(flags.language);
+      if (language && !isPromptLanguage(language)) return fail2("--language takes zh or en.");
+      const presetWanted = text(flags.preset);
+      if (flags.preset !== void 0 && !presetWanted) return fail2("--preset takes a preset's name or id (`atelier presets` lists them).");
+      if (presetWanted && flags.team !== void 0) return fail2("Give --team or --preset, not both.");
+      const worktree = text(flags.worktree);
+      let file;
+      let preset;
+      let team;
+      if (presetWanted) {
+        const picked = pickPreset(state.presets, presetWanted);
+        if (typeof picked === "string") return fail2(picked);
+        preset = picked;
+        team = { kind: "preset", presetId: preset.id };
+      } else if (worktree) {
+        const named = text(flags.team) ?? null;
+        const fallback = named ?? (state.settings.defaultTeam || null);
+        const picked = fallback ? pickPreset(state.presets, fallback) : void 0;
+        team = { kind: "named", name: named, root: project.path, ...picked && typeof picked !== "string" ? { presetId: picked.id } : {} };
+      } else {
+        const wanted = text(flags.team) ?? (project.teams.length === 1 ? project.teams[0].file : state.settings.defaultTeam || void 0);
+        if (!wanted) return fail2(`${project.name} has ${project.teams.length ? `${project.teams.length} teams` : "no team file"}: name one with --team (${project.teams.map((team2) => team2.title).join(", ") || "none"}) or a preset with --preset (${state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none"}).`);
+        const key2 = wanted.toLowerCase();
+        file = project.teams.find((team2) => team2.file === wanted || team2.title.toLowerCase() === key2 || team2.file.toLowerCase().endsWith(`/${key2}.team.json`));
+        if (!file) {
+          const picked = pickPreset(state.presets, wanted);
+          preset = typeof picked === "string" ? void 0 : picked;
+        }
+        if (!file && !preset) return fail2(`No team or preset "${wanted}" for ${project.name}. Teams: ${project.teams.map((team2) => team2.title).join(", ") || "none"}; presets: ${state.presets.map((entry) => teamTitle(entry.team)).join(", ") || "none"}.`);
+        if (file?.errors.length) return fail2(`The team file ${file.file} has problems: ${file.errors.join("; ")}`);
+        team = file ? { kind: "file", file: file.file, root: project.path } : { kind: "preset", presetId: preset.id };
+      }
+      const input = {
+        ...worktree ? { projectPath: project.path, newWorkspace: { name: worktree } } : { workspacePath: path },
+        team,
+        request: requestText,
+        ...mode ? { mode } : {},
+        ...language ? { language } : {}
+      };
+      const started = await api.start(input);
+      const head = [`Started ${file ? `the team ${file.title}` : preset ? `the preset ${teamTitle(preset.team)}` : started.team} in ${started.path}.`, `Lead: ${started.terminalId}`];
+      if (flags.wait) {
+        const waited = await waitFor(started.terminalId, Number(text(flags.wait) ?? 540) || 540);
+        return { ...waited, text: [...head, "", waited.text].join("\n"), data: { started, ...waited.data } };
+      }
+      return ok2([...head, `Next: \`${CLIENT_BIN} wait ${started.terminalId}\``], { started });
+    }
+    case "status": {
+      const found2 = await lead(words[0]);
+      if (typeof found2 === "string") return fail2(found2);
+      const reply = await deps.lastReply(found2.terminalId).catch(() => null);
+      return ok2(statusLines(found2, reply), { session: found2, lastReply: reply });
+    }
+    case "wait": {
+      const found2 = await lead(words[0]);
+      if (typeof found2 === "string") return fail2(found2);
+      const seconds = Math.min(Math.max(Number(text(flags.timeout) ?? 540) || 540, 5), 3600);
+      return waitFor(found2.terminalId, seconds);
+    }
+    case "say": {
+      const [given, ...rest] = words;
+      const message2 = rest.join(" ").trim();
+      const found2 = await lead(given);
+      if (typeof found2 === "string") return fail2(found2);
+      if (!message2) return fail2(`Usage: ${CLIENT_BIN} say <lead> <message>`);
+      if (found2.ended) return fail2("That session has ended.");
+      const sent = await deps.send(found2.terminalId, message2);
+      return sent ? ok2([`Sent to ${found2.terminalId}. \`${CLIENT_BIN} wait ${found2.terminalId}\` waits for its answer.`], { sent: true }) : fail2("Orca did not take the message: the lead's terminal may be gone.");
+    }
+    case "confirm": {
+      const found2 = await lead(words[0]);
+      if (typeof found2 === "string") return fail2(found2);
+      if (!found2.pendingBrief || found2.pendingBrief.confirmed) return fail2("No brief waits for confirmation in that session.");
+      const result = await api.confirmBrief({ terminalId: found2.terminalId });
+      return result.ok ? ok2([`Confirmed "${found2.pendingBrief.brief.title}". The lead starts the team now.`], result) : fail2(result.error ?? "The brief could not be confirmed.");
+    }
+    case "mode": {
+      const [given, mode] = words;
+      const found2 = await lead(given);
+      if (typeof found2 === "string") return fail2(found2);
+      if (!mode || !isTeamMode(mode)) return fail2(`Usage: ${CLIENT_BIN} mode <lead> <${TEAM_MODES.join("|")}>`);
+      const result = await api.setMode({ terminalId: found2.terminalId, mode });
+      return result.ok ? ok2([`The session runs in ${mode} mode now.`], result) : fail2(result.error ?? "The mode could not be changed.");
+    }
+    case "report": {
+      const given = words[0];
+      const list = await leads();
+      const found2 = given ? pickLead(list, given) : pickLead(list, void 0);
+      if (flags.open && typeof found2 !== "string" && !found2.run) {
+        const opened = await api.openTicket({ leadId: found2.terminalId });
+        return opened.ok ? ok2(["Opened the commission's ticket in Orca."], opened) : fail2(opened.error ?? "The ticket could not be opened.");
+      }
+      const runId = typeof found2 === "string" ? given : found2.run?.id;
+      if (!runId) return fail2(typeof found2 === "string" ? found2 : "That session has no run yet.");
+      const run2 = await api.runDetail({ runId });
+      if (!run2) return fail2(typeof found2 === "string" ? found2 : `No run ${runId}.`);
+      if (flags.open) {
+        const opened = await api.openTicket({ leadId: run2.leadAgentId });
+        if (!opened.ok) return fail2(opened.error ?? "The ticket could not be opened.");
+      }
+      if (flags.browser) {
+        const opened = await api.openInBrowser({ runId: run2.id });
+        if (!opened.ok) return fail2(opened.error ?? "The ticket could not be opened in the browser.");
+        return ok2([...reportLines(run2), "", `Opened in the browser: ${opened.url}`], { run: run2, url: opened.url });
+      }
+      return ok2(reportLines(run2), { run: run2 });
+    }
+    case "end": {
+      const found2 = await lead(words[0]);
+      if (typeof found2 === "string") return fail2(found2);
+      const ended = await api.endSession({ terminalId: found2.terminalId });
+      if (!ended.ok) return fail2(ended.error ?? "The session could not be ended.");
+      return ok2([`Ended the session ${found2.terminalId} and closed its run. Its agents stay open in Orca.`], { ended: true });
+    }
+    default:
+      return fail2(`Unknown command "${request.command}".
+
+${CLIENT_HELP}`);
+  }
+}
+
 // src/worker/client-install.ts
-import { chmodSync, mkdirSync as mkdirSync3, readFileSync as readFileSync2, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname as dirname3, join as join13 } from "node:path";
-var currentFile = (home2) => join13(home2, ".atelier", "current.json");
+import { chmodSync as chmodSync2, mkdirSync as mkdirSync4, readFileSync as readFileSync3, renameSync as renameSync2, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { dirname as dirname3, join as join14 } from "node:path";
+var currentFile = (home2) => join14(home2, ".atelier", "current.json");
 function writeCurrent(home2, info) {
   const file = currentFile(home2);
-  mkdirSync3(dirname3(file), { recursive: true, mode: 448 });
+  mkdirSync4(dirname3(file), { recursive: true, mode: 448 });
   const temporary = `${file}.${info.pid}.tmp`;
-  const record = { socket: info.socket, bin: join13(info.pluginRoot, "bin", CLIENT_BIN), node: info.node, pluginRoot: info.pluginRoot, pid: info.pid, startedAt: (/* @__PURE__ */ new Date()).toISOString() };
-  writeFileSync(temporary, `${JSON.stringify(record, null, 2)}
+  const record = { socket: info.socket, bin: join14(info.pluginRoot, "bin", CLIENT_BIN), node: info.node, pluginRoot: info.pluginRoot, pid: info.pid, startedAt: (/* @__PURE__ */ new Date()).toISOString() };
+  writeFileSync2(temporary, `${JSON.stringify(record, null, 2)}
 `, { mode: 384 });
-  renameSync(temporary, file);
+  renameSync2(temporary, file);
 }
 function removeCurrent(home2, pid) {
   try {
     const file = currentFile(home2);
-    if (JSON.parse(readFileSync2(file, "utf8")).pid === pid) unlinkSync(file);
+    if (JSON.parse(readFileSync3(file, "utf8")).pid === pid) unlinkSync2(file);
   } catch {
   }
 }
@@ -14963,11 +15158,11 @@ var CLIENT_SCRIPT = [
   ""
 ].join("\n");
 function installClientCommand(home2) {
-  const dir = join13(home2, ".local", "bin");
-  mkdirSync3(dir, { recursive: true });
-  const path = join13(dir, CLIENT_BIN);
-  writeFileSync(path, CLIENT_SCRIPT, { mode: 493 });
-  chmodSync(path, 493);
+  const dir = join14(home2, ".local", "bin");
+  mkdirSync4(dir, { recursive: true });
+  const path = join14(dir, CLIENT_BIN);
+  writeFileSync2(path, CLIENT_SCRIPT, { mode: 493 });
+  chmodSync2(path, 493);
   return path;
 }
 
@@ -15138,18 +15333,18 @@ ${PLUGIN_MESSAGE_PREFIX} ${made.note}` : "") };
 }
 
 // src/worker/listen.ts
-import { chmodSync as chmodSync2, lstatSync as lstatSync2, mkdirSync as mkdirSync4, statSync } from "node:fs";
+import { chmodSync as chmodSync3, lstatSync as lstatSync2, mkdirSync as mkdirSync5, statSync } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { dirname as dirname4, sep } from "node:path";
 function privateSocketFolder(path, uid = process.getuid?.(), home2 = homedir5()) {
   if (path.startsWith("\\\\")) return null;
   const dir = dirname4(path);
   try {
-    mkdirSync4(dir, { recursive: true, mode: 448 });
+    mkdirSync5(dir, { recursive: true, mode: 448 });
     const stat3 = dir.startsWith(home2 + sep) ? statSync(dir) : lstatSync2(dir);
     if (!stat3.isDirectory()) return `${dir} is not a folder`;
     if (uid !== void 0 && stat3.uid !== uid) return `${dir} belongs to another user`;
-    if ((stat3.mode & 63) !== 0) chmodSync2(dir, 448);
+    if ((stat3.mode & 63) !== 0) chmodSync3(dir, 448);
     return null;
   } catch (error2) {
     return String(error2);
@@ -15178,22 +15373,26 @@ function listenRetrying(server, path, log, attempts = 20, delayMs = 500) {
 // src/worker/signals.ts
 import { createHash as createHash3 } from "node:crypto";
 import { readFile as readFile9, writeFile as writeFile6 } from "node:fs/promises";
-import { join as join14 } from "node:path";
+import { join as join15 } from "node:path";
 var FILE2 = "seen-waits.json";
 var NOTIFY_CAP = 3;
-var FORGET_MS = 7 * 864e5;
-var keyOf = (item) => createHash3("sha1").update(cardKey(item)).digest("hex");
+var FORGET_MS = 2 * 6e4;
+function waitKey(item) {
+  const dated = item.kind === "merge" || item.ci === "rerun-failed";
+  return [item.kind, item.terminalId, item.pr ?? "", item.ci ?? "", item.who ?? "", item.brief ?? "", item.question?.id ?? "", dated ? item.since : ""].join("\0");
+}
+var keyOf = (item) => createHash3("sha1").update(waitKey(item)).digest("hex");
 async function load(deps) {
   let text2;
   try {
-    text2 = await readFile9(join14(deps.dir, FILE2), "utf8");
+    text2 = await readFile9(join15(deps.dir, FILE2), "utf8");
   } catch (error2) {
-    if (error2.code === "ENOENT") return null;
+    if (errorCode(error2) === "ENOENT") return null;
     deps.log(`signals: could not read ${FILE2}, so no notification is sent for the waits there now: ${String(error2)}`);
     return null;
   }
   try {
-    return new Map(Object.entries(JSON.parse(text2)));
+    return new Map(Object.keys(JSON.parse(text2)).map((key2) => [key2, deps.now()]));
   } catch (error2) {
     deps.log(`signals: ${FILE2} is not valid JSON, so no notification is sent for the waits there now: ${String(error2)}`);
     return null;
@@ -15216,15 +15415,16 @@ function createWaitNotifier(deps) {
     for (const [key2, at] of known) if (now2 - at > FORGET_MS) known.delete(key2);
     seen = known;
     try {
-      await writeFile6(join14(deps.dir, FILE2), JSON.stringify(Object.fromEntries(known)));
+      await writeFile6(join15(deps.dir, FILE2), JSON.stringify(Object.fromEntries(known)));
     } catch (error2) {
       deps.log(`signals: could not save ${FILE2}, so a restart may announce these waits again: ${String(error2)}`);
     }
     if (fresh || !added.length || !await deps.enabled()) return;
     const lang = deps.language();
-    for (const item of added.slice(0, NOTIFY_CAP)) await deps.notify(waitTitle(item, lang), `${item.project} · ${item.commission}`);
+    const show = (title, body) => deps.notify(title, body).catch((error2) => deps.log(`signals: the notification "${title}" was not shown: ${error2 instanceof Error ? error2.message : String(error2)}`));
+    for (const item of added.slice(0, NOTIFY_CAP)) await show(waitTitle(item, lang), `${item.project} · ${item.commission}`);
     const more = added.length - NOTIFY_CAP;
-    if (more > 0) await deps.notify("Atelier", lang === "zh" ? `还有 ${more} 件事在等你` : more === 1 ? "1 more thing waits on you" : `${more} more things wait on you`);
+    if (more > 0) await show("Atelier", lang === "zh" ? `还有 ${more} 件事在等你` : more === 1 ? "1 more thing waits on you" : `${more} more things wait on you`);
   }
   return {
     read(waiting) {
@@ -15238,21 +15438,21 @@ function createWaitNotifier(deps) {
 // src/worker/versions.ts
 import { cpSync, existsSync as existsSync4, readdirSync, statSync as statSync2 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
-import { join as join15 } from "node:path";
+import { join as join16 } from "node:path";
 function versionFolders(pluginRoot2) {
   const install = installFolder(pluginRoot2);
   if (install === pluginRoot2) return [];
   try {
-    return readdirSync(install).filter((name2) => VERSION_FOLDER.test(name2)).map((name2) => join15(install, name2));
+    return readdirSync(install).filter((name2) => VERSION_FOLDER.test(name2)).map((name2) => join16(install, name2));
   } catch {
     return [];
   }
 }
 function adoptVersionData(pluginRoot2, home2 = homedir6(), os = process.platform) {
   const target = dataDir(pluginRoot2, os, home2);
-  if (existsSync4(join15(target, "index.json"))) return null;
-  const modified = (dir) => statSync2(join15(dir, "index.json")).mtimeMs;
-  const newest = versionFolders(pluginRoot2).map((folder) => versionDataDir(folder, os, home2)).filter((dir) => dir !== target && existsSync4(join15(dir, "index.json"))).sort((a, b) => modified(b) - modified(a))[0];
+  if (existsSync4(join16(target, "index.json"))) return null;
+  const modified = (dir) => statSync2(join16(dir, "index.json")).mtimeMs;
+  const newest = versionFolders(pluginRoot2).map((folder) => versionDataDir(folder, os, home2)).filter((dir) => dir !== target && existsSync4(join16(dir, "index.json"))).sort((a, b) => modified(b) - modified(a))[0];
   if (!newest) return null;
   cpSync(newest, target, { recursive: true });
   return newest;
@@ -15260,174 +15460,6 @@ function adoptVersionData(pluginRoot2, home2 = homedir6(), os = process.platform
 function versionSockets(pluginRoot2, os = process.platform, home2 = homedir6(), uid = process.getuid?.()) {
   const own2 = socketPath(pluginRoot2, os, home2, uid);
   return versionFolders(pluginRoot2).filter((folder) => folder !== pluginRoot2).map((folder) => versionSocketPath(folder, os, home2, uid)).filter((path) => path !== own2);
-}
-
-// src/worker/tailnet.ts
-import { randomBytes as randomBytes2 } from "node:crypto";
-import { chmodSync as chmodSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync3, renameSync as renameSync2, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
-import { join as join16 } from "node:path";
-var DEFAULT_TAILNET_PORT = 47700;
-function tailnetPortOf(value) {
-  return typeof value === "number" && Number.isInteger(value) && value >= 1024 && value <= 65535 ? value : DEFAULT_TAILNET_PORT;
-}
-function inTailscaleRange(address) {
-  const parts = address.split(".");
-  if (parts.length !== 4 || !parts.every((part) => /^\d{1,3}$/.test(part))) return false;
-  const [a, b] = parts.map(Number);
-  return a === 100 && b >= 64 && b <= 127 && parts.every((part) => Number(part) <= 255);
-}
-function inTailscaleV6(address) {
-  return /^fd7a:115c:a1e0:/i.test(address.split("%")[0] ?? "");
-}
-function tailnetAddress(interfaces) {
-  for (const entries of Object.values(interfaces)) {
-    const list = entries ?? [];
-    const isV4 = (family) => family === "IPv4" || family === 4;
-    const isV6 = (family) => family === "IPv6" || family === 6;
-    if (!list.some((entry) => isV6(entry.family) && inTailscaleV6(entry.address))) continue;
-    for (const entry of list) if (isV4(entry.family) && !entry.internal && inTailscaleRange(entry.address)) return entry.address;
-  }
-  return null;
-}
-function tailnetHosts(address) {
-  return (host, port) => host === `${address}:${port}`;
-}
-var TOKEN_SHAPE = /^[A-Za-z0-9_-]{32}$/;
-function errorCode(error2) {
-  return error2 instanceof Error && "code" in error2 && typeof error2.code === "string" ? error2.code : void 0;
-}
-function loadTailnetToken(dir, log = () => void 0) {
-  const path = join16(dir, "tailnet-token");
-  let text2 = null;
-  try {
-    text2 = readFileSync3(path, "utf8").trim();
-  } catch (error2) {
-    if (errorCode(error2) !== "ENOENT") throw error2;
-  }
-  if (text2 !== null && TOKEN_SHAPE.test(text2)) {
-    try {
-      chmodSync3(path, 384);
-    } catch (error2) {
-      log(`the tailnet token file ${path} could not be made private: ${String(error2)}`);
-    }
-    return text2;
-  }
-  if (text2 !== null) log(`the tailnet token file ${path} does not hold a token; replacing it with a new one, so the old link stops working`);
-  const token = randomBytes2(24).toString("base64url");
-  writePrivate(dir, "tailnet-token", `${token}
-`);
-  return token;
-}
-function writePrivate(dir, name2, text2) {
-  mkdirSync5(dir, { recursive: true });
-  const temp = join16(dir, `.${name2}.${process.pid}.tmp`);
-  try {
-    writeFileSync2(temp, text2, { mode: 384 });
-    chmodSync3(temp, 384);
-    renameSync2(temp, join16(dir, name2));
-  } catch (error2) {
-    try {
-      unlinkSync2(temp);
-    } catch {
-    }
-    throw error2;
-  }
-}
-function createTailnetCounter(deps) {
-  let running = null;
-  let state = { url: null, reason: "off" };
-  let disposed = false;
-  let chain = Promise.resolve();
-  let lastNote = "";
-  const note = (message) => {
-    if (message === lastNote) return;
-    lastNote = message;
-    deps.log(message);
-  };
-  const stop = () => {
-    running?.web.close();
-    running = null;
-  };
-  const settle2 = (next) => {
-    const moved = next.url !== state.url || next.reason !== state.reason;
-    state = next;
-    if (moved) deps.changed();
-    return next;
-  };
-  const failed2 = (error2) => {
-    const message = error2 instanceof Error ? error2.message : String(error2);
-    note(`Counter on your tailnet: ${message}`);
-    return settle2({ url: null, reason: "failed", error: message });
-  };
-  async function apply() {
-    if (disposed) return state;
-    let read;
-    try {
-      read = await deps.readSettings();
-    } catch (error2) {
-      const message = error2 instanceof Error ? error2.message : String(error2);
-      note(`Counter on your tailnet: the settings could not be read: ${message}`);
-      return { url: null, reason: "failed", error: message };
-    }
-    if (disposed) return state;
-    if (read.tailnetCounter !== true) {
-      stop();
-      lastNote = "";
-      return settle2({ url: null, reason: "off" });
-    }
-    try {
-      const port = tailnetPortOf(read.tailnetPort);
-      const address = tailnetAddress(deps.interfaces());
-      if (address === null) {
-        stop();
-        note("Counter on your tailnet is on, but this Mac has no Tailscale address; it starts when Tailscale is up.");
-        return settle2({ url: null, reason: "no-tailnet" });
-      }
-      const token = deps.loadToken();
-      const key2 = `${address}:${port}:${token}`;
-      if (running?.key === key2) return state;
-      stop();
-      const web = deps.start({ host: address, port, token, acceptHost: tailnetHosts(address) });
-      await web.ready.catch(() => void 0);
-      if (disposed) {
-        web.close();
-        return state;
-      }
-      if (web.failed()) {
-        web.close();
-        return failed2(new Error(`it could not listen on ${address}:${port}: ${web.error() ?? "unknown error"}`));
-      }
-      running = { key: key2, web };
-      note(`Counter on your tailnet: listening on ${address}:${port}`);
-      return settle2({ url: web.url() });
-    } catch (error2) {
-      stop();
-      return failed2(error2);
-    }
-  }
-  const refresh = () => {
-    const next = chain.then(apply, apply);
-    chain = next.catch(() => void 0);
-    return next;
-  };
-  let subscription = null;
-  try {
-    subscription = deps.watch?.(() => void refresh()) ?? null;
-  } catch {
-    subscription = null;
-  }
-  if (subscription === null) deps.log("Counter on your tailnet: setting changes take effect within two minutes");
-  return {
-    refresh,
-    current: () => state,
-    post: (event, data) => running?.web.post(event, data),
-    dispose() {
-      disposed = true;
-      stop();
-      subscription?.dispose();
-      subscription = null;
-    }
-  };
 }
 
 // src/worker/browser-key.ts
@@ -15745,13 +15777,13 @@ async function activate(orca2) {
     await store2.load();
     return store2.get(runId)?.leadAgentId ?? null;
   };
-  const browserLog = (message) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`);
+  const browserLog = (message2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message2}`);
   const browserKey = loadBrowserKey(dataDir(pluginRoot), process.ppid, browserLog);
   const web = startWebServer({
     appHtml: join18(pluginRoot, "dist", "app.html"),
     leadOfRun,
     handler: (name2) => browserHandler(api, name2),
-    log: (message) => orca2.log(message)
+    log: (message2) => orca2.log(message2)
   }, { token: browserKey.token, port: browserKey.port ?? 0, portFallback: true });
   void web.ready.then(() => {
     const port = web.port();
@@ -15766,8 +15798,8 @@ async function activate(orca2) {
       return result.settings;
     },
     interfaces: () => networkInterfaces(),
-    loadToken: () => loadTailnetToken(dataDir(pluginRoot), (message) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`)),
-    start: (options) => startWebServer({ appHtml: join18(pluginRoot, "dist", "app.html"), leadOfRun, handler: (name2) => browserHandler(api, name2), log: (message) => orca2.log(message) }, options),
+    loadToken: () => loadTailnetToken(dataDir(pluginRoot), (message2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message2}`)),
+    start: (options) => startWebServer({ appHtml: join18(pluginRoot, "dist", "app.html"), leadOfRun, handler: (name2) => browserHandler(api, name2), log: (message2) => orca2.log(message2) }, options),
     // `settings.onDidChange` is in Orca's worker API but not in OrcaWorker's typing (adapter.ts), so it is looked up, not assumed.
     watch: (handler) => {
       const subscribe = Reflect.get(orca2.settings, "onDidChange");
@@ -15776,7 +15808,7 @@ async function activate(orca2) {
       const release = typeof handle === "object" && handle !== null ? Reflect.get(handle, "dispose") : void 0;
       return { dispose: () => void (typeof release === "function" && Reflect.apply(release, handle, [])) };
     },
-    log: (message) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`),
+    log: (message2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message2}`),
     changed: () => {
       try {
         orca2.panels.post("tailnet", {});
@@ -15784,11 +15816,12 @@ async function activate(orca2) {
       }
     }
   });
-  const api = createApi({ adapter, store: store2, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url), failed: web.failed }, phone: tailnet.refresh, presetEdits, log: (message) => orca2.log(message) });
+  const api = createApi({ adapter, store: store2, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url), failed: web.failed }, phone: tailnet.refresh, presetEdits, log: (message2) => orca2.log(message2) });
   void tailnet.refresh();
   const readDock = () => api.refreshDock().catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} dock: could not read GitHub: ${String(error2)}`));
   void readDock();
-  setInterval(() => void readDock(), 6e4).unref();
+  const dockTimer = setInterval(() => void readDock(), 6e4);
+  dockTimer.unref();
   for (const [name2, handler] of Object.entries(api)) {
     orca2.panels.handle(`api.${name2}`, async (input) => {
       if (input && typeof input.locale === "string") locale = input.locale;
@@ -15810,21 +15843,27 @@ async function activate(orca2) {
       }
       web.post("changed", { runs });
       tailnet.post("changed", { runs });
-      void updateStatusBar();
+      refreshStatusBar();
     }, 400);
   };
   const notifier = createWaitNotifier({
     dir: store2.dir,
-    enabled: async () => {
-      const read = (await orca2.host.call("settings.get", {}).catch(() => ({ settings: {} }))).settings;
-      return read.notifyWaits !== false;
-    },
+    // A settings read that fails sends nothing: a master who turned notifications off must not get them because of it.
+    enabled: () => orca2.host.call("settings.get", {}).then((read) => read.settings.notifyWaits !== false, (error2) => {
+      orca2.log(`${PLUGIN_MESSAGE_PREFIX} notifications: the settings could not be read, so none is sent now: ${String(error2)}`);
+      return false;
+    }),
     language: () => locale.toLowerCase().startsWith("zh") ? "zh" : "en",
-    notify: (title, body) => adapter.notify(title, body),
+    notify: (title, body) => adapter.showNotification(title, body),
     now: () => Date.now(),
-    log: (message) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`)
+    log: (message2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message2}`)
   });
-  async function updateStatusBar() {
+  let statusGeneration = 0;
+  function refreshStatusBar() {
+    const generation2 = ++statusGeneration;
+    updateStatusBar(() => generation2 === statusGeneration).catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} status bar: ${String(error2)}`));
+  }
+  async function updateStatusBar(current) {
     const zh = locale.toLowerCase().startsWith("zh");
     const board = await api.board().then((view) => ({ waiting: view.waiting }), (error2) => {
       orca2.log(`${PLUGIN_MESSAGE_PREFIX} status bar: the board could not be read: ${String(error2)}`);
@@ -15835,6 +15874,7 @@ async function activate(orca2) {
     if (first) {
       const more = board.waiting.length - 1;
       const title = waitTitle(first, zh ? "zh" : "en");
+      if (!current()) return;
       await orca2.host.call("statusBar.update", { id: "teams", text: zh ? `${board.waiting.length} 件事在等你` : `${board.waiting.length} waiting on you`, icon: "bot", tone: "warning", tooltip: more ? `${title} ${zh ? `（还有 ${more} 件）` : `(+${more} more)`}` : title, visible: true }).catch(() => void 0);
       return;
     }
@@ -15846,9 +15886,10 @@ async function activate(orca2) {
     const briefs = store2.leads().filter((lead) => lead.brief && !lead.endedAt).length;
     const text2 = active.length ? zh ? `团队 ${active.length} · ${working} 工作中${briefs ? ` · ${briefs} 待确认` : ""}` : `Teams ${active.length} · ${working} working${briefs ? ` · ${briefs} to confirm` : ""}` : briefs ? zh ? `团队 · ${briefs} 待确认` : `Teams · ${briefs} to confirm` : zh ? "团队" : "Teams";
     const tooltip = "failed" in board ? zh ? "智能体团队：无法读取看板，打开面板查看" : "Atelier: the board could not be read, open the panel" : zh ? "智能体团队：打开面板" : "Atelier: open the panel";
+    if (!current()) return;
     await orca2.host.call("statusBar.update", { id: "teams", text: text2, icon: "bot", tone: attention ? "warning" : briefs ? "accent" : working ? "success" : "neutral", tooltip, visible: true }).catch(() => void 0);
   }
-  void updateStatusBar();
+  refreshStatusBar();
   orca2.events.on("agent.status.changed", (payload) => {
     const terminalId = OrcaAdapter.handleOf(payload) ?? void 0;
     if (process.env.AGENT_TEAM_DEBUG || debugStatus) {
@@ -15919,7 +15960,7 @@ async function activate(orca2) {
       if (request.client) return handleClient(request, { api, lastReply: lastMessage, send: (id, text2) => adapter.send(id, text2), state: (id) => adapter.stateOf(id), workspaces: () => adapter.listWorkspaces() });
       if (request.terminalId) noteAgentWorking(request.terminalId);
       return handleShim(request, caller);
-    }, (message) => orca2.log(message))
+    }, (message2) => orca2.log(message2))
   );
   try {
     writeCurrent(homedir7(), { socket: socketPath(pluginRoot), pluginRoot, node: process.execPath, pid: process.pid });
@@ -15927,7 +15968,7 @@ async function activate(orca2) {
   }
   const stopSweep = startSweep();
   const liveness = setInterval(() => {
-    void updateStatusBar();
+    refreshStatusBar();
     void (async () => {
       for (const lead of store2.leads().filter((entry) => !entry.endedAt)) {
         const seen = adapter.agents.get(lead.terminalId);
@@ -15943,6 +15984,7 @@ async function activate(orca2) {
   deactivateHandlers.push(() => {
     stopSweep();
     clearInterval(liveness);
+    clearInterval(dockTimer);
     for (const server of servers) server.close();
     web.close();
     tailnet.dispose();
@@ -16023,8 +16065,8 @@ function serveShim(path, handle, log) {
               reject(new Error(`orca ${args.slice(0, 2).join(" ")} timed out in the agent's shell`));
             }, timeoutMs + 5e3);
             pending.set(id, { resolve: resolve2, reject, timer });
-            const message = { kind: "exec", id, args, timeoutMs };
-            socket.write(JSON.stringify(message) + "\n");
+            const message2 = { kind: "exec", id, args, timeoutMs };
+            socket.write(JSON.stringify(message2) + "\n");
           })
         } : null;
         const finish = (response) => {

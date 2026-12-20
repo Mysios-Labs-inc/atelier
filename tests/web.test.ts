@@ -112,6 +112,15 @@ describe("the browser report server", () => {
     expect((await hit(`${origin}/${TOKEN}/nope`)).status).toBe(404);
   });
 
+  it("serves the floor, the dock and the ledger as the same page, and nothing else under the token", async () => {
+    const server = start();
+    await server.ready;
+    const origin = new URL(server.url()!).origin;
+    for (const page of ["floor", "dock", "ledger"]) expect((await hit(`${origin}/${TOKEN}/${page}`)).status).toBe(200);
+    expect((await hit(`${origin}/${TOKEN}/ticket`)).status).toBe(404);
+    expect((await hit(`${origin}/${TOKEN}/floor/extra`)).status).toBe(404);
+  });
+
   it("listens on a free port when the saved one is taken, so the counter still opens; without the fallback it fails", async () => {
     const blocker = createNetServer();
     await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));

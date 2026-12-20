@@ -1,25 +1,42 @@
 // The ledger: what the shop delivered over the last four weeks. The totals first, then each week drawn (changes
 // accepted, CI heads that failed out of those finished), then the CI steps that failed most, which is where the shop
 // loses time.
+import { useEffect, useRef, useState } from "react";
 import type { LedgerView, LedgerWeek } from "../../shared/ledger-view";
 import { t } from "../i18n";
 import { call } from "../orca";
 import { minutesText, type Place } from "./counter";
 import { useRead } from "./use-read";
 
-// Drawn about as wide as the page shows it, so the axis text stays near body size.
-const W = 1100;
-const H = 240;
+const H = 220;
 const PAD = { left: 32, right: 8, top: 14, bottom: 30 };
+
+/** The width the chart is shown at, so it is drawn one unit to a pixel and its text stays at body size on a phone too. */
+function useWidth(fallback: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(fallback);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const measure = () => setWidth(Math.max(240, Math.round(node.clientWidth)));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width };
+}
 
 /** Two bars a week, side by side: changes accepted (green) and CI heads failed (red) over those finished (outline). */
 export function WeeksChart({ weeks }: { weeks: readonly LedgerWeek[] }) {
+  const { ref, width: W } = useWidth(560);
   const top = Math.max(1, ...weeks.flatMap((week) => [week.accepted, week.ciFinished]));
   const y = (value: number) => PAD.top + (H - PAD.top - PAD.bottom) * (1 - value / top);
   const slot = (W - PAD.left - PAD.right) / Math.max(1, weeks.length);
   const bar = Math.min(44, slot / 4);
   const base = H - PAD.bottom;
   return (
+    <div ref={ref}>
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("ledger.chartLabel")}>
       <line x1={PAD.left} x2={W - PAD.right} y1={base} y2={base} stroke="var(--s-line-strong)" />
       <text x={PAD.left - 6} y={y(top) + 4} textAnchor="end">{top}</text>
@@ -36,6 +53,7 @@ export function WeeksChart({ weeks }: { weeks: readonly LedgerWeek[] }) {
         );
       })}
     </svg>
+    </div>
   );
 }
 

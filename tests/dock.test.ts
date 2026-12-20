@@ -29,7 +29,7 @@ function fakeGh() {
     runs: { "acme/web": [] as GhRun[], "acme/api": [] as GhRun[] },
     now: { "acme/web#12": { state: "OPEN", title: "Login\nfails" } } as Record<string, { state: string; title: string }>,
     broken: new Set<string>(),
-    rerun: { ok: true, message: "" },
+    rerun: { ok: true, message: "" } as { ok: boolean; message: string; unsure?: boolean },
     reruns: [] as [string, number][],
     reads: 0,
     login: "boss",
@@ -406,7 +406,17 @@ describe("rerunOnce", () => {
     expect(JSON.parse(readFileSync(join(dir, "data", "dock-reruns.json"), "utf8")).shas.sort()).toEqual(["aaa1111", "ccc3333"]);
   });
 
-  it("does not rerun a commit it could not save, so a restart can't allow a second", async () => {
+  it("keeps the commit counted when gh never answered, since GitHub may have taken the rerun", async () => {
+    const dock = await ready();
+    fake.state.rerun = { ok: false, message: "timed out", unsure: true };
+    expect((await dock.rerunOnce({ project: "web", runId: 7 })).error).toMatch(/may have rerun run 7; it counts as rerun/);
+    fake.state.rerun = { ok: true, message: "" };
+    expect((await (await ready()).rerunOnce({ project: "web", runId: 7 })).ok).toBe(false);
+    expect(fake.state.reruns).toHaveLength(1);
+  });
+
+  // Root ignores the folder's mode, so the save would not fail there.
+  it.skipIf(process.getuid?.() === 0)("does not rerun a commit it could not save, so a restart can't allow a second", async () => {
     const dock = await ready();
     // The saved commits are read (none yet), then the folder stops taking files: only the save fails.
     await dock.dock();

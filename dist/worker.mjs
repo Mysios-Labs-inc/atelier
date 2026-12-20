@@ -9611,7 +9611,7 @@ async function failureOf(repo, runId) {
 async function rerunFailed(repo, runId) {
   try {
     const r = await gh(["run", "rerun", String(runId), "-R", repo, "--failed"]);
-    return { ok: r.code === 0, message: (r.stderr || r.stdout).trim() };
+    return { ok: r.code === 0, message: (r.stderr || r.stdout).trim(), ...r.code === null ? { unsure: true } : {} };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }
@@ -9843,6 +9843,7 @@ var liveGh = {
 };
 var RERUNS_FILE = "dock-reruns.json";
 var FIRST_READ = "Reading GitHub for the first time; try again in a moment.";
+var READERS = 4;
 var ALREADY_RERUN = "already-rerun";
 var message = (error2) => error2 instanceof Error ? error2.message : String(error2);
 var BAD = { FAILURE: true, TIMED_OUT: true, CANCELLED: true, ACTION_REQUIRED: true, STARTUP_FAILURE: true, ERROR: true };
@@ -9985,12 +9986,21 @@ function createDock(deps) {
     for (const project of projects) if (named.get(project.name) === 1) where.set(project.name, { path: project.path });
     const before = new Map((last?.lanes ?? []).map((lane) => [lane.project, lane]));
     const status = await gh2.status();
-    const lanes = [];
-    for (const [name2, count] of named) {
-      const project = projects.find((entry) => entry.name === name2);
-      if (count > 1) lanes.push(emptyLane(name2, null, `${count} Orca projects are named "${name2}"; rename one to see it on the dock.`));
-      else lanes.push(status.ok ? await readLane(project, before.get(name2)) : { ...before.get(name2) ?? emptyLane(name2, null, null), problem: status.message });
-    }
+    const names = [...named.keys()];
+    const lanes = new Array(names.length);
+    const laneOf = async (name2) => {
+      const count = named.get(name2);
+      if (count > 1) return emptyLane(name2, null, `${count} Orca projects are named "${name2}"; rename one to see it on the dock.`);
+      if (!status.ok) return { ...before.get(name2) ?? emptyLane(name2, null, null), problem: status.message };
+      return readLane(projects.find((entry) => entry.name === name2), before.get(name2));
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(READERS, names.length) }, async () => {
+      while (next < names.length) {
+        const index = next++;
+        lanes[index] = await laneOf(names[index]);
+      }
+    }));
     last = { lanes, at: (/* @__PURE__ */ new Date()).toISOString() };
   }
   function refresh() {
@@ -10101,6 +10111,10 @@ ${issue2.url}`, issue: key2 });
         return { ok: false, error: `Run ${runId} was not rerun: its commit could not be saved to ${RERUNS_FILE}: ${message(error2)}` };
       }
       const reran = await gh2.rerunFailed(repo, runId);
+      if (!reran.ok && reran.unsure) {
+        deps.log(`dock: rerun of ${name2} run ${runId} got no answer from gh: ${reran.message}`);
+        return { ok: false, error: `gh did not answer in time, so GitHub may have rerun run ${runId}; it counts as rerun on this commit. Check it on GitHub.` };
+      }
       if (!reran.ok) {
         deps.log(`dock: rerun of ${name2} run ${runId} refused: ${reran.message}`);
         await saveRerun(run2.sha, false).catch((error2) => deps.log(`dock: could not free ${run2.sha.slice(0, 7)} in ${RERUNS_FILE}: ${message(error2)}`));

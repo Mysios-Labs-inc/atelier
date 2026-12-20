@@ -79,6 +79,7 @@ export function Floor({ place, onOpenTicket }: { place: Place; onOpenTicket?: Op
                         type="button"
                         className={`s-fig${agent.role === "foreman" ? " foreman" : ""}${current?.terminalId === agent.terminalId ? " picked" : ""}`}
                         aria-pressed={current?.terminalId === agent.terminalId}
+                        aria-label={`${agent.role === "foreman" ? t("floor.foreman") : agent.title}: ${t(`floor.pose.${agent.pose}`)}`}
                         title={`${[agent.agent, agent.model].filter(Boolean).join(" · ")}: ${t(`floor.pose.${agent.pose}`)}`}
                         onClick={() => setPicked(current?.terminalId === agent.terminalId ? null : agent)}
                       >

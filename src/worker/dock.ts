@@ -31,7 +31,7 @@ export interface DockGh {
   prs(repo: string): Promise<GhOpenPr[]>;
   runs(repo: string): Promise<GhRun[]>;
   issueNow(repo: string, number: number): Promise<{ state: string; title: string }>;
-  rerunFailed(repo: string, runId: number): Promise<{ ok: boolean; message: string }>;
+  rerunFailed(repo: string, runId: number): Promise<{ ok: boolean; message: string; unsure?: boolean }>;
 }
 
 export const liveGh: DockGh = {
@@ -59,6 +59,8 @@ export interface DockDeps {
 
 const RERUNS_FILE = "dock-reruns.json";
 const FIRST_READ = "Reading GitHub for the first time; try again in a moment.";
+/** Repositories read at once. */
+const READERS = 4;
 /** The reason code the UI words in the master's language (DockRun.rerun.reason). */
 export const ALREADY_RERUN = "already-rerun";
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -234,12 +236,22 @@ export function createDock(deps: DockDeps) {
     for (const project of projects) if (named.get(project.name) === 1) where.set(project.name, { path: project.path });
     const before = new Map((last?.lanes ?? []).map((lane) => [lane.project, lane]));
     const status = await gh.status();
-    const lanes: DockLane[] = [];
-    for (const [name, count] of named) {
-      const project = projects.find((entry) => entry.name === name)!;
-      if (count > 1) lanes.push(emptyLane(name, null, `${count} Orca projects are named "${name}"; rename one to see it on the dock.`));
-      else lanes.push(status.ok ? await readLane(project, before.get(name)) : { ...(before.get(name) ?? emptyLane(name, null, null)), problem: status.message });
-    }
+    const names = [...named.keys()];
+    const lanes: DockLane[] = new Array(names.length);
+    const laneOf = async (name: string): Promise<DockLane> => {
+      const count = named.get(name)!;
+      if (count > 1) return emptyLane(name, null, `${count} Orca projects are named "${name}"; rename one to see it on the dock.`);
+      if (!status.ok) return { ...(before.get(name) ?? emptyLane(name, null, null)), problem: status.message };
+      return readLane(projects.find((entry) => entry.name === name)!, before.get(name));
+    };
+    // A few repositories at a time: one by one, fifty projects keep the first read (after each update) over a minute.
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(READERS, names.length) }, async () => {
+      while (next < names.length) {
+        const index = next++;
+        lanes[index] = await laneOf(names[index]!);
+      }
+    }));
     last = { lanes, at: new Date().toISOString() };
   }
 
@@ -364,6 +376,11 @@ export function createDock(deps: DockDeps) {
         return { ok: false, error: `Run ${runId} was not rerun: its commit could not be saved to ${RERUNS_FILE}: ${message(error)}` };
       }
       const reran = await gh.rerunFailed(repo, runId);
+      if (!reran.ok && reran.unsure) {
+        // GitHub may have taken it: the commit stays counted, so "once per commit" holds either way.
+        deps.log(`dock: rerun of ${name} run ${runId} got no answer from gh: ${reran.message}`);
+        return { ok: false, error: `gh did not answer in time, so GitHub may have rerun run ${runId}; it counts as rerun on this commit. Check it on GitHub.` };
+      }
       if (!reran.ok) {
         deps.log(`dock: rerun of ${name} run ${runId} refused: ${reran.message}`);
         // GitHub refused it, so the commit may be tried again.

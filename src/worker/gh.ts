@@ -511,11 +511,12 @@ export async function failureOf(repo: string, runId: number): Promise<RunFailure
   };
 }
 
-/** Reruns the failed jobs of a run (`--failed`); never throws: a refusal is `ok: false` with gh's message. */
-export async function rerunFailed(repo: string, runId: number): Promise<{ ok: boolean; message: string }> {
+/** Reruns the failed jobs of a run (`--failed`); never throws: a refusal is `ok: false` with gh's message. `unsure`: gh
+ *  never answered (killed at its time limit), so GitHub may have taken the rerun anyway. */
+export async function rerunFailed(repo: string, runId: number): Promise<{ ok: boolean; message: string; unsure?: boolean }> {
   try {
     const r = await gh(["run", "rerun", String(runId), "-R", repo, "--failed"]);
-    return { ok: r.code === 0, message: (r.stderr || r.stdout).trim() };
+    return { ok: r.code === 0, message: (r.stderr || r.stdout).trim(), ...(r.code === null ? { unsure: true } : {}) };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }

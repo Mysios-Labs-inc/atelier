@@ -16,6 +16,7 @@ omp supports.
 
 | Path | What it is |
 |---|---|
+| [`docs/GUIDE.md`](docs/GUIDE.md) | A one-page field guide: who is who, starting a commission, its lifecycle, the counter and pages, the commands, tidying up |
 | [`docs/ATELIER.md`](docs/ATELIER.md) | The house rules: roles, the eight rules, how a commission flows, what to measure |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | The design: five layers, the commission lifecycle, running several commissions at once, the roadmap |
 | [`docs/REACH.md`](docs/REACH.md) | An always-on host and your phone: `orca serve` as a service on Tailscale, and `scripts/check-host.sh` |

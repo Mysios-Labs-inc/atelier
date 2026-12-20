@@ -115,8 +115,6 @@ pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
 .tabs button { border: 0; background: transparent; padding: 8px 10px; cursor: pointer; color: var(--muted-fg); font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button.on { color: var(--fg); border-color: var(--primary); }
 .empty { padding: 22px 12px; text-align: center; color: var(--muted-fg); }
-.spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--fg) 25%, transparent); border-top-color: var(--primary); animation: spin .8s linear infinite; flex: none; }
-@keyframes spin { to { transform: rotate(360deg); } }
 .progress { height: 4px; border-radius: 4px; background: var(--muted); overflow: hidden; }
 .progress > div { height: 100%; background: var(--tone, var(--primary)); transition: width .3s; }
 .kbd { font-family: ui-monospace, Menlo, monospace; font-size: 11px; padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--muted); }

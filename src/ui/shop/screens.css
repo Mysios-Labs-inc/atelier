@@ -32,7 +32,12 @@
 .shop .s-fig-mark svg { display: block; width: 100%; height: 100%; }
 .shop .s-fig-mark.mark-letter { font: 700 10px/1 var(--s-body); }
 .shop .s-fig-who { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shop .s-floor-pick { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; margin-top: 14px; font-size: 12.5px; color: var(--s-soft); min-height: 28px; }
+/* Who the picked figure is, under its own bench. */
+.shop .s-floor-pick { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--s-line); font-size: 12.5px; color: var(--s-soft); }
+.shop .s-floor-pick .s-failed { flex-basis: 100%; margin: 0; }
+.shop .s-floor-hint { margin-top: 14px; font-size: 12.5px; color: var(--s-muted); }
+/* Two or more idle hands on a bench: a count in a dashed outline, where they would stand. */
+.shop .s-fig-count { display: grid; place-items: center; width: 40px; height: 40px; box-sizing: border-box; border: 1.5px dashed var(--s-idle); border-radius: 10px; font: 600 12px var(--s-mono); color: var(--s-soft); }
 .shop .s-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--s-muted); }
 .shop .s-legend li, .shop .s-legend span { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
 
@@ -41,18 +46,23 @@
 .shop .s-dock.panel { gap: 10px; }
 /* In the sidebar the hint goes under the title instead of squeezing it. */
 .shop .s-dock.panel > .s-title { flex-direction: column; align-items: flex-start; gap: 2px; margin: 0; }
-.shop .s-dock-problem { margin: 0; }
+.shop .s-dock-problem { margin: 0; font-size: 12px; color: var(--s-muted); }
 .shop .s-dock-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .shop .s-dock-cols.panel { grid-template-columns: 1fr; gap: 10px; }
 .shop .s-dock-cols h3 { margin: 0 0 6px; font: 600 11px var(--s-body); letter-spacing: .04em; text-transform: uppercase; color: var(--s-muted); }
 .shop .s-dock-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.shop .s-dock-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: start; font-size: 12.5px; }
+/* Titles and details wrap rather than being cut: a touch screen has no hover to show cut text whole. */
+.shop .s-dock-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; grid-template-areas: "mark main side"; gap: 2px 8px; align-items: start; font-size: 12.5px; }
+.shop .s-dock-mark { grid-area: mark; }
 .shop .s-dock-mark svg { display: block; width: 14px; height: 14px; margin-top: 2px; }
-.shop .s-dock-main { min-width: 0; }
-.shop .s-dock-t { display: block; color: var(--s-fg); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop .s-dock-main { grid-area: main; min-width: 0; }
+.shop .s-dock-t { display: block; color: var(--s-fg); text-decoration: none; overflow-wrap: anywhere; }
 .shop .s-dock-t:hover { text-decoration: underline; text-underline-offset: 3px; }
-.shop .s-dock-sub { font-size: 11.5px; color: var(--s-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shop .s-dock-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.shop .s-dock-sub { font-size: 11.5px; color: var(--s-muted); overflow-wrap: anywhere; }
+.shop .s-dock-side { grid-area: side; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+/* Narrow (the sidebar, a phone): the tags go under the row's details, so the title keeps the row's width. */
+.shop.narrow .s-dock-row { grid-template-columns: 14px minmax(0, 1fr); grid-template-areas: "mark main" ". side"; }
+.shop.narrow .s-dock-side { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .shop .s-dock-act { margin-top: 4px; }
 .shop .s-dock-act .s-confirm { margin-top: 4px; }
 .shop .s-dock-why { margin-top: 2px; font-size: 11.5px; color: var(--s-muted); }
@@ -132,5 +142,7 @@
 
 @media (max-width: 760px) {
   .shop.full .s-dock-cols { grid-template-columns: 1fr; }
+  .shop.full .s-dock-row { grid-template-columns: 14px minmax(0, 1fr); grid-template-areas: "mark main" ". side"; }
+  .shop.full .s-dock-side { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
   .shop.full .s-ledger-measures { grid-template-columns: 1fr 1fr; }
 }

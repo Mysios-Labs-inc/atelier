@@ -273,8 +273,20 @@ export const STRINGS = {
    "waiting": "Waiting on you",
    "waitingHint": "most urgent first",
    "nothingWaits": "Nothing waits on you.",
-   "more": "{{count}} more",
-   "fewer": "Show the first five",
+   "alsoWaiting": "Also waiting",
+   "rest": {
+    "permission_one": "agent waits on a permission",
+    "permission_other": "agents wait on a permission",
+    "question_one": "question from a foreman",
+    "question_other": "questions from foremen",
+    "brief_one": "brief to confirm",
+    "brief_other": "briefs to confirm",
+    "ci_one": "PR whose CI needs you",
+    "ci_other": "PRs whose CI needs you",
+    "merge_one": "PR to merge",
+    "merge_other": "PRs to merge"
+   },
+   "unreached": "Can't reach the shop since {{time}}. Answers wait until it answers again.",
    "allowOnce": "Allow once",
    "deny": "Deny",
    "openTerminal": "Open terminal",
@@ -302,7 +314,10 @@ export const STRINGS = {
    "promptCut": "The prompt is longer than the card shows, so only Deny is offered here. Open the terminal to read it all.",
    "commissions": "Open commissions",
    "byProject": "by project",
-   "noCommissions": "No open commissions. Start one from the Atelier panel in Orca, or with atelier start.",
+   "noCommissions": "No open commissions.",
+   "startOne": "Start a commission",
+   "laneQuiet_one": "{{count}} commission · nothing for you",
+   "laneQuiet_other": "{{count}} commissions · nothing for you",
    "pieces": "{{done}} of {{total}} pieces",
    "handsCount_one": "{{count}} hand",
    "handsCount_other": "{{count}} hands",
@@ -310,6 +325,7 @@ export const STRINGS = {
    "forYou_other": "{{count}} for you",
    "terminal": "Terminal",
    "end": "End",
+   "endCommission": "End the commission…",
    "endAsk": "End this commission? Its agents stay open; its record on the counter closes.",
    "endIt": "End it",
    "keep": "Keep it",
@@ -344,6 +360,7 @@ export const STRINGS = {
   },
   "ticket": {
    "lifecycle": "Lifecycle",
+   "stepOf": "{{step}}, {{n}} of {{total}}",
    "step": {
     "intake": "Intake",
     "plan": "Plan",
@@ -415,6 +432,11 @@ export const STRINGS = {
    "openGroup": "Open",
    "waitsOnYou": "waits on you",
    "endedGroup": "Ended",
+   "older_one": "{{count}} older",
+   "older_other": "{{count}} older",
+   "showDone_one": "Show the finished piece",
+   "showDone_other": "Show the {{count}} finished pieces",
+   "hideDone": "Hide the finished pieces",
    "none": "No commission here yet. Start one, or open one from the counter."
   },
   "report": {
@@ -463,7 +485,6 @@ export const STRINGS = {
   "worktreesLeft": "Worktrees left in place: {{count}}. Ending a commission removes nothing; remove one in Orca when its work is merged.",
    "worktreeItem": "{{name}} · {{branch}}",
    "problems": "Setup problems",
-   "loading": "Loading…",
    "error": "Something went wrong: {{error}}",
    "retry": "Retry"
   },
@@ -482,7 +503,9 @@ export const STRINGS = {
     "idle": "off the bench, idle"
    },
    "ticket": "Open the ticket",
-   "pickHint": "Pick a figure to see who it is."
+   "pickHint": "Pick a figure to see who it is.",
+   "idle_one": "idle",
+   "idle_other": "idle"
   },
   "dock": {
    "title": "The dock",
@@ -490,7 +513,14 @@ export const STRINGS = {
    "read": "read {{ago}}",
    "noProjects": "No git projects in Orca yet.",
    "noRepo": "no GitHub remote",
-   "counts": "{{issues}} issues, {{prs}} PRs",
+   "issueCount_one": "{{count}} issue",
+   "issueCount_other": "{{count}} issues",
+   "prCount_one": "{{count}} PR",
+   "prCount_other": "{{count}} PRs",
+   "quiet": "nothing red or yours",
+   "more_one": "{{count}} more",
+   "more_other": "{{count}} more",
+   "fewer": "Show fewer",
    "checked": "last read {{ago}}",
    "issues": "Issues",
    "prs": "Pull requests",
@@ -913,8 +943,15 @@ export const STRINGS = {
    "waiting": "等你处理",
    "waitingHint": "最紧急的在前",
    "nothingWaits": "没有等你处理的事。",
-   "more": "还有 {{count}} 项",
-   "fewer": "只看前五项",
+   "alsoWaiting": "还在等你的",
+   "rest": {
+    "permission": "个智能体在等权限",
+    "question": "个工头的问题",
+    "brief": "份简报待确认",
+    "ci": "个 PR 的 CI 需要你",
+    "merge": "个 PR 待合并"
+   },
+   "unreached": "从 {{time}} 起连不上工坊。在它恢复之前，回答先停用。",
    "allowOnce": "允许一次",
    "deny": "拒绝",
    "openTerminal": "打开终端",
@@ -942,7 +979,9 @@ export const STRINGS = {
    "promptCut": "提示比卡片显示的更长，所以这里只提供拒绝。请打开终端查看全文。",
    "commissions": "进行中的委托",
    "byProject": "按项目",
-   "noCommissions": "没有进行中的委托。在 Orca 的 Atelier 面板里开始一个，或用 atelier start。",
+   "noCommissions": "没有进行中的委托。",
+   "startOne": "开始一个委托",
+   "laneQuiet": "{{count}} 个委托 · 没有等你的",
    "pieces": "{{done}} / {{total}} 个工件",
    "handsCount_one": "{{count}} 个帮手",
    "handsCount_other": "{{count}} 个帮手",
@@ -950,6 +989,7 @@ export const STRINGS = {
    "forYou_other": "{{count}} 项等你",
    "terminal": "终端",
    "end": "结束",
+   "endCommission": "结束委托…",
    "endAsk": "结束这个委托？它的代理保持打开，柜台上的记录会关闭。",
    "endIt": "结束",
    "keep": "保留",
@@ -984,6 +1024,7 @@ export const STRINGS = {
   },
   "ticket": {
    "lifecycle": "生命周期",
+   "stepOf": "{{step}}，第 {{n}} 步，共 {{total}} 步",
    "step": {
     "intake": "接单",
     "plan": "规划",
@@ -1055,6 +1096,9 @@ export const STRINGS = {
    "openGroup": "进行中",
    "waitsOnYou": "等你处理",
    "endedGroup": "已结束",
+   "older": "更早的 {{count}} 个",
+   "showDone": "显示 {{count}} 个已完成的工件",
+   "hideDone": "收起已完成的工件",
    "none": "这里还没有委托。开始一个，或从柜台打开一个。"
   },
   "report": {
@@ -1103,7 +1147,6 @@ export const STRINGS = {
    "worktreesLeft": "仍保留的工作树：{{count}} 个。结束委托不会删除任何东西；工作合并后，请在 Orca 里删除。",
    "worktreeItem": "{{name}} · {{branch}}",
    "problems": "配置问题",
-   "loading": "加载中…",
    "error": "出错了：{{error}}",
    "retry": "重试"
   },
@@ -1122,7 +1165,8 @@ export const STRINGS = {
     "idle": "离开工作台，空闲"
    },
    "ticket": "打开工单",
-   "pickHint": "点一个人物，看看是谁。"
+   "pickHint": "点一个人物，看看是谁。",
+   "idle": "空闲"
   },
   "dock": {
    "title": "码头",
@@ -1130,7 +1174,11 @@ export const STRINGS = {
    "read": "{{ago}}读取",
    "noProjects": "Orca 中还没有 git 项目。",
    "noRepo": "没有 GitHub 远程仓库",
-   "counts": "{{issues}} 个议题，{{prs}} 个 PR",
+   "issueCount": "{{count}} 个议题",
+   "prCount": "{{count}} 个 PR",
+   "quiet": "没有失败的，也没有等你的",
+   "more": "还有 {{count}} 项",
+   "fewer": "收起",
    "checked": "上次读取 {{ago}}",
    "issues": "议题",
    "prs": "拉取请求",

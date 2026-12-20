@@ -2,7 +2,9 @@
 // realistic invented data, so the app can be checked in a plain browser without Orca.
 // Use: `node build.mjs && npm run harness`, then open dev/app-harness.html.
 // Query flags: ?theme=light (default dark), ?lang=zh (default en), ?empty=1 (a board with nothing in it),
-// ?place=sidebar (the app as Orca's sidebar instead of a browser tab; view it about 360 px wide).
+// ?place=sidebar (the app as Orca's sidebar instead of a browser tab; view it about 360 px wide), ?full=1 (a crowded
+// shop: 12 commissions in 6 projects, 18 hands, 14 waits, 30 PRs, a long ticket and many ended commissions),
+// ?down=1 (the board answers once, then fails, as a Mac that went to sleep under the phone).
 // Routes: open dev/app-harness.html#c/<leadId> for a ticket (for example #c/lead-team-1), or #floor, #dock, #ledger,
 // #start, #presets.
 // The fake sets window.__ROUTE from the hash, which the app reads in place of the path (src/ui/shop/route.ts); reload
@@ -13,10 +15,12 @@
   const dark = params.get("theme") !== "light";
   const locale = params.get("lang") === "zh" ? "zh-CN" : "en-US";
   const empty = params.get("empty") === "1";
+  const full = !empty && params.get("full") === "1";
+  const down = params.get("down") === "1";
   // ?unreadable=1: a stored preset this version can't read (written by a newer Atelier).
   const unreadable = params.get("unreadable") === "1";
   // The same tickets with the strip's notes in Chinese, for ?lang=zh (dev/make-fixtures.ts).
-  const tickets = (locale === "zh-CN" ? window.__TICKETS_ZH : window.__TICKETS) ?? {};
+  const tickets = crowdTickets((locale === "zh-CN" ? window.__TICKETS_ZH : window.__TICKETS) ?? {});
   const routed = /^#(c\/.+|floor|dock|ledger|start|presets)$/.exec(location.hash);
   window.__ROUTE = routed ? routed[1] : null;
 
@@ -88,6 +92,112 @@
       },
       at: new Date().toISOString(),
     };
+  }
+
+  // ?full=1: the crowded shop. Six projects; the first three have what waits on the master, the other three are quiet.
+  const CROWD = [
+    { project: "acme-api", commissions: ["Rate-limit the export endpoint", "Paginate the audit log", "Drop the v1 tokens"] },
+    { project: "acme-web", commissions: ["Fix the checkout totals", "Dark mode for the settings page", "Lazy-load the order history"] },
+    { project: "billing", commissions: ["Retry failed card payments", "Invoice PDF footer"] },
+    { project: "acme-docs", commissions: ["Rewrite the quickstart", "Link check in CI"] },
+    { project: "mobile", commissions: ["Offline cart"] },
+    { project: "atelier-sandbox", commissions: ["Sandbox smoke check"] },
+  ];
+  const crowdLeads = CROWD.flatMap(({ project, commissions }) => commissions.map((title, index) => ({ project, title, leadId: `lead-${project}-${index + 1}` })));
+
+  function crowdedBoard() {
+    const permissionPrompt = (command) => ["Allow tool: bash", `Command: ${command}`, "❯ Approve", "  Approve bash for this session", "  Deny"];
+    const at = (n) => crowdLeads[n];
+    const wait = (n, kind, minutes, over = {}) => ({ kind, leadId: at(n).leadId, terminalId: `${at(n).leadId}-${kind}-${minutes}`, project: at(n).project, commission: at(n).title, who: null, pr: null, brief: null, ci: null, detail: null, url: null, since: ago(minutes), prompt: null, question: null, ...over });
+    const waiting = [
+      wait(0, "permission", 3, { who: "api#2", prompt: { lines: permissionPrompt("npm install express-rate-limit@7"), truncated: false } }),
+      wait(3, "permission", 5, { who: "builder#1", prompt: { lines: permissionPrompt("pnpm test --filter checkout"), truncated: false } }),
+      wait(6, "permission", 8, { who: "pay#1", prompt: { lines: permissionPrompt("stripe fixtures load ./fixtures/cards.json"), truncated: false } }),
+      wait(1, "permission", 14, { who: "audit#1" }),
+      wait(4, "question", 11, { question: { id: "q-dark", text: "Ship dark mode behind a flag, or on for everyone?", options: [{ label: "Behind a flag", detail: "Turn it on next week" }, { label: "On for everyone", detail: null }], recommended: 0 } }),
+      wait(7, "question", 25, { question: { id: "q-pdf", text: "Keep the old footer for invoices sent before today?", options: [{ label: "Keep it", detail: null }, { label: "Redo them all", detail: "About 4,000 PDFs" }], recommended: 0 } }),
+      wait(2, "brief", 17, { brief: "Drop the v1 tokens" }),
+      wait(5, "brief", 32, { brief: "Lazy-load the order history" }),
+      wait(3, "ci", 9, { pr: 41, ci: "rerun-failed", detail: "test · Install dependencies", url: "https://github.com/acme/web/pull/41" }),
+      wait(0, "ci", 30, { who: "search#4", pr: 412, ci: "unfollowed", detail: "gh: HTTP 502", url: "https://github.com/acme/api/pull/412" }),
+      wait(6, "ci", 44, { pr: 77, ci: "rerun-failed", detail: "e2e · Checkout", url: "https://github.com/acme/billing/pull/77" }),
+      wait(3, "merge", 40, { pr: 413, url: "https://github.com/acme/web/pull/413" }),
+      wait(1, "merge", 70, { pr: 418, detail: "touches CI config", url: "https://github.com/acme/api/pull/418" }),
+      wait(7, "merge", 95, { pr: 80, url: "https://github.com/acme/billing/pull/80" }),
+    ];
+    const models = ["claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5"];
+    const lanes = CROWD.map(({ project }) => ({
+      project,
+      commissions: crowdLeads.filter((lead) => lead.project === project).map((lead, index) => ({
+        leadId: lead.leadId, runId: `run-${lead.leadId}`, title: lead.title, team: index % 2 ? "feature" : "fix", state: "working",
+        tasks: { todo: index, doing: 1 + (index % 2), done: 2 },
+        hands: [hand(`${project.split("-").pop()}#1`, models[index % 3], "working"), hand(`${project.split("-").pop()}#2`, models[(index + 1) % 3], "done")],
+        prs: [pr(project, 400 + index * 3, "open", ["pending", "pass", "fail"][index % 3]), pr(project, 401 + index * 3, "merged", "pass")],
+        waiting: waiting.filter((item) => item.leadId === lead.leadId).length,
+        updatedAt: ago(5 + index * 7),
+      })),
+    }));
+    return { ...fullBoard(), waiting, lanes, hands: { working: 4, cap: 4, byModel: [{ model: "claude-haiku-5-5", count: 3 }, { model: "claude-sonnet-5-5", count: 1 }] } };
+  }
+
+  function crowdedFloor() {
+    const poses = ["working", "waits", "working", "idle", "failed", "idle", "idle"];
+    const marks = [["omp", "claude-haiku-5-5"], ["claude", "claude-sonnet-5-5"], ["codex", "gpt-5.5"], ["gemini", "gemini-2.5-pro"]];
+    // Hands per commission, in crowdLeads order: one big commission (7), the rest small; 18 in all.
+    const crews = [3, 1, 1, 7, 2, 1, 1, 0, 1, 0, 1, 0];
+    let hands = 0;
+    const rooms = CROWD.map(({ project }) => {
+      const leads = crowdLeads.filter((lead) => lead.project === project);
+      const agents = leads.flatMap((lead) => {
+        const foreman = { terminalId: `${lead.leadId}-f`, leadId: lead.leadId, role: "foreman", title: "fix", agent: "omp", model: "claude-opus-5-5", pose: "working", commission: lead.title };
+        const crew = Array.from({ length: crews[crowdLeads.indexOf(lead)] }, (_, n) => {
+          hands += 1;
+          const [agent, model] = marks[hands % marks.length];
+          return { terminalId: `${lead.leadId}-h${n}`, leadId: lead.leadId, role: "hand", title: `${project.split("-").pop()}#${n + 1}`, agent, model, pose: poses[hands % poses.length], commission: lead.title };
+        });
+        return [foreman, ...crew];
+      });
+      return { project, agents, commissions: leads.length };
+    });
+    return { rooms, cap: { inUse: 4, max: 4 }, at: new Date().toISOString() };
+  }
+
+  function crowdedDock() {
+    const base = fullDock();
+    const prOf = (repo, number, title, checks, reviewRequested, ticket) => ({ number, title, url: `https://github.com/${repo}/pull/${number}`, author: "builder-bot", draft: false, branch: `feat/${number}`, ticket, checks, reviewRequested });
+    const runOf = (repo, id, branch, conclusion, minutes) => ({ id, branch, sha: `${id}abc`, workflow: "CI", status: "completed", conclusion, url: `https://github.com/${repo}/actions/runs/${id}`, createdAt: ago(minutes), rerun: conclusion === "failure" ? { offered: true, reason: null } : null });
+    const quiet = (project, repo, prs) => ({
+      project, repo, problem: null,
+      issues: [{ number: 7, title: "Typo on the pricing page", url: `https://github.com/${repo}/issues/7`, labels: [], createdAt: ago(5 * 24 * 60), ticket: null }],
+      prs: Array.from({ length: prs }, (_, n) => prOf(repo, 200 + n, `Chore ${n + 1}: bump dependencies`, "pass", false, null)),
+      runs: [runOf(repo, 7000 + prs, "main", "success", 50)],
+      checkedAt: ago(1),
+    });
+    const web = base.lanes[1];
+    const webPrs = [
+      ...web.prs,
+      ...Array.from({ length: 9 }, (_, n) => prOf("acme/web", 420 + n, `Lazy-load the order history, part ${n + 1}`, n === 6 ? "fail" : n % 3 ? "pass" : "pending", n === 8, null)),
+    ];
+    return {
+      lanes: [
+        base.lanes[0],
+        { ...web, prs: webPrs, runs: [...web.runs, runOf("acme/web", 9020, "feat/lazy-history", "failure", 12), runOf("acme/web", 9021, "feat/dark-mode", "success", 20)] },
+        { ...quiet("billing", "acme/billing", 4), prs: [prOf("acme/billing", 77, "Retry failed card payments", "fail", false, { leadId: "lead-billing-1", title: "Retry failed card payments" }), prOf("acme/billing", 80, "Invoice PDF footer", "pass", true, null)] },
+        quiet("acme-docs", "acme/docs", 6),
+        quiet("mobile", "acme/mobile", 5),
+        base.lanes[2],
+      ],
+      at: new Date().toISOString(),
+    };
+  }
+
+  // ?full=1 gives the demo ticket four more finished pieces, so its Done column is long.
+  function crowdTickets(source) {
+    if (!full || !source["lead-team-1"]?.run) return source;
+    const ticket = source["lead-team-1"];
+    const done = ticket.run.tasks.find((task) => task.state === "done");
+    const more = ["Contrast pass on every form field", "Dark screenshots for the docs", "Remove the old theme cookie", "Theme in the email previews"].map((title, n) => ({ ...done, id: `T${6 + n}`, title }));
+    return { ...source, "lead-team-1": { ...ticket, run: { ...ticket.run, tasks: [...ticket.run.tasks, ...more] } } };
   }
 
   function emptyBoard() {
@@ -282,6 +392,8 @@
         lead("lead-team-1", "Dark mode for the settings page"),
         lead("lead-old-1", "fix", { ended: true, run: null, createdAt: new Date(Date.now() - 30 * 3_600_000).toISOString() }),
         lead("lead-old-2", "fix", { ended: true, run: null, createdAt: new Date(Date.now() - 34 * 3_600_000).toISOString() }),
+        // ?full=1: a workspace with a long history of ended commissions.
+        ...(full ? ["Footer links", "Checkout copy", "Order history paging", "Cart badge", "Price rounding", "Search filters", "Coupon field"].map((title, n) => lead(`lead-old-${n + 3}`, title, { ended: true, createdAt: new Date(Date.now() - (40 + n * 20) * 3_600_000).toISOString() })) : []),
       ],
       planners: [],
       projects: [{ id: "acme-web", name: "acme-web", path: "/work/acme-web", kind: "git", hostId: "local", teams: [] }, { id: "acme-api", name: "acme-api", path: "/work/acme-api", kind: "git", hostId: "local", teams: [] }],
@@ -294,6 +406,7 @@
     };
   }
 
+  let boardReads = 0;
   // Each answer the app can get from the plugin, keyed by the name without its "api." prefix.
   const api = {
     presetCards,
@@ -309,9 +422,14 @@
     createTeam: () => ({ opened: true }),
     planTeam: () => ({ ok: true }),
     openTeamFile: () => ({ ok: false, error: "No Orca editor in the harness." }),
-    board: () => (empty ? emptyBoard() : fullBoard()),
-    floor: () => (empty ? emptyFloor() : fullFloor()),
-    dock: () => (empty ? emptyDock() : fullDock()),
+    // ?down=1: the first read works, every later one fails, as when the Mac stops answering.
+    board: () => {
+      boardReads += 1;
+      if (down && boardReads > 1) throw new Error("The Mac did not answer.");
+      return empty ? emptyBoard() : full ? crowdedBoard() : fullBoard();
+    },
+    floor: () => (empty ? emptyFloor() : full ? crowdedFloor() : fullFloor()),
+    dock: () => (empty ? emptyDock() : full ? crowdedDock() : fullDock()),
     ledger: () => (empty ? emptyLedger() : fullLedger()),
     // Dock actions: a fixed foreman id for a new commission, and a plain success for a rerun.
     commissionIssue: () => ({ ok: true, leadId: "lead-team-1" }),

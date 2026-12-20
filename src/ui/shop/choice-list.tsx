@@ -3,7 +3,8 @@
 // the master. A listbox for assistive tech (the button names it, the focused row is its active descendant); from the
 // keyboard: the arrows, Home and End move, Enter or Space chooses, Escape and Tab close, typing jumps to a name (one
 // letter pressed again steps through the names that start with it). A press outside, or focus leaving, closes it. The
-// highlight follows a choice by its id, so a refresh that adds or drops rows keeps it on the same one. Nothing animates.
+// highlight follows a choice by its id, so a refresh that adds or drops rows keeps it on the same one. A row marked
+// `reveal` is not a choice but more rows: picking it asks for them and keeps the list open. Nothing animates.
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../kit";
 
@@ -14,6 +15,8 @@ export interface Choice {
   note: string;
   /** It waits on the master: a brass mark. */
   waits: boolean;
+  /** Not a choice: picking it calls onReveal for more rows, and the list stays open. */
+  reveal?: boolean;
 }
 
 export interface ChoiceGroup {
@@ -25,7 +28,7 @@ export interface ChoiceGroup {
 const TYPED_MS = 700;
 
 /** `waitsText` is what a screen reader says for the brass mark. */
-export function ChoiceList({ labelId, groups, value, waitsText, onChange }: { labelId: string; groups: readonly ChoiceGroup[]; value: string; waitsText: string; onChange(id: string): void }) {
+export function ChoiceList({ labelId, groups, value, waitsText, onChange, onReveal }: { labelId: string; groups: readonly ChoiceGroup[]; value: string; waitsText: string; onChange(id: string): void; onReveal?(): void }) {
   const base = useId();
   const [open, setOpen] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -88,8 +91,12 @@ export function ChoiceList({ labelId, groups, value, waitsText, onChange }: { la
     if (refocus) button.current?.focus();
   };
   const choose = (index: number) => {
-    close(true);
     const picked = flat[index];
+    if (picked?.reveal) {
+      onReveal?.();
+      return;
+    }
+    close(true);
     if (picked && picked.id !== value) onChange(picked.id);
   };
   const typing = () => typed.current.text !== "" && Date.now() - typed.current.at < TYPED_MS;
@@ -156,7 +163,7 @@ export function ChoiceList({ labelId, groups, value, waitsText, onChange }: { la
                 index += 1;
                 const at = index;
                 return (
-                  <div key={choice.id} id={optionId(at)} role="option" aria-selected={at === chosen} className={`s-choice-opt${at === active ? " active" : ""}`} onPointerMove={() => at !== active && setActive(at, false)} onClick={() => choose(at)}>
+                  <div key={choice.id} id={optionId(at)} role="option" aria-selected={at === chosen} className={`s-choice-opt${at === active ? " active" : ""}${choice.reveal ? " reveal" : ""}`} onPointerMove={() => at !== active && setActive(at, false)} onClick={() => choose(at)}>
                     <span className="s-choice-check" aria-hidden="true">{at === chosen ? <Icon name="check" size={12} /> : null}</span>
                     {mark(choice)}
                     <span className="s-choice-name">{choice.name}{spoken(choice)}</span>

@@ -50,19 +50,23 @@ html:has(.shop.full) { scroll-padding-top: calc(var(--s-head-h, 57px) + 8px); }
 .s-mark { width: 20px; height: 20px; color: var(--s-fg); flex: none; }
 .s-brand { margin: 0; font: 500 19px/1 var(--s-display); letter-spacing: -.005em; }
 .s-nav { display: flex; gap: 2px; margin-left: 18px; }
+.shop .s-nav-rest { display: flex; gap: 2px; min-width: 0; }
 .s-nav a { padding: 6px 10px; border-radius: 7px; color: var(--s-muted); text-decoration: none; font-size: 13px; }
 .s-nav a:hover { color: var(--s-fg); background: var(--s-raised); }
 .s-nav a[aria-current="page"] { color: var(--s-fg); background: var(--s-raised); }
 .s-count { margin-left: 6px; font: 600 11px var(--s-mono); color: var(--s-brass); }
 .s-updated { margin-left: auto; font-size: 12px; color: var(--s-muted); white-space: nowrap; }
-/* A phone: the brand and the time on one line, the screens on a second line that scrolls sideways (app.tsx brings the
-   current one into view), so the page itself never grows wider than the screen. */
+/* A phone: the brand and the time on one line, the screens on a second line: the Counter stays put at its start, the
+   others scroll sideways after it (app.tsx brings the current one into view), so the page never grows wider than the
+   screen and what waits on you stays in sight. */
 @media (max-width: 720px) {
   .shop.full { --s-inset: max(16px, env(safe-area-inset-left)); }
   .s-head { flex-wrap: wrap; row-gap: 4px; padding-bottom: 0; }
-  .s-nav { order: 3; flex: 1 0 100%; margin: 0 calc(-1 * var(--s-inset)); padding: 0 var(--s-inset) 6px; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--s-inset); }
-  .s-nav::-webkit-scrollbar { display: none; }
+  .s-nav { order: 3; flex: 1 0 100%; min-width: 0; margin: 0 calc(-1 * var(--s-inset)); padding: 0 0 6px var(--s-inset); }
+  .shop .s-nav-rest { flex: 1; overflow-x: auto; scrollbar-width: none; padding-right: var(--s-inset); scroll-padding-inline: 0 var(--s-inset); }
+  .shop .s-nav-rest::-webkit-scrollbar { display: none; }
   .s-nav a { flex: none; white-space: nowrap; }
+  .shop .s-head .s-unreached { order: 4; flex: 1 0 100%; margin: 0 0 10px; }
   /* The card's text and buttons take the full width, as in the sidebar. */
   .shop.full .s-ask-body, .shop.full .s-ask-acts, .shop.full .s-ask .s-failed { margin-left: 0; }
 }
@@ -124,8 +128,42 @@ html:has(.shop.full) { scroll-padding-top: calc(var(--s-head-h, 57px) + 8px); }
 .s-link:hover { color: var(--s-fg); text-decoration-color: currentColor; }
 .s-link.quiet { color: var(--s-muted); text-decoration: none; }
 .s-link.quiet:hover { color: var(--s-fail); }
-.s-more { margin-top: 8px; border: 0; background: none; padding: 2px; color: var(--s-muted); font-size: 12px; cursor: pointer; }
-.s-more:hover { color: var(--s-fg); }
+.shop .s-link:disabled { opacity: .5; cursor: default; }
+.shop .s-show { margin-top: 8px; }
+
+/* The waits past the first five: one row per kind, its count in the kind's colour; a row opens its cards in place. */
+.shop .s-rest { margin-top: 14px; }
+.shop .s-rest h3 { margin: 0 0 2px; font: 600 11px var(--s-body); letter-spacing: .04em; text-transform: uppercase; color: var(--s-muted); }
+.shop .s-rest ul { list-style: none; margin: 0; padding: 0; }
+.shop .s-rest li + li { border-top: 1px solid var(--s-line); }
+.shop .s-rest-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 2px; border: 0; background: none; text-align: left; cursor: pointer; font-size: 13.5px; }
+.shop .s-rest-row b { min-width: 1.4em; font: 600 13px var(--s-mono); color: var(--k); }
+.shop .s-rest-row .s-rest-l { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.shop .s-rest-row > svg { flex: none; color: var(--s-muted); }
+.shop .s-rest-row:hover .s-rest-l { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--s-line-strong); }
+.shop .s-rest li > .s-asks { margin: 2px 0 12px; }
+
+/* A project or dock lane that folds: its head is the button that opens it. */
+.shop .s-fold { width: 100%; border: 0; background: none; cursor: pointer; text-align: left; }
+.shop .s-fold svg { margin-left: 6px; vertical-align: -2px; }
+.shop .s-fold:hover b, .shop .s-lane-name.s-fold:hover span:first-child { color: var(--s-fg); }
+.shop .s-empty-start { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+/* The page's outline before its first read: still, nothing moves in the shop. */
+.shop .s-sketch { display: grid; gap: 10px; padding: 4px 0; }
+.shop .s-sketch i { display: block; height: 84px; border-radius: 10px; background: var(--s-sheet); }
+.shop.narrow .s-sketch i { background: var(--s-raised); }
+.shop .s-sketch .s-sketch-line { width: 40%; height: 14px; border-radius: 4px; }
+.shop .s-sketch .short { width: 70%; }
+
+/* The shop can't be reached: since when, and why, on a wash of the failure colour; in the head full screen. */
+.shop .s-unreached { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 9px; background: color-mix(in srgb, var(--s-fail) 16%, var(--s-sheet)); font-size: 12.5px; }
+.shop .s-unreached b { display: block; font-weight: 600; color: var(--s-fg); }
+.shop .s-unreached span { display: block; font-size: 12px; color: var(--s-soft); overflow-wrap: anywhere; }
+.shop .s-unreached .s-btn { flex: none; white-space: nowrap; }
+.shop .s-head .s-unreached { margin-left: auto; }
+.shop.narrow .s-unreached { margin-bottom: 10px; }
+.shop .s-choice-opt.reveal .s-choice-name { color: var(--s-muted); }
 
 /* Writing to a foreman */
 .s-composer { display: grid; gap: 8px; }
@@ -145,7 +183,11 @@ html:has(.shop.full) { scroll-padding-top: calc(var(--s-head-h, 57px) + 8px); }
 .s-row-t:hover { text-decoration: underline; text-underline-offset: 3px; }
 .s-row-s { font-size: 12px; color: var(--s-muted); }
 .s-row-s .brass { color: var(--s-brass); }
-.s-row-side { display: flex; gap: 10px; align-items: baseline; padding-top: 1px; }
+/* Terminal above End: End is a quiet outlined button of its own, red only on hover, with its confirm under the row. */
+.shop .s-row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; padding-top: 1px; }
+.shop .s-btn.s-end { background: none; box-shadow: inset 0 0 0 1px var(--s-line-strong); color: var(--s-muted); }
+.shop .s-btn.s-end:hover { background: none; box-shadow: inset 0 0 0 1px var(--s-fail); color: var(--s-fail); }
+.shop .s-end-row { display: flex; justify-content: flex-end; padding-top: 8px; border-top: 1px solid var(--s-line); }
 .s-chips { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 3px; }
 .s-chip { font: 11px var(--s-mono); text-decoration: none; white-space: nowrap; }
 .s-chip.done { color: var(--s-done); }
@@ -175,7 +217,10 @@ html:has(.shop.full) { scroll-padding-top: calc(var(--s-head-h, 57px) + 8px); }
 @media (pointer: coarse) {
   .shop .s-btn, .shop .s-btn.sm { min-height: 44px; padding: 10px 16px; font-size: 15px; justify-content: center; }
   .shop .s-link { padding: 12px 0; margin: -12px 0; font-size: 13.5px; }
-  .shop button.s-more { min-height: 44px; font-size: 13.5px; }
+  .shop .s-rest-row, .shop .s-fold { min-height: 44px; }
+  .shop .s-row-side { gap: 14px; }
+  .shop .s-btn.sm.s-end { padding: 8px 12px; font-size: 13.5px; }
+  .shop .s-rest-row { font-size: 15px; }
   .shop details.s-more summary { padding: 12px 0; font-size: 13.5px; }
   .shop .s-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 14.5px; }
   .shop .s-tabs button { min-height: 44px; font-size: 14.5px; }

@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { useNow } from "../kit";
 import { call, orca } from "../orca";
 import { Counter, type OpenTicket } from "./counter";
+import { Reachable, Sketch, Unreachable } from "./states";
 import { Strip } from "./strip";
 import { useBoard } from "./use-board";
 
@@ -42,8 +43,10 @@ function PhoneLink() {
   );
 }
 
-export function CounterTab({ onOpenTicket }: { onOpenTicket: OpenTicket }) {
+export function CounterTab({ onOpenTicket, onStart }: { onOpenTicket: OpenTicket; onStart(): void }) {
   const { view, error, load } = useBoard();
+  // Reads fail after one worked: a bar says since when, and the answers wait (states.tsx).
+  const unreached = view !== null && error !== null;
   const now = useNow(10_000);
   const [problem, setProblem] = useState<string | null>(null);
   const open = (request: Promise<{ ok: boolean; error?: string }>) => {
@@ -52,15 +55,20 @@ export function CounterTab({ onOpenTicket }: { onOpenTicket: OpenTicket }) {
   };
   return (
     <div className="shop narrow">
+      {unreached ? <Unreachable at={view.at} error={error} onRetry={load} /> : null}
       {view ? <Strip view={view} /> : null}
-      {error ? (
+      {error && !view ? (
         <div className="s-error" role="alert">
           <span>{t("shop.loadFailed", { error })}</span>
           <button type="button" className="s-btn" onClick={load}>{t("shop.retry")}</button>
         </div>
       ) : null}
-      {!view && !error ? <p className="s-empty">{t("shop.loading")}</p> : null}
-      {view ? <Counter view={view} place="panel" now={now} onDone={load} onOpenTicket={onOpenTicket} /> : null}
+      {!view && !error ? <Sketch /> : null}
+      {view ? (
+        <Reachable.Provider value={!unreached}>
+          <Counter view={view} place="panel" now={now} onDone={load} onOpenTicket={onOpenTicket} onStart={onStart} />
+        </Reachable.Provider>
+      ) : null}
       <div className="s-acts s-open">
         <button type="button" className="s-btn" onClick={() => open(call("openFullScreen", {}))}>{t("shop.fullScreen")}</button>
         <button type="button" className="s-btn" onClick={() => open(call("openInBrowser", {}))}>{t("shop.inBrowser")}</button>

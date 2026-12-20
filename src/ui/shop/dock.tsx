@@ -1,16 +1,20 @@
 // The dock: where work comes in and goes out. A lane per git project: its open issues (each on a ticket, or one click
 // from a `fix` commission), its open pull requests (the shop's on their tickets, the rest "outside the shop") and the
 // latest CI run per branch (a red one can be rerun once per commit). Both actions ask first, naming what they will do:
-// the phone can start a commission too, and that spends an agent's time.
-import { useState, type ReactNode } from "react";
+// the phone can start a commission too, and that spends an agent's time. The lanes and rows that need a look (red, or
+// the master's review) come first; with many lanes, the quiet ones fold to one line, and a long list shows five rows
+// before "N more" (fold.ts).
+import { useContext, useState, type ReactNode } from "react";
 import type { DockIssue, DockLane, DockPr, DockRun, DockView } from "../../shared/dock";
 import { ExtLink } from "../ci";
 import { t } from "../i18n";
-import { useNow } from "../kit";
+import { Icon, useNow } from "../kit";
 import { call } from "../orca";
 import { agoText } from "../run/common";
-import type { OpenTicket, Place } from "./counter";
+import { toggled, type OpenTicket, type Place } from "./counter";
+import { DOCK_ROWS, dockInOrder, lookFirst, prNeedsLook, runIsRed } from "./fold";
 import { routeOf } from "./route";
+import { Reachable, Sketch } from "./states";
 import { useRead } from "./use-read";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -26,6 +30,7 @@ function Confirmed({ label, ask, go, onDone }: { label: string; ask: string; go(
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const reachable = useContext(Reachable);
   const run = () => {
     setBusy(true);
     setFailed(null);
@@ -44,10 +49,10 @@ function Confirmed({ label, ask, go, onDone }: { label: string; ask: string; go(
         <div className="s-confirm" role="group" aria-label={ask}>
           <span>{ask}</span>
           {/* Plain, not brass: the dock's actions are the master's choice, nothing waits on them. */}
-          <button type="button" className="s-btn sm" disabled={busy} onClick={run}>{label}</button>
+          <button type="button" className="s-btn sm" disabled={busy || !reachable} onClick={run}>{label}</button>
           <button type="button" className="s-btn sm" disabled={busy} onClick={() => setAsking(false)}>{t("shop.cancel")}</button>
         </div>
-      ) : <button type="button" className="s-link" onClick={() => setAsking(true)}>{label}</button>}
+      ) : <button type="button" className="s-link" disabled={!reachable} onClick={() => setAsking(true)}>{label}</button>}
       {failed ? <p className="s-failed" role="alert">{failed}</p> : null}
     </div>
   );
@@ -104,14 +109,13 @@ function Pr({ pr, place, onOpenTicket }: { pr: DockPr; place: Place; onOpenTicke
       url={pr.url}
       sub={sub}
       // A review asked of the master waits on them: brass, the shop's one colour for that.
-      side={<>{pr.reviewRequested ? <span className="s-chip brass">{t("dock.review")}</span> : null}{pr.ticket ? <TicketChip ticket={pr.ticket} place={place} onOpenTicket={onOpenTicket} /> : null}</>}
+      side={pr.reviewRequested || pr.ticket ? <>{pr.reviewRequested ? <span className="s-chip brass">{t("dock.review")}</span> : null}{pr.ticket ? <TicketChip ticket={pr.ticket} place={place} onOpenTicket={onOpenTicket} /> : null}</> : null}
     />
   );
 }
 
 function Run({ lane, run, now, onDone }: { lane: DockLane; run: DockRun; now: number; onDone(): void }) {
-  const red = run.status === "completed" && run.conclusion !== null && run.conclusion !== "success" && run.conclusion !== "skipped" && run.conclusion !== "neutral";
-  const mark = run.status !== "completed" ? RUNNING : red ? RED : GREEN;
+  const mark = run.status !== "completed" ? RUNNING : runIsRed(run) ? RED : GREEN;
   // GitHub adds conclusions now and then: a new one shows as GitHub's own word.
   const state = run.status !== "completed" ? t(`dock.status.${run.status}`)
     : run.conclusion && CONCLUSIONS.has(run.conclusion) ? t(`dock.conclusion.${run.conclusion}`) : run.conclusion ?? "";
@@ -128,26 +132,45 @@ function Run({ lane, run, now, onDone }: { lane: DockLane; run: DockRun; now: nu
   );
 }
 
-function Lane({ lane, now, place, onOpenTicket, onDone }: { lane: DockLane; now: number; place: Place; onOpenTicket?: OpenTicket; onDone(): void }) {
-  const head = [lane.repo ?? t("dock.noRepo"), t("dock.counts", { issues: lane.issues.length, prs: lane.prs.length })].join(" · ");
+/** One of a lane's lists: its first rows, then "N more" for the rest. */
+function Rows({ title, count, children }: { title: string; count: number; children: (shown: number) => ReactNode }) {
+  const [all, setAll] = useState(false);
+  return (
+    <div>
+      <h3>{title}</h3>
+      {count ? <ul className="s-dock-list">{children(all ? count : DOCK_ROWS)}</ul> : <p className="s-empty">{t("dock.none")}</p>}
+      {count > DOCK_ROWS ? <div className="s-show"><button type="button" className="s-link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("dock.fewer") : t("dock.more", { count: count - DOCK_ROWS })}</button></div> : null}
+    </div>
+  );
+}
+
+function Lane({ lane, folded, onFold, now, place, onOpenTicket, onDone }: { lane: DockLane; folded: boolean | null; onFold(): void; now: number; place: Place; onOpenTicket?: OpenTicket; onDone(): void }) {
+  const head = [lane.repo ?? t("dock.noRepo"), t("dock.issueCount", { count: lane.issues.length }), t("dock.prCount", { count: lane.prs.length })].join(" · ");
+  const prs = lookFirst(lane.prs, prNeedsLook);
+  const runs = lookFirst(lane.runs, runIsRed);
+  const empty = !lane.issues.length && !lane.prs.length && !lane.runs.length;
+  // A lane that folds (folded is null for one that never does) has its head as the button that opens it.
   return (
     <section className="s-dock-lane" aria-label={lane.project}>
-      <div className="s-room-head"><b>{lane.project}</b><span>{head}</span></div>
-      {lane.problem ? <p className="s-failed s-dock-problem">{lane.problem}{lane.checkedAt ? ` · ${t("dock.checked", { ago: agoText(lane.checkedAt, now) })}` : ""}</p> : null}
-      <div className={`s-dock-cols ${place}`}>
-        <div>
-          <h3>{t("dock.issues")}</h3>
-          {lane.issues.length ? <ul className="s-dock-list">{lane.issues.map((issue) => <Issue key={issue.number} lane={lane} issue={issue} now={now} place={place} onOpenTicket={onOpenTicket} onDone={onDone} />)}</ul> : <p className="s-empty">{t("dock.none")}</p>}
-        </div>
-        <div>
-          <h3>{t("dock.prs")}</h3>
-          {lane.prs.length ? <ul className="s-dock-list">{lane.prs.map((pr) => <Pr key={pr.number} pr={pr} place={place} onOpenTicket={onOpenTicket} />)}</ul> : <p className="s-empty">{t("dock.none")}</p>}
-        </div>
-        <div>
-          <h3>{t("dock.ci")}</h3>
-          {lane.runs.length ? <ul className="s-dock-list">{lane.runs.map((run) => <Run key={run.id} lane={lane} run={run} now={now} onDone={onDone} />)}</ul> : <p className="s-empty">{t("dock.none")}</p>}
-        </div>
-      </div>
+      {folded === null ? <div className="s-room-head"><b>{lane.project}</b><span>{head}</span></div> : (
+        <button type="button" className="s-room-head s-fold" aria-expanded={!folded} onClick={onFold}>
+          <b>{lane.project}</b>
+          <span>{head} · {t("dock.quiet")}<Icon name={folded ? "down" : "up"} size={12} /></span>
+        </button>
+      )}
+      {folded ? null : (
+        <>
+          {/* Why the lane can't be read now, in grey: the rows below are from the last read that worked. */}
+          {lane.problem ? <p className="s-note s-dock-problem">{lane.problem}{lane.checkedAt ? ` · ${t("dock.checked", { ago: agoText(lane.checkedAt, now) })}` : ""}</p> : null}
+          {empty ? (lane.problem ? null : <p className="s-empty">{t("dock.none")}</p>) : (
+            <div className={`s-dock-cols ${place}`}>
+              <Rows title={t("dock.issues")} count={lane.issues.length}>{(shown) => lane.issues.slice(0, shown).map((issue) => <Issue key={issue.number} lane={lane} issue={issue} now={now} place={place} onOpenTicket={onOpenTicket} onDone={onDone} />)}</Rows>
+              <Rows title={t("dock.prs")} count={prs.length}>{(shown) => prs.slice(0, shown).map((pr) => <Pr key={pr.number} pr={pr} place={place} onOpenTicket={onOpenTicket} />)}</Rows>
+              <Rows title={t("dock.ci")} count={runs.length}>{(shown) => runs.slice(0, shown).map((run) => <Run key={run.id} lane={lane} run={run} now={now} onDone={onDone} />)}</Rows>
+            </div>
+          )}
+        </>
+      )}
     </section>
   );
 }
@@ -155,19 +178,23 @@ function Lane({ lane, now, place, onOpenTicket, onDone }: { lane: DockLane; now:
 export function Dock({ place, onOpenTicket }: { place: Place; onOpenTicket?: OpenTicket }) {
   const { value: dock, error, load } = useRead<DockView>(() => call("dock", {}), 15_000, { whileVisible: true });
   const now = useNow(10_000);
+  // Folding lanes the master opened.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   // When GitHub last answered: the newest lane read that worked. A pass that failed (gh signed out, every lane's calls
   // failing) leaves each lane's time as it was, so it does not show as a fresh read.
   const readAt = dock?.lanes.reduce<string | null>((newest, lane) => (lane.checkedAt && (!newest || lane.checkedAt > newest) ? lane.checkedAt : newest), null) ?? null;
   if (!dock) {
     return error ? (
       <div className="s-error" role="alert"><span>{t("shop.loadFailed", { error })}</span><button type="button" className="s-btn" onClick={load}>{t("shop.retry")}</button></div>
-    ) : <p className="s-empty">{t("shop.loading")}</p>;
+    ) : <Sketch />;
   }
   return (
     <section className={`s-dock ${place}`} aria-labelledby="s-dock">
       <div className="s-title"><h2 id="s-dock">{t("dock.title")}</h2><span>{t("dock.hint")}{readAt ? ` · ${t("dock.read", { ago: agoText(readAt, now) })}` : ""}</span></div>
       {error ? <p className="s-failed" role="alert">{t("shop.loadFailed", { error })}</p> : null}
-      {dock.lanes.length ? dock.lanes.map((lane) => <Lane key={lane.project} lane={lane} now={now} place={place} onOpenTicket={onOpenTicket} onDone={load} />) : <p className="s-empty">{t("dock.noProjects")}</p>}
+      {dock.lanes.length ? dockInOrder(dock.lanes).map(({ lane, folds }) => (
+        <Lane key={lane.project} lane={lane} folded={folds ? !opened.has(lane.project) : null} onFold={() => setOpened(toggled(opened, lane.project))} now={now} place={place} onOpenTicket={onOpenTicket} onDone={load} />
+      )) : <p className="s-empty">{t("dock.noProjects")}</p>}
     </section>
   );
 }

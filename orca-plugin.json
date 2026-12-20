@@ -35,7 +35,7 @@
     }
   ],
   "engines": {
-    "orca": ">=1.4.259"
+    "orca": ">=1.4.274"
   },
   "pluginApi": 1,
   "main": "dist/worker.mjs",
@@ -44,7 +44,7 @@
       {
         "id": "dashboard",
         "title": "Atelier",
-        "icon": "bot",
+        "icon": { "path": "M3 7 A1 1 0 0 1 4 6 H20 A1 1 0 0 1 21 7 V10 A2 2 0 0 0 21 14 V17 A1 1 0 0 1 20 18 H4 A1 1 0 0 1 3 17 V14 A2 2 0 0 0 3 10 Z M9 9 V10 M9 14 V15", "mode": "stroke" },
         "entry": "dist/app.html"
       }
     ],
@@ -70,7 +70,7 @@
       {
         "id": "teams",
         "text": "Atelier",
-        "icon": "bot",
+        "icon": "hammer",
         "tooltip": "Atelier",
         "command": "atelier.openLatestReport"
       }

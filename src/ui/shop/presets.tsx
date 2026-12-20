@@ -10,6 +10,7 @@ import { ProviderMark } from "../kit";
 import { call } from "../orca";
 import type { Place } from "./counter";
 import { routeOf } from "./route";
+import { Sketch } from "./states";
 import { useRead } from "./use-read";
 
 export type SidebarPresets = { state: AppState; refresh(): void };
@@ -202,7 +203,7 @@ export function Presets({ place, sidebar, onStart }: { place: Place; sidebar?: S
   if (!view) {
     return error ? (
       <div className="s-error" role="alert"><span>{t("shop.loadFailed", { error })}</span><button type="button" className="s-btn" onClick={load}>{t("shop.retry")}</button></div>
-    ) : <p className="s-empty">{t("shop.loading")}</p>;
+    ) : <Sketch />;
   }
   const changed = () => {
     load();

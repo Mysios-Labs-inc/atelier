@@ -2,7 +2,7 @@
 // where it stands; under it, what waits on the master (the brief, a question), the foreman's controls, and tabs for the
 // pieces, the flow, the messages and the brief. The sidebar shows it narrow; the browser at /c/<leadId>, with a side
 // column for the hands, the pull requests and the commission's measures.
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { TEAM_MODES, type TeamMode } from "../../shared/modes";
 import { STEPS, type Punch, type Stamp, type TicketView } from "../../shared/ticket";
 import type { RunDetail } from "../../shared/views";
@@ -13,7 +13,9 @@ import { agoText, hasCi, overviewOf, type ComponentPage } from "../run/common";
 import { FlowDiagram } from "../run/diagram";
 import { BoardPage, BriefPage, CiPage, FlowPage, PendingBrief, ReportsPage, SummaryPage } from "../run/pages";
 import { useFocus, type Place } from "./counter";
+import { DONE_FOLD_PAST } from "./fold";
 import { QuestionAnswer } from "./question";
+import { Reachable, Sketch } from "./states";
 import { useMedia, useTabRow } from "./tab-row";
 
 /** How often the ticket is read again when the worker reports no change: the hands' live states move on their own. */
@@ -83,7 +85,12 @@ function Stub({ ticket, now }: { ticket: TicketView; now: number }) {
           );
         })}
       </ol>
-      {current?.note ? <p className={`s-punch-note ${current.state}`}>{t(`ticket.step.${current.step}`)} · {current.note}</p> : null}
+      {/* The step in words, with where it falls: in a narrow stub the punches go unnamed, and this line names the one that matters. */}
+      {current ? (
+        <p className={`s-punch-note ${current.state}`}>
+          {[t("ticket.stepOf", { step: t(`ticket.step.${current.step}`), n: STEPS.indexOf(current.step) + 1, total: STEPS.length }), current.note].filter(Boolean).join(" · ")}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -112,6 +119,8 @@ function useRun(onDone: () => void): { busy: boolean; failed: string | null; run
 function BriefWaits({ ticket, now, onDone }: { ticket: TicketView; now: number; onDone(): void }) {
   const pending = ticket.pendingBrief!;
   const { busy, failed, run } = useRun(onDone);
+  const reachable = useContext(Reachable);
+  const off = busy || !reachable;
   const [correcting, setCorrecting] = useState(false);
   const [text, setText] = useState("");
   return (
@@ -122,14 +131,14 @@ function BriefWaits({ ticket, now, onDone }: { ticket: TicketView; now: number; 
         <div className="s-composer">
           <textarea rows={3} value={text} placeholder={t("shop.correctPlaceholder")} maxLength={4000} autoFocus onChange={(event) => setText(event.target.value)} />
           <div className="s-acts">
-            <button type="button" className="s-btn go" disabled={busy || !text.trim()} onClick={() => void run(() => call("say", { terminalId: ticket.leadId, text: text.trim() })).then((sent) => { if (sent) { setText(""); setCorrecting(false); } })}>{t("shop.send")}</button>
+            <button type="button" className="s-btn go" disabled={off || !text.trim()} onClick={() => void run(() => call("say", { terminalId: ticket.leadId, text: text.trim() })).then((sent) => { if (sent) { setText(""); setCorrecting(false); } })}>{t("shop.send")}</button>
             <button type="button" className="s-btn" disabled={busy} onClick={() => setCorrecting(false)}>{t("shop.cancel")}</button>
           </div>
         </div>
       ) : (
         <div className="s-acts">
-          <button type="button" className="s-btn go" disabled={busy} onClick={() => void run(() => call("confirmBrief", { terminalId: ticket.leadId }))}>{t("shop.confirm")}</button>
-          <button type="button" className="s-btn" disabled={busy} onClick={() => setCorrecting(true)}>{t("shop.correct")}</button>
+          <button type="button" className="s-btn go" disabled={off} onClick={() => void run(() => call("confirmBrief", { terminalId: ticket.leadId }))}>{t("shop.confirm")}</button>
+          <button type="button" className="s-btn" disabled={off} onClick={() => setCorrecting(true)}>{t("shop.correct")}</button>
         </div>
       )}
       {failed ? <p className="s-failed" role="alert">{failed}</p> : null}
@@ -140,6 +149,8 @@ function BriefWaits({ ticket, now, onDone }: { ticket: TicketView; now: number; 
 /** The foreman's controls: its terminal, a message, the mode, ending the commission behind a second click. */
 function Controls({ ticket, onDone }: { ticket: TicketView; onDone(): void }) {
   const action = useRun(onDone);
+  const reachable = useContext(Reachable);
+  const off = action.busy || !reachable;
   const [writing, setWriting] = useState(false);
   const [ending, setEnding] = useState(false);
   const [text, setText] = useState("");
@@ -164,29 +175,30 @@ function Controls({ ticket, onDone }: { ticket: TicketView; onDone(): void }) {
         <div className="s-composer">
           <textarea rows={3} value={text} placeholder={t("shop.messagePlaceholder")} maxLength={4000} autoFocus onChange={(event) => setText(event.target.value)} />
           <div className="s-acts">
-            <button type="button" className="s-btn go" disabled={action.busy || !text.trim()} onClick={() => void action.run(() => call("say", { terminalId: ticket.leadId, text: text.trim() })).then((ok) => { if (ok) { setText(""); setWriting(false); setSent(true); } })}>{t("shop.send")}</button>
+            <button type="button" className="s-btn go" disabled={off || !text.trim()} onClick={() => void action.run(() => call("say", { terminalId: ticket.leadId, text: text.trim() })).then((ok) => { if (ok) { setText(""); setWriting(false); setSent(true); } })}>{t("shop.send")}</button>
             <button type="button" className="s-btn" disabled={action.busy} onClick={() => setWriting(false)}>{t("shop.cancel")}</button>
           </div>
         </div>
       ) : (
         <div className="s-acts">
-          <button type="button" className="s-btn" onClick={() => void action.run(() => call("focus", { terminalId: ticket.leadId }))}>{t("ticket.openForeman")}</button>
-          <button type="button" className="s-btn" onClick={() => { setSent(false); setWriting(true); }}>{t("shop.tellForeman")}</button>
+          <button type="button" className="s-btn" disabled={off} onClick={() => void action.run(() => call("focus", { terminalId: ticket.leadId }))}>{t("ticket.openForeman")}</button>
+          <button type="button" className="s-btn" disabled={off} onClick={() => { setSent(false); setWriting(true); }}>{t("shop.tellForeman")}</button>
           <label className="s-mode">
             <span>{t("mode.label")}</span>
-            <select value={ticket.mode} disabled={action.busy || ticket.locked !== null} title={ticket.locked ? t("app.modeLocked", { mode: t(`mode.${ticket.locked}`) }) : t(`mode.${ticket.mode}Hint`)} onChange={(event) => setMode(event.target.value as TeamMode)}>
+            <select value={ticket.mode} disabled={off || ticket.locked !== null} title={ticket.locked ? t("app.modeLocked", { mode: t(`mode.${ticket.locked}`) }) : t(`mode.${ticket.mode}Hint`)} onChange={(event) => setMode(event.target.value as TeamMode)}>
               {TEAM_MODES.map((mode) => <option key={mode} value={mode}>{t(`mode.${mode}`)}</option>)}
             </select>
             {/* Whether the mode is the team file's or one set for this session, as the Session tab said. */}
             {ticket.modeFromFile && !ticket.locked ? <span>{t("mode.fromFile")}</span> : null}
           </label>
-          {!ending ? <button type="button" className="s-link quiet" onClick={() => setEnding(true)}>{t("shop.end")}</button> : null}
         </div>
       )}
+      {/* Ending closes the commission: on its own row, away from the terminal and the mode, and asked again first. */}
+      {!ending && !writing ? <div className="s-end-row"><button type="button" className="s-btn sm s-end" disabled={off} onClick={() => setEnding(true)}>{t("shop.endCommission")}</button></div> : null}
       {ending ? (
         <div className="s-confirm" role="group" aria-label={t("shop.endAsk")}>
           <span>{t("shop.endAsk")}</span>
-          <button type="button" className="s-btn danger" disabled={action.busy} onClick={() => void action.run(() => call("endSession", { terminalId: ticket.leadId })).then((ok) => { if (ok) setEnding(false); })}>{t("shop.endIt")}</button>
+          <button type="button" className="s-btn danger" disabled={off} onClick={() => void action.run(() => call("endSession", { terminalId: ticket.leadId })).then((ok) => { if (ok) setEnding(false); })}>{t("shop.endIt")}</button>
           <button type="button" className="s-btn" disabled={action.busy} onClick={() => setEnding(false)}>{t("shop.keep")}</button>
         </div>
       ) : null}
@@ -236,8 +248,22 @@ function PrChip({ pr }: { pr: NonNullable<Piece["pr"]> }) {
   return <ExtLink url={pr.url} className={`s-chip ${tone}`}>#{pr.number} {text}</ExtLink>;
 }
 
+function PieceCard({ piece, now }: { piece: Piece; now: number }) {
+  return (
+    <article className="s-piece">
+      <div className="s-piece-id">{[piece.id, piece.who].filter(Boolean).join(" · ")}</div>
+      <div className="s-piece-t">{piece.title}</div>
+      {piece.plan ? <div className={`s-piece-plan ${piece.plan}`}>{t(`ticket.plan.${piece.plan}`)}</div> : null}
+      {piece.claims.length ? <div className="s-piece-claims" title={piece.claims.join("\n")}>{t("ticket.claims", { paths: piece.claims.join(", ") })}</div> : null}
+      <div className="s-piece-m">{piece.pr ? <PrChip pr={piece.pr} /> : <span />}{piece.when ? <span>{agoText(piece.when, now)}</span> : null}</div>
+    </article>
+  );
+}
+
 function Pieces({ run, now, place }: { run: RunDetail; now: number; place: Place }) {
   const pieces = piecesOf(run);
+  // Many finished pieces fold to a count, so the ones still moving stay in view.
+  const [doneOpen, setDoneOpen] = useState(false);
   if (!pieces.length) return <p className="s-empty">{t("ticket.noPieces")}</p>;
   return (
     <div className={`s-pieces ${place}`}>
@@ -245,18 +271,12 @@ function Pieces({ run, now, place }: { run: RunDetail; now: number; place: Place
         const here = pieces.filter((piece) => piece.column === column);
         // In the sidebar an empty column is only noise.
         if (place === "panel" && !here.length) return null;
+        const folds = column === "done" && here.length > DONE_FOLD_PAST;
         return (
           <section key={column} className="s-pcol" aria-label={t(`ticket.column.${column}`)}>
             <h3>{t(`ticket.column.${column}`)}<span>{here.length}</span></h3>
-            {here.map((piece) => (
-              <article key={piece.key} className="s-piece">
-                <div className="s-piece-id">{[piece.id, piece.who].filter(Boolean).join(" · ")}</div>
-                <div className="s-piece-t">{piece.title}</div>
-                {piece.plan ? <div className={`s-piece-plan ${piece.plan}`}>{t(`ticket.plan.${piece.plan}`)}</div> : null}
-                {piece.claims.length ? <div className="s-piece-claims" title={piece.claims.join("\n")}>{t("ticket.claims", { paths: piece.claims.join(", ") })}</div> : null}
-                <div className="s-piece-m">{piece.pr ? <PrChip pr={piece.pr} /> : <span />}{piece.when ? <span>{agoText(piece.when, now)}</span> : null}</div>
-              </article>
-            ))}
+            {folds && !doneOpen ? null : here.map((piece) => <PieceCard key={piece.key} piece={piece} now={now} />)}
+            {folds ? <div className="s-show"><button type="button" className="s-link" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)}>{doneOpen ? t("ticket.hideDone") : t("ticket.showDone", { count: here.length })}</button></div> : null}
           </section>
         );
       })}
@@ -383,7 +403,7 @@ export function Ticket({ leadId, place, now }: { leadId: string; place: Place; n
   if (ticket === undefined) {
     return error ? (
       <div className="s-error" role="alert"><span>{t("shop.loadFailed", { error })}</span><button type="button" className="s-btn" onClick={load}>{t("shop.retry")}</button></div>
-    ) : <p className="s-empty">{t("shop.loading")}</p>;
+    ) : <Sketch />;
   }
   if (ticket === null) return <p className="s-empty">{t("ticket.unknown")}</p>;
   const brief = ticket.pendingBrief && !ticket.pendingBrief.confirmed && !ticket.ended;

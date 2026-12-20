@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { AppState } from "../../shared/views";
 import { t } from "../i18n";
-import { Button, Spinner } from "../kit";
+import { Button } from "../kit";
 import { call, onChanged, orca } from "../orca";
 import { CounterTab } from "./counter-tab";
 import { Dock } from "./dock";
@@ -12,10 +12,12 @@ import { Floor } from "./floor";
 import { Mark } from "./mark";
 import { Presets } from "./presets";
 import { Start } from "./start";
+import { Sketch } from "./states";
 import { useTabRow } from "./tab-row";
 import { leadWaits, TicketPick } from "./ticket-pick";
 
 type Tab = "counter" | "ticket" | "floor" | "dock" | "start" | "presets";
+type TabItem = { value: Tab; label: string; waits?: boolean };
 
 /** The app state from the worker, refreshed on its change posts, on focus moves and every few seconds. */
 function useAppState(): { state: AppState | null; error: string | null; refresh(): void } {
@@ -82,18 +84,13 @@ export function Sidebar() {
 
   if (!state) {
     return (
-      <div className="shop narrow atelier-panel pad row">
+      <div className="shop narrow atelier-panel pad">
         {error ? (
           <div className="stack">
             <span className="bad">{t("app.error", { error })}</span>
             <Button icon="refresh" onClick={refresh}>{t("app.retry")}</Button>
           </div>
-        ) : (
-          <>
-            <Spinner />
-            <span className="muted">{t("app.loading")}</span>
-          </>
-        )}
+        ) : <Sketch />}
       </div>
     );
   }
@@ -109,7 +106,14 @@ export function Sidebar() {
     setStartWith(key);
     setTab("start");
   };
-  const tabs: { value: Tab; label: string; waits?: boolean }[] = [
+  const tabButton = (item: TabItem) => (
+    <button key={item.value} type="button" aria-current={tab === item.value ? "page" : undefined} onClick={() => setTab(item.value)}>
+      {item.label}
+      {/* A brief waits on the master: brass, still, the shop's one colour for that. */}
+      {item.waits ? <span className="p-wait" aria-label={t("shop.strip.waits")} /> : null}
+    </button>
+  );
+  const tabs: TabItem[] = [
     { value: "counter", label: t("shop.screen.counter") },
     { value: "ticket", label: t("app.tabs.ticket"), waits: briefWaits },
     { value: "floor", label: t("shop.screen.floor") },
@@ -130,14 +134,10 @@ export function Sidebar() {
           </div>
           <Button icon="refresh" variant="ghost" size="sm" title={t("app.retry")} onClick={refresh} />
         </div>
-        <nav ref={tabsRef} className="p-tabs" aria-label={t("shop.screens")}>
-          {tabs.map((item) => (
-            <button key={item.value} type="button" aria-current={tab === item.value ? "page" : undefined} onClick={() => setTab(item.value)}>
-              {item.label}
-              {/* A brief waits on the master: brass, still, the shop's one colour for that. */}
-              {item.waits ? <span className="p-wait" aria-label={t("shop.strip.waits")} /> : null}
-            </button>
-          ))}
+        {/* The Counter stays put; the other tabs scroll sideways after it when the sidebar is narrow. */}
+        <nav className="p-tabs" aria-label={t("shop.screens")}>
+          {tabButton(tabs[0]!)}
+          <div ref={tabsRef} className="p-tabs-rest">{tabs.slice(1).map(tabButton)}</div>
         </nav>
         {state.pluginReady.problems.length ? (
           <div className="callout small" style={{ "--tone": "var(--bad)" } as CSSProperties}>
@@ -147,7 +147,7 @@ export function Sidebar() {
         ) : null}
       </div>
       <div className="pad">
-        {tab === "counter" ? <CounterTab onOpenTicket={openTicket} /> : null}
+        {tab === "counter" ? <CounterTab onOpenTicket={openTicket} onStart={() => setTab("start")} /> : null}
         {tab === "ticket" ? <TicketPick state={state} selected={selected} onSelect={setSelected} onStart={() => setTab("start")} /> : null}
         {tab === "floor" ? <div className="shop narrow"><Floor place="panel" onOpenTicket={openTicket} /></div> : null}
         {tab === "dock" ? <div className="shop narrow"><Dock place="panel" onOpenTicket={openTicket} /></div> : null}

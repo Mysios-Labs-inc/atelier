@@ -485,7 +485,8 @@ export const STRINGS = {
   },
   "dock": {
    "title": "The dock",
-   "hint": "open issues, pull requests and CI per project, read once a minute",
+   "hint": "open issues, pull requests and CI per project, read each minute while open, every 15 minutes otherwise",
+   "read": "read {{ago}}",
    "noProjects": "No git projects in Orca yet.",
    "noRepo": "no GitHub remote",
    "counts": "{{issues}} issues, {{prs}} PRs",
@@ -1121,7 +1122,8 @@ export const STRINGS = {
   },
   "dock": {
    "title": "码头",
-   "hint": "每个项目的未关闭议题、拉取请求和 CI，每分钟读取一次",
+   "hint": "每个项目的未关闭议题、拉取请求和 CI：打开时每分钟读取一次，否则每 15 分钟一次",
+   "read": "{{ago}}读取",
    "noProjects": "Orca 中还没有 git 项目。",
    "noRepo": "没有 GitHub 远程仓库",
    "counts": "{{issues}} 个议题，{{prs}} 个 PR",

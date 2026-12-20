@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noGhPath } from "./no-gh-path";
-import { failureOf, branchHints, findCli, findPr, ghStatus, GhError, instaboxJobs, lookup, openIssues, parseGithubRemote, prChecks, prFiles, prView, queueStatus, repoOfRemote, requiredChecks, rerunFailed, resetCliCache, runIdOf } from "../src/worker/gh";
+import { failureOf, branchHints, findCli, findPr, ghStatus, GhError, instaboxJobs, lookup, openIssues, openPrs, parseGithubRemote, prChecks, prFiles, prView, queueStatus, repoOfRemote, requiredChecks, rerunFailed, resetAnswers, resetCliCache, runIdOf } from "../src/worker/gh";
 
 const FAKE_BIN = join(__dirname, "fake-gh");
 const NO_GH = noGhPath();
@@ -29,6 +29,7 @@ beforeEach(() => {
   process.env.PATH = `${FAKE_BIN}:${savedPath}`;
   lookup.extraDirs = [];
   resetCliCache();
+  resetAnswers();
 });
 
 afterEach(() => {
@@ -37,12 +38,53 @@ afterEach(() => {
   resetCliCache();
 });
 
-describe("openIssues", () => {
-  it("lists a repository with issues turned off as having none, and still fails on other errors", async () => {
-    say("issue_list", "", 1, "the 'o/r' repository has disabled issues");
+/** What `gh api -i` prints: the status line and headers, a blank line, the body. */
+const http = (status: string, body: unknown, etag?: string) => `HTTP/2.0 ${status}\r\nContent-Type: application/json\r\n${etag ? `Etag: ${etag}\r\n` : ""}\r\n${body === "" ? "" : JSON.stringify(body)}`;
+const issueRow = (number: number, extra: object = {}) => ({ number, title: `Issue ${number}`, html_url: `https://github.com/o/r/issues/${number}`, labels: [{ name: "bug" }], created_at: "2026-12-08T10:00:00Z", ...extra });
+
+describe("the dock's REST reads", () => {
+  it("leaves pull requests out of the issues, and on GitHub's 304 uses the last answer again", async () => {
+    say("api_repos_o_r_issues", http("200 OK", [issueRow(12), issueRow(13, { pull_request: { url: "x" } })], `"e1"`));
+    const first = await openIssues("o/r");
+    expect(first).toEqual([{ number: 12, title: "Issue 12", url: "https://github.com/o/r/issues/12", labels: ["bug"], createdAt: "2026-12-08T10:00:00Z" }]);
+    // gh exits 1 on a 304, with the status line on stdout.
+    say("api_repos_o_r_issues", http("304 Not Modified", "", `"e1"`), 1, "gh: HTTP 304");
+    expect(await openIssues("o/r")).toEqual(first);
+    expect(calls()).toEqual([
+      "api -i repos/o/r/issues?state=open&per_page=100&page=1",
+      `api -i repos/o/r/issues?state=open&per_page=100&page=1 -H If-None-Match: "e1"`,
+    ]);
+  });
+
+  it("reads further pages while pull requests fill them, up to five", async () => {
+    const prsOnly = Array.from({ length: 100 }, (_, index) => issueRow(index + 1, { pull_request: { url: "x" } }));
+    say("api_repos_o_r_issues", http("200 OK", prsOnly));
     expect(await openIssues("o/r")).toEqual([]);
-    say("issue_list", "", 1, "HTTP 502: Bad Gateway");
-    await expect(openIssues("o/r")).rejects.toThrow(/gh issue list/);
+    expect(calls()).toEqual([1, 2, 3, 4, 5].map((page) => `api -i repos/o/r/issues?state=open&per_page=100&page=${page}`));
+  });
+
+  it("fails with what it read on a GitHub error, and on an answer of another shape", async () => {
+    say("api_repos_o_r_issues", http("502 Bad Gateway", { message: "Server Error" }), 1, "gh: Server Error (HTTP 502)");
+    await expect(openIssues("o/r")).rejects.toThrow("gh api issues: gh: Server Error (HTTP 502)");
+    say("api_repos_o_r_issues", http("200 OK", { message: "not a list" }));
+    await expect(openIssues("o/r")).rejects.toThrow(/^gh api issues: GitHub answered in an unexpected shape/);
+  });
+
+  it("reads each open pull request's check runs and commit statuses at its head", async () => {
+    say("api_repos_o_r_pulls", http("200 OK", [{ number: 7, title: "Add x", html_url: "https://github.com/o/r/pull/7", user: { login: "ana" }, draft: false, head: { ref: "feat/x", sha: "abc" }, requested_reviewers: [{ login: "boss" }] }]));
+    say("api_repos_o_r_commits_abc_check-runs", http("200 OK", { total_count: 2, check_runs: [{ status: "completed", conclusion: "success" }, { status: "in_progress", conclusion: null }] }));
+    say("api_repos_o_r_commits_abc_status", http("200 OK", { state: "failure", statuses: [{ state: "failure" }] }));
+    expect(await openPrs("o/r")).toEqual([{
+      number: 7, title: "Add x", url: "https://github.com/o/r/pull/7", author: "ana", draft: false, branch: "feat/x", reviewers: ["boss"],
+      checks: [{ status: "completed", conclusion: "success", state: "" }, { status: "in_progress", conclusion: "", state: "" }, { status: "", conclusion: "", state: "failure" }],
+    }]);
+  });
+
+  it("names the pull request whose checks cannot be read", async () => {
+    say("api_repos_o_r_pulls", http("200 OK", [{ number: 7, title: "Add x", html_url: "u", user: { login: "ana" }, head: { ref: "feat/x", sha: "abc1234567" } }]));
+    say("api_repos_o_r_commits_abc1234567_status", http("200 OK", { statuses: [] }));
+    say("api_repos_o_r_commits_abc1234567_check-runs", http("404 Not Found", { message: "No commit found" }), 1, "gh: No commit found (HTTP 404)");
+    await expect(openPrs("o/r")).rejects.toThrow("gh api check-runs (#7 at abc1234): gh: No commit found (HTTP 404)");
   });
 });
 

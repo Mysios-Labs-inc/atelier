@@ -153,8 +153,11 @@ function Lane({ lane, now, place, onOpenTicket, onDone }: { lane: DockLane; now:
 }
 
 export function Dock({ place, onOpenTicket }: { place: Place; onOpenTicket?: OpenTicket }) {
-  const { value: dock, error, load } = useRead<DockView>(() => call("dock", {}), 15_000);
+  const { value: dock, error, load } = useRead<DockView>(() => call("dock", {}), 15_000, { whileVisible: true });
   const now = useNow(10_000);
+  // When GitHub last answered: the newest lane read that worked. A pass that failed (gh signed out, every lane's calls
+  // failing) leaves each lane's time as it was, so it does not show as a fresh read.
+  const readAt = dock?.lanes.reduce<string | null>((newest, lane) => (lane.checkedAt && (!newest || lane.checkedAt > newest) ? lane.checkedAt : newest), null) ?? null;
   if (!dock) {
     return error ? (
       <div className="s-error" role="alert"><span>{t("shop.loadFailed", { error })}</span><button type="button" className="s-btn" onClick={load}>{t("shop.retry")}</button></div>
@@ -162,7 +165,7 @@ export function Dock({ place, onOpenTicket }: { place: Place; onOpenTicket?: Ope
   }
   return (
     <section className={`s-dock ${place}`} aria-labelledby="s-dock">
-      <div className="s-title"><h2 id="s-dock">{t("dock.title")}</h2><span>{t("dock.hint")}</span></div>
+      <div className="s-title"><h2 id="s-dock">{t("dock.title")}</h2><span>{t("dock.hint")}{readAt ? ` · ${t("dock.read", { ago: agoText(readAt, now) })}` : ""}</span></div>
       {error ? <p className="s-failed" role="alert">{t("shop.loadFailed", { error })}</p> : null}
       {dock.lanes.length ? dock.lanes.map((lane) => <Lane key={lane.project} lane={lane} now={now} place={place} onOpenTicket={onOpenTicket} onDone={load} />) : <p className="s-empty">{t("dock.noProjects")}</p>}
     </section>

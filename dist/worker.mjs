@@ -9921,55 +9921,129 @@ async function mergedReverts(repo) {
   if (!Array.isArray(rows)) throw failed("gh pr list", r);
   return rows.map((row) => ({ title: String(row?.title ?? ""), body: String(row?.body ?? "") }));
 }
+var answers = /* @__PURE__ */ new Map();
+var ANSWERS_MAX = 2e3;
+var CHECK_READERS = 2;
+var ISSUE_PAGES = 5;
+function keep(map, key2, value) {
+  map.delete(key2);
+  map.set(key2, value);
+  if (map.size > ANSWERS_MAX) map.delete(map.keys().next().value);
+}
+async function restGet(what, path, schema) {
+  const known = answers.get(path);
+  const r = await gh(["api", "-i", path, ...known ? ["-H", `If-None-Match: ${known.etag}`] : []]);
+  const split = /\r?\n\r?\n/.exec(r.stdout);
+  const head = split ? r.stdout.slice(0, split.index) : "";
+  const status = Number(/^HTTP\/[\d.]+ (\d{3})/.exec(head)?.[1] ?? NaN);
+  if (status === 304 && known) {
+    keep(answers, path, known);
+    const data = known.data;
+    return data;
+  }
+  const body = split && status >= 200 && status < 300 ? parseJson(r.stdout.slice(split.index + split[0].length)) : void 0;
+  if (body === void 0) throw failed(what, r);
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    const issue2 = parsed.error.issues[0];
+    throw new GhError("gh-failed", `${what}: GitHub answered in an unexpected shape (${issue2?.path.join(".") || "answer"}: ${issue2?.message ?? "invalid"})`);
+  }
+  const etag = /^etag:\s*(.+?)\s*$/im.exec(head)?.[1];
+  if (etag) keep(answers, path, { etag, data: parsed.data });
+  return parsed.data;
+}
+var IssueRows = array(object({
+  number: number2(),
+  title: string2(),
+  html_url: string2(),
+  labels: array(object({ name: string2() })),
+  created_at: string2(),
+  /** Set on a pull request: the issues list holds them too. */
+  pull_request: unknown().optional()
+}));
+var PullRows = array(object({
+  number: number2(),
+  title: string2(),
+  html_url: string2(),
+  user: object({ login: string2() }).nullable(),
+  draft: boolean2().optional(),
+  head: object({ ref: string2(), sha: string2() }),
+  requested_reviewers: array(object({ login: string2() })).optional()
+}));
+var CheckRuns = object({ check_runs: array(object({ status: string2(), conclusion: string2().nullable() })) });
+var CommitStatus = object({ statuses: array(object({ state: string2() })) });
+var RunRows = object({
+  workflow_runs: array(object({
+    id: number2(),
+    head_branch: string2().nullable(),
+    head_sha: string2(),
+    status: string2().nullable(),
+    conclusion: string2().nullable(),
+    name: string2().nullable(),
+    html_url: string2(),
+    created_at: string2()
+  }))
+});
+var RepoInfo = object({ default_branch: string2().min(1) });
 async function openIssues(repo) {
-  const r = await gh(["issue", "list", "-R", repo, "--state", "open", "--json", "number,title,url,labels,createdAt", "--limit", "50"]);
-  if (r.code !== 0 && /has disabled issues/i.test(r.stderr)) return [];
-  const rows = r.code === 0 ? parseJson(r.stdout) : void 0;
-  if (!Array.isArray(rows)) throw failed("gh issue list", r);
-  return rows.map((row) => ({
-    number: Number(row.number),
-    title: String(row.title ?? ""),
-    url: String(row.url ?? ""),
-    labels: Array.isArray(row.labels) ? row.labels.map((label) => String(label?.name ?? "")).filter(Boolean) : [],
-    createdAt: String(row.createdAt ?? "")
-  }));
+  const issues = [];
+  for (let page = 1; page <= ISSUE_PAGES && issues.length < 50; page += 1) {
+    const rows = await restGet("gh api issues", `repos/${repo}/issues?state=open&per_page=100&page=${page}`, IssueRows);
+    for (const row of rows) {
+      if (row.pull_request !== void 0 || issues.length >= 50) continue;
+      issues.push({ number: row.number, title: row.title, url: row.html_url, labels: row.labels.map((label) => label.name).filter(Boolean), createdAt: row.created_at });
+    }
+    if (rows.length < 100) break;
+  }
+  return issues;
+}
+async function checksAt(repo, number3, sha) {
+  const which = `#${number3} at ${sha.slice(0, 7)}`;
+  const [runs, statuses] = await Promise.all([
+    restGet(`gh api check-runs (${which})`, `repos/${repo}/commits/${sha}/check-runs?per_page=100`, CheckRuns),
+    restGet(`gh api status (${which})`, `repos/${repo}/commits/${sha}/status?per_page=100`, CommitStatus)
+  ]);
+  return [
+    ...runs.check_runs.map((entry) => ({ status: entry.status, conclusion: entry.conclusion ?? "", state: "" })),
+    ...statuses.statuses.map((entry) => ({ status: "", conclusion: "", state: entry.state }))
+  ];
 }
 async function openPrs2(repo) {
-  const r = await gh(["pr", "list", "-R", repo, "--state", "open", "--json", "number,title,url,author,isDraft,headRefName,reviewRequests,statusCheckRollup", "--limit", "50"]);
-  const rows = r.code === 0 ? parseJson(r.stdout) : void 0;
-  if (!Array.isArray(rows)) throw failed("gh pr list", r);
-  return rows.map((row) => ({
-    number: Number(row.number),
-    title: String(row.title ?? ""),
-    url: String(row.url ?? ""),
-    author: String(row.author?.login ?? ""),
-    draft: row.isDraft === true,
-    branch: String(row.headRefName ?? ""),
-    reviewers: Array.isArray(row.reviewRequests) ? row.reviewRequests.map((entry) => String(entry?.login ?? "")).filter(Boolean) : [],
-    // A check run has status and conclusion, a commit status has state.
-    checks: Array.isArray(row.statusCheckRollup) ? row.statusCheckRollup.map((entry) => ({ status: String(entry?.status ?? ""), conclusion: String(entry?.conclusion ?? ""), state: String(entry?.state ?? "") })) : []
+  const rows = await restGet("gh api pulls", `repos/${repo}/pulls?state=open&per_page=50`, PullRows);
+  const prs = rows.map((row) => ({
+    number: row.number,
+    title: row.title,
+    url: row.html_url,
+    author: row.user?.login ?? "",
+    draft: row.draft === true,
+    branch: row.head.ref,
+    reviewers: (row.requested_reviewers ?? []).map((entry) => entry.login).filter(Boolean),
+    checks: []
   }));
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(CHECK_READERS, rows.length) }, async () => {
+    while (next < rows.length) {
+      const index = next++;
+      prs[index].checks = await checksAt(repo, rows[index].number, rows[index].head.sha);
+    }
+  }));
+  return prs;
 }
 async function recentRuns(repo) {
-  const r = await gh(["run", "list", "-R", repo, "--json", "databaseId,headBranch,headSha,status,conclusion,workflowName,url,createdAt", "--limit", "30"]);
-  const rows = r.code === 0 ? parseJson(r.stdout) : void 0;
-  if (!Array.isArray(rows)) throw failed("gh run list", r);
-  return rows.map((row) => ({
-    id: Number(row.databaseId),
-    branch: String(row.headBranch ?? ""),
-    sha: String(row.headSha ?? ""),
-    status: String(row.status ?? ""),
-    conclusion: String(row.conclusion ?? ""),
-    workflow: String(row.workflowName ?? ""),
-    url: String(row.url ?? ""),
-    createdAt: String(row.createdAt ?? "")
+  const body = await restGet("gh api runs", `repos/${repo}/actions/runs?per_page=30`, RunRows);
+  return body.workflow_runs.map((row) => ({
+    id: row.id,
+    branch: row.head_branch ?? "",
+    sha: row.head_sha,
+    status: row.status ?? "",
+    conclusion: row.conclusion ?? "",
+    workflow: row.name ?? "",
+    url: row.html_url,
+    createdAt: row.created_at
   }));
 }
 async function defaultBranch(repo) {
-  const r = await gh(["repo", "view", repo, "--json", "defaultBranchRef"]);
-  const name2 = r.code === 0 ? parseJson(r.stdout)?.defaultBranchRef?.name : void 0;
-  if (typeof name2 !== "string" || !name2) throw failed("gh repo view", r);
-  return name2;
+  return (await restGet("gh api repo", `repos/${repo}`, RepoInfo)).default_branch;
 }
 async function signedInLogin() {
   const r = await gh(["api", "user", "--jq", ".login"]);
@@ -10154,6 +10228,9 @@ var liveGh = {
   rerunFailed
 };
 var RERUNS_FILE = "dock-reruns.json";
+var WATCHED_MS = 2 * 6e4;
+var UNWATCHED_READ_MS = 15 * 6e4;
+var FRESH_MS = 6e4;
 var FIRST_READ = "Reading GitHub for the first time; try again in a moment.";
 var READERS = 4;
 var ALREADY_RERUN = "already-rerun";
@@ -10187,7 +10264,10 @@ function emptyLane(project, repo, problem) {
 }
 function createDock(deps) {
   const { gh: gh2, store: store2 } = deps;
+  const now2 = deps.now ?? Date.now;
   const where = /* @__PURE__ */ new Map();
+  let viewedAt = 0;
+  let readAt = 0;
   let last = null;
   let readError = null;
   let reading = null;
@@ -10216,10 +10296,10 @@ function createDock(deps) {
     return reruns = new Set(shas);
   }
   let saving = Promise.resolve();
-  function saveRerun(sha, keep = true) {
+  function saveRerun(sha, keep2 = true) {
     const next = saving.then(async () => {
       const shas = new Set(await rerunShas());
-      if (keep) shas.add(sha);
+      if (keep2) shas.add(sha);
       else shas.delete(sha);
       mkdirSync2(deps.dir, { recursive: true });
       const file = join6(deps.dir, RERUNS_FILE);
@@ -10313,9 +10393,10 @@ function createDock(deps) {
         lanes[index] = await laneOf(names[index]);
       }
     }));
-    last = { lanes, at: (/* @__PURE__ */ new Date()).toISOString() };
+    last = { lanes, at: new Date(now2()).toISOString() };
   }
   function refresh() {
+    if (!reading) readAt = now2();
     reading ??= readAll().then(() => {
       readError = null;
     }, (error2) => {
@@ -10326,7 +10407,14 @@ function createDock(deps) {
     });
     return reading;
   }
+  function tick() {
+    const at = now2();
+    return at - viewedAt < WATCHED_MS || at - readAt >= UNWATCHED_READ_MS ? refresh() : null;
+  }
   async function dock() {
+    const at = now2();
+    if (last && at - viewedAt >= WATCHED_MS && at - readAt >= FRESH_MS) refresh().catch((error2) => deps.log(`dock: the read failed: ${String(error2)}`));
+    viewedAt = at;
     if (!last) {
       refresh().catch((error2) => deps.log(`dock: the first read failed: ${String(error2)}`));
       const projects = (await deps.projects()).filter((project) => project.kind === "git");
@@ -10375,16 +10463,16 @@ function createDock(deps) {
       await store2.load();
       const ticket = ticketOf(commissionsOf({ name: name2, path: place.path }), repo, { issue: number3 });
       if (ticket) return { ok: false, error: `${key2} is already on a commission: "${ticket.title}".` };
-      let now2;
+      let now3;
       try {
-        now2 = await gh2.issueNow(repo, number3);
+        now3 = await gh2.issueNow(repo, number3);
       } catch (error2) {
         return { ok: false, error: `Could not read ${key2} on GitHub: ${message(error2)}` };
       }
-      if (now2.state !== "OPEN") return { ok: false, error: `${key2} is ${now2.state.toLowerCase()} on GitHub.` };
+      if (now3.state !== "OPEN") return { ok: false, error: `${key2} is ${now3.state.toLowerCase()} on GitHub.` };
       const fixes = (await deps.presets()).filter((preset) => teamTitle(preset.team).trim().toLowerCase() === "fix");
       if (fixes.length !== 1) return { ok: false, error: fixes.length ? `${fixes.length} presets are named "fix"; keep one to commission an issue.` : `No preset named "fix" was found, so the issue was not commissioned. Check the Presets screen: it shows the presets, or why they could not be read.` };
-      const title = now2.title.replace(/\s+/g, " ").trim().slice(0, 200);
+      const title = now3.title.replace(/\s+/g, " ").trim().slice(0, 200);
       try {
         const started = await deps.start({ workspacePath: place.path, team: { kind: "preset", presetId: fixes[0].id }, request: `Fix GitHub issue ${key2}: ${title}
 ${issue2.url}`, issue: key2 });
@@ -10438,7 +10526,7 @@ ${issue2.url}`, issue: key2 });
       rerunning.delete(run2.sha);
     }
   }
-  return { dock, refresh, commissionIssue, rerunOnce };
+  return { dock, refresh, tick, commissionIssue, rerunOnce };
 }
 
 // src/shared/pages.ts
@@ -11298,9 +11386,9 @@ var Store = class {
     this.onChange(id);
   }
   /** Forgets closed runs past the newest `keep`. */
-  async prune(keep = 80) {
+  async prune(keep2 = 80) {
     const closed = [...this.runs.values()].filter((run2) => run2.status === "closed").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    for (const run2 of closed.slice(keep)) {
+    for (const run2 of closed.slice(keep2)) {
       this.runs.delete(run2.id);
       await unlink(join9(this.dir, "runs", `${run2.id}.json`)).catch(() => void 0);
     }
@@ -14848,8 +14936,8 @@ ${prompt}`, focus: false });
     ledger: ledgerScreen,
     /** The dock: the last read of every git project's issues, pull requests and runs; see dock.ts. */
     dock: dock.dock,
-    /** Reads the dock again (the worker's timer calls it once a minute); one read at a time. */
-    refreshDock: dock.refresh,
+    /** The worker's minute timer: reads the dock while someone looks at it, else every 15 minutes (dock.ts). */
+    tickDock: dock.tick,
     commissionIssue: dock.commissionIssue,
     /** The preset cards and the projects a commission can start in (Presets and Start). */
     presetCards: commissions.presetCards,
@@ -16129,7 +16217,7 @@ async function activate(orca2) {
   });
   const api = createApi({ adapter, store: store2, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url), failed: web.failed }, phone: tailnet.refresh, presetEdits, log: (message2) => orca2.log(message2) });
   void tailnet.refresh();
-  const readDock = () => api.refreshDock().catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} dock: the read failed: ${String(error2)}`));
+  const readDock = () => api.tickDock()?.catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} dock: the read failed: ${String(error2)}`));
   void readDock();
   const dockTimer = setInterval(() => void readDock(), 6e4);
   dockTimer.unref();

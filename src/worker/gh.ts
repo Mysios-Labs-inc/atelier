@@ -24,6 +24,7 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
+import * as z from "zod";
 import type { CheckBucket, CheckRow } from "../shared/ci";
 
 /** The folders the CLIs are looked up in after PATH: Homebrew on Apple silicon and Intel, then the user's own. Tests narrow it. */
@@ -234,7 +235,7 @@ export async function mergedReverts(repo: string): Promise<{ title: string; body
   return rows.map((row) => ({ title: String(row?.title ?? ""), body: String(row?.body ?? "") }));
 }
 
-/** An open issue as `gh issue list` gives it. */
+/** An open issue of a repository. */
 export interface GhIssue {
   number: number;
   title: string;
@@ -243,7 +244,7 @@ export interface GhIssue {
   createdAt: string;
 }
 
-/** An open pull request as `gh pr list` gives it; `checks` is the raw status rollup (check runs and commit statuses). */
+/** An open pull request; `checks` are its head commit's check runs and commit statuses, as GitHub words them. */
 export interface GhOpenPr {
   number: number;
   title: string;
@@ -256,7 +257,7 @@ export interface GhOpenPr {
   checks: { status: string; conclusion: string; state: string }[];
 }
 
-/** A workflow run as `gh run list` gives it; `status` and `conclusion` are gh's words, `conclusion` empty until it finishes. */
+/** A workflow run; `status` and `conclusion` are GitHub's words, `conclusion` empty until it finishes. */
 export interface GhRun {
   id: number;
   branch: string;
@@ -268,63 +269,176 @@ export interface GhRun {
   createdAt: string;
 }
 
-/** The open issues of a repository, newest first (at most 50). */
-export async function openIssues(repo: string): Promise<GhIssue[]> {
-  const r = await gh(["issue", "list", "-R", repo, "--state", "open", "--json", "number,title,url,labels,createdAt", "--limit", "50"]);
-  // A repository with issues turned off has none; its pull requests and runs still belong on the dock.
-  if (r.code !== 0 && /has disabled issues/i.test(r.stderr)) return [];
-  const rows = r.code === 0 ? parseJson(r.stdout) : undefined;
-  if (!Array.isArray(rows)) throw failed("gh issue list", r);
-  return rows.map((row) => ({
-    number: Number(row.number),
-    title: String(row.title ?? ""),
-    url: String(row.url ?? ""),
-    labels: Array.isArray(row.labels) ? row.labels.map((label: any) => String(label?.name ?? "")).filter(Boolean) : [],
-    createdAt: String(row.createdAt ?? ""),
-  }));
+// ----- The dock's reads: REST, each sent with the ETag of its last answer
+//
+// The dock reads every git project again and again, so these go through REST (`gh api -i <path>`), not gh's GraphQL
+// commands: GraphQL's 5,000 points an hour are shared by everything signed in as the user (gh pr checks, agents, Orca),
+// and fifty projects read once a minute spent all of them. Each GET sends `If-None-Match` with the ETag of the last
+// answer for the same path; GitHub answers 304 when nothing changed, which does not count against the rate limit, and
+// the last answer is used again. gh exits 1 on a 304 and prints the status line, so the status is read from the output.
+
+/** The last answer to each path: its ETag and the fields its schema keeps (not GitHub's whole answer, which runs to a
+ *  megabyte for a busy repository). Newest use last; the oldest go past ANSWERS_MAX. */
+const answers = new Map<string, { etag: string; data: unknown }>();
+const ANSWERS_MAX = 2000;
+/** Pull requests whose checks are read at once, within one repository (each read is two gh processes). */
+const CHECK_READERS = 2;
+/** Pages of the issues list read at most: it holds pull requests too, so a repository busy with them needs more than
+ *  one. Past 500 open pull requests ahead of its issues, a repository shows fewer than it has. */
+const ISSUE_PAGES = 5;
+
+/** Forgets the ETags and answers; for tests. */
+export function resetAnswers(): void {
+  answers.clear();
 }
 
-/** The open pull requests of a repository (at most 50), with their review requests and check rollup. */
+/** Sets `key` as the newest entry of `map`, dropping the oldest past ANSWERS_MAX. */
+function keep<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > ANSWERS_MAX) map.delete(map.keys().next().value!);
+}
+
+/**
+ * A GET of `path`: GitHub's JSON answer (the last one again when it says nothing changed) in the shape `schema` reads.
+ * A failed call, or an answer of another shape, is a GhError that starts with `what`.
+ */
+async function restGet<T>(what: string, path: string, schema: z.ZodType<T>): Promise<T> {
+  const known = answers.get(path);
+  const r = await gh(["api", "-i", path, ...(known ? ["-H", `If-None-Match: ${known.etag}`] : [])]);
+  const split = /\r?\n\r?\n/.exec(r.stdout);
+  const head = split ? r.stdout.slice(0, split.index) : "";
+  const status = Number(/^HTTP\/[\d.]+ (\d{3})/.exec(head)?.[1] ?? NaN);
+  if (status === 304 && known) {
+    keep(answers, path, known);
+    // Kept for this path by this same read, which always passes the same schema: it has that schema's shape.
+    const data = known.data as T;
+    return data;
+  }
+  const body: unknown = split && status >= 200 && status < 300 ? parseJson(r.stdout.slice(split.index + split[0].length)) : undefined;
+  if (body === undefined) throw failed(what, r);
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new GhError("gh-failed", `${what}: GitHub answered in an unexpected shape (${issue?.path.join(".") || "answer"}: ${issue?.message ?? "invalid"})`);
+  }
+  const etag = /^etag:\s*(.+?)\s*$/im.exec(head)?.[1];
+  if (etag) keep(answers, path, { etag, data: parsed.data });
+  return parsed.data;
+}
+
+const IssueRows = z.array(z.object({
+  number: z.number(),
+  title: z.string(),
+  html_url: z.string(),
+  labels: z.array(z.object({ name: z.string() })),
+  created_at: z.string(),
+  /** Set on a pull request: the issues list holds them too. */
+  pull_request: z.unknown().optional(),
+}));
+
+const PullRows = z.array(z.object({
+  number: z.number(),
+  title: z.string(),
+  html_url: z.string(),
+  user: z.object({ login: z.string() }).nullable(),
+  draft: z.boolean().optional(),
+  head: z.object({ ref: z.string(), sha: z.string() }),
+  requested_reviewers: z.array(z.object({ login: z.string() })).optional(),
+}));
+
+const CheckRuns = z.object({ check_runs: z.array(z.object({ status: z.string(), conclusion: z.string().nullable() })) });
+const CommitStatus = z.object({ statuses: z.array(z.object({ state: z.string() })) });
+
+const RunRows = z.object({
+  workflow_runs: z.array(z.object({
+    id: z.number(),
+    head_branch: z.string().nullable(),
+    head_sha: z.string(),
+    status: z.string().nullable(),
+    conclusion: z.string().nullable(),
+    name: z.string().nullable(),
+    html_url: z.string(),
+    created_at: z.string(),
+  })),
+});
+
+const RepoInfo = z.object({ default_branch: z.string().min(1) });
+
+/**
+ * The open issues of a repository, newest first (at most 50). The issues list holds pull requests too: they are left
+ * out, and the next page is read while a full page leaves fewer than 50 issues (up to ISSUE_PAGES pages).
+ */
+export async function openIssues(repo: string): Promise<GhIssue[]> {
+  const issues: GhIssue[] = [];
+  for (let page = 1; page <= ISSUE_PAGES && issues.length < 50; page += 1) {
+    const rows = await restGet("gh api issues", `repos/${repo}/issues?state=open&per_page=100&page=${page}`, IssueRows);
+    for (const row of rows) {
+      if (row.pull_request !== undefined || issues.length >= 50) continue;
+      issues.push({ number: row.number, title: row.title, url: row.html_url, labels: row.labels.map((label) => label.name).filter(Boolean), createdAt: row.created_at });
+    }
+    if (rows.length < 100) break;
+  }
+  return issues;
+}
+
+/**
+ * The check runs and commit statuses of a pull request's head commit, read on every read (a rerun changes them on the
+ * same commit; an unchanged answer is a free 304): a check run has a status and a conclusion, a commit status a state.
+ */
+async function checksAt(repo: string, number: number, sha: string): Promise<GhOpenPr["checks"]> {
+  const which = `#${number} at ${sha.slice(0, 7)}`;
+  const [runs, statuses] = await Promise.all([
+    restGet(`gh api check-runs (${which})`, `repos/${repo}/commits/${sha}/check-runs?per_page=100`, CheckRuns),
+    restGet(`gh api status (${which})`, `repos/${repo}/commits/${sha}/status?per_page=100`, CommitStatus),
+  ]);
+  return [
+    ...runs.check_runs.map((entry) => ({ status: entry.status, conclusion: entry.conclusion ?? "", state: "" })),
+    ...statuses.statuses.map((entry) => ({ status: "", conclusion: "", state: entry.state })),
+  ];
+}
+
+/** The open pull requests of a repository (at most 50), with their review requests and their head commit's checks. */
 export async function openPrs(repo: string): Promise<GhOpenPr[]> {
-  const r = await gh(["pr", "list", "-R", repo, "--state", "open", "--json", "number,title,url,author,isDraft,headRefName,reviewRequests,statusCheckRollup", "--limit", "50"]);
-  const rows = r.code === 0 ? parseJson(r.stdout) : undefined;
-  if (!Array.isArray(rows)) throw failed("gh pr list", r);
-  return rows.map((row) => ({
-    number: Number(row.number),
-    title: String(row.title ?? ""),
-    url: String(row.url ?? ""),
-    author: String(row.author?.login ?? ""),
-    draft: row.isDraft === true,
-    branch: String(row.headRefName ?? ""),
-    reviewers: Array.isArray(row.reviewRequests) ? row.reviewRequests.map((entry: any) => String(entry?.login ?? "")).filter(Boolean) : [],
-    // A check run has status and conclusion, a commit status has state.
-    checks: Array.isArray(row.statusCheckRollup) ? row.statusCheckRollup.map((entry: any) => ({ status: String(entry?.status ?? ""), conclusion: String(entry?.conclusion ?? ""), state: String(entry?.state ?? "") })) : [],
+  const rows = await restGet("gh api pulls", `repos/${repo}/pulls?state=open&per_page=50`, PullRows);
+  const prs: GhOpenPr[] = rows.map((row) => ({
+    number: row.number,
+    title: row.title,
+    url: row.html_url,
+    author: row.user?.login ?? "",
+    draft: row.draft === true,
+    branch: row.head.ref,
+    reviewers: (row.requested_reviewers ?? []).map((entry) => entry.login).filter(Boolean),
+    checks: [],
   }));
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(CHECK_READERS, rows.length) }, async () => {
+    while (next < rows.length) {
+      const index = next++;
+      prs[index]!.checks = await checksAt(repo, rows[index]!.number, rows[index]!.head.sha);
+    }
+  }));
+  return prs;
 }
 
 /** The last 30 workflow runs of a repository, newest first. */
 export async function recentRuns(repo: string): Promise<GhRun[]> {
-  const r = await gh(["run", "list", "-R", repo, "--json", "databaseId,headBranch,headSha,status,conclusion,workflowName,url,createdAt", "--limit", "30"]);
-  const rows = r.code === 0 ? parseJson(r.stdout) : undefined;
-  if (!Array.isArray(rows)) throw failed("gh run list", r);
-  return rows.map((row) => ({
-    id: Number(row.databaseId),
-    branch: String(row.headBranch ?? ""),
-    sha: String(row.headSha ?? ""),
-    status: String(row.status ?? ""),
-    conclusion: String(row.conclusion ?? ""),
-    workflow: String(row.workflowName ?? ""),
-    url: String(row.url ?? ""),
-    createdAt: String(row.createdAt ?? ""),
+  const body = await restGet("gh api runs", `repos/${repo}/actions/runs?per_page=30`, RunRows);
+  return body.workflow_runs.map((row) => ({
+    id: row.id,
+    branch: row.head_branch ?? "",
+    sha: row.head_sha,
+    status: row.status ?? "",
+    conclusion: row.conclusion ?? "",
+    workflow: row.name ?? "",
+    url: row.html_url,
+    createdAt: row.created_at,
   }));
 }
 
 /** The branch a repository's pull requests merge into by default. */
 export async function defaultBranch(repo: string): Promise<string> {
-  const r = await gh(["repo", "view", repo, "--json", "defaultBranchRef"]);
-  const name = r.code === 0 ? parseJson(r.stdout)?.defaultBranchRef?.name : undefined;
-  if (typeof name !== "string" || !name) throw failed("gh repo view", r);
-  return name;
+  return (await restGet("gh api repo", `repos/${repo}`, RepoInfo)).default_branch;
 }
 
 /** The login gh is signed in as. */

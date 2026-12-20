@@ -1,5 +1,5 @@
 // The dock: where work comes in and goes out. For every git project Orca knows: its open issues, open pull requests and
-// recent CI runs, the shop's and everyone else's, read through gh once a minute (api.dock). Two actions: commission an
+// recent CI runs, the shop's and everyone else's, read through gh (src/worker/dock.ts says how often). Two actions: commission an
 // issue (a `fix` commission started for it, from Orca, the browser or the phone) and rerun a red run's failed jobs once
 // per commit. Drawn by src/ui/shop/dock.tsx at /dock and in the sidebar.
 

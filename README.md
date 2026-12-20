@@ -57,7 +57,8 @@ Orca shows what the plugin is granted and the command to approve it. The engine 
   idle) with its provider's mark, and the hands against the cap; pick one to open its terminal or
   ticket. The panel's Floor tab, or `/floor` full screen.
 - **The dock:** each git project's open issues, open pull requests and latest CI run per branch, the
-  shop's and everyone else's, read through `gh` once a minute. "Commission it" starts the `fix` preset
+  shop's and everyone else's, read through `gh` each minute while the dock is open and every 15 minutes
+  otherwise, with ETags so an unchanged repository costs nothing. "Commission it" starts the `fix` preset
   on an open issue (from the panel, a browser or the phone, after a confirm; one commission per issue);
   "Rerun once" reruns a red run's failed jobs once per commit. The panel's Dock tab, or `/dock`.
 - **The ledger:** the last four weeks drawn week by week (changes accepted, CI heads failed), from

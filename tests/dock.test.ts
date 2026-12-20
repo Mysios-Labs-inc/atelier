@@ -32,6 +32,8 @@ function fakeGh() {
     rerun: { ok: true, message: "" } as { ok: boolean; message: string; unsure?: boolean },
     reruns: [] as [string, number][],
     reads: 0,
+    /** Called as a read reaches a repository's issues. */
+    onRead: null as (() => void) | null,
     login: "boss",
     gate: null as Promise<void> | null,
   };
@@ -46,6 +48,7 @@ function fakeGh() {
     login: async () => state.login,
     issues: async (repo) => {
       state.reads += 1;
+      state.onRead?.();
       if (state.broken.has(repo)) throw new GhError("gh-failed", "gh issue list: timed out");
       await state.gate;
       return state.issues[repo]!;
@@ -89,8 +92,9 @@ beforeEach(async () => {
   presets = [FIX];
 });
 
-const dockOf = () =>
+const dockOf = (now?: () => number) =>
   createDock({
+    now,
     gh: fake.gh,
     store,
     dir: join(dir, "data"),
@@ -113,6 +117,52 @@ async function ready() {
   await dock.refresh();
   return dock;
 }
+
+describe("how often the dock reads GitHub", () => {
+  const MINUTE = 60_000;
+
+  it("reads each minute while someone looks at the dock, and every fifteen minutes otherwise", async () => {
+    let clock = Date.parse(T0);
+    const dock = dockOf(() => clock);
+    await dock.tick();
+    expect(fake.state.reads).toBe(1);
+    // Nobody looks: the next minutes skip, the fifteenth reads.
+    clock += MINUTE;
+    expect(dock.tick()).toBeNull();
+    clock += 14 * MINUTE;
+    await dock.tick();
+    expect(fake.state.reads).toBe(2);
+    // Someone opens the dock: each minute reads, until two minutes pass without it asking.
+    await dock.dock();
+    clock += MINUTE;
+    await dock.tick();
+    expect(fake.state.reads).toBe(3);
+    clock += 2 * MINUTE;
+    expect(dock.tick()).toBeNull();
+    expect(fake.state.reads).toBe(3);
+  });
+
+  it("reads at once when the dock opens after a quiet spell, and not again while it stays open", async () => {
+    const start = Date.parse(T0);
+    let clock = start;
+    const dock = dockOf(() => clock);
+    await dock.tick();
+    // Opened five minutes later: the dock itself starts a read (nothing else does here).
+    clock = start + 5 * MINUTE;
+    const reached = new Promise<void>((resolve) => { fake.state.onRead = resolve; });
+    await dock.dock();
+    await reached;
+    expect(fake.state.reads).toBe(2);
+    await dock.refresh();
+    // Asked again 15 s later, still open: no read. Had it read, the tick fifteen minutes after the read above would skip.
+    clock = start + 5 * MINUTE + 15_000;
+    await dock.dock();
+    clock = start + 20 * MINUTE;
+    const due = dock.tick();
+    expect(due).not.toBeNull();
+    await due;
+  });
+});
 
 describe("the dock's lanes", () => {
   it("has a lane for each git project, and says so when one has no GitHub remote", async () => {

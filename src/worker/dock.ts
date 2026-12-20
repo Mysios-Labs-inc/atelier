@@ -1,5 +1,7 @@
-// The dock: for every git project Orca knows, its open issues, open pull requests and latest CI runs, read through gh once
-// a minute (`refresh`, started by main.ts), and two actions: commission an issue and rerun a red run once per commit.
+// The dock: for every git project Orca knows, its open issues, open pull requests and latest CI runs, read through gh's
+// REST API (gh.ts says why), and two actions: commission an issue and rerun a red run once per commit. main.ts calls
+// `tick` once a minute: it reads while someone has the dock open (a dock screen asked for it in the last two minutes) and
+// every fifteen minutes otherwise, and a dock opened after a quiet spell starts a read at once.
 //
 // Tickets. An issue or a pull request belongs to a commission when an open commission of the same project names it: the
 // issue the dock commissioned it for (kept on its lead, so a worker restart still knows), `#<number>` in the title of
@@ -55,9 +57,17 @@ export interface DockDeps {
   presets(): Promise<Preset[]>;
   start(input: StartInput): Promise<{ terminalId: string }>;
   log(message: string): void;
+  /** The clock (tests pass their own). */
+  now?: () => number;
 }
 
 const RERUNS_FILE = "dock-reruns.json";
+/** A dock screen asked within this long ago: someone is looking, so each minute's tick reads. */
+const WATCHED_MS = 2 * 60_000;
+/** How often the dock reads while nobody looks. */
+const UNWATCHED_READ_MS = 15 * 60_000;
+/** A read this recent is fresh enough for a dock that just opened. */
+const FRESH_MS = 60_000;
 const FIRST_READ = "Reading GitHub for the first time; try again in a moment.";
 /** Repositories read at once. */
 const READERS = 4;
@@ -103,7 +113,11 @@ function emptyLane(project: string, repo: string | null, problem: string | null)
 
 export function createDock(deps: DockDeps) {
   const { gh, store } = deps;
+  const now = deps.now ?? Date.now;
   const where = new Map<string, { path: string }>();
+  /** When a dock screen last asked, and when the last read started (0: never). */
+  let viewedAt = 0;
+  let readAt = 0;
   let last: { lanes: DockLane[]; at: string } | null = null;
   /** Why the last read failed as a whole (the store, Orca's project list, gh's status); null after one that worked. */
   let readError: string | null = null;
@@ -252,11 +266,12 @@ export function createDock(deps: DockDeps) {
         lanes[index] = await laneOf(names[index]!);
       }
     }));
-    last = { lanes, at: new Date().toISOString() };
+    last = { lanes, at: new Date(now()).toISOString() };
   }
 
   /** Reads every lane again; one read at a time, callers during one share it. */
   function refresh(): Promise<void> {
+    if (!reading) readAt = now();
     reading ??= readAll()
       .then(() => {
         readError = null;
@@ -270,8 +285,18 @@ export function createDock(deps: DockDeps) {
     return reading;
   }
 
+  /** The worker's minute: a read while someone looks at the dock, else one every fifteen minutes; null when it skips. */
+  function tick(): Promise<void> | null {
+    const at = now();
+    return at - viewedAt < WATCHED_MS || at - readAt >= UNWATCHED_READ_MS ? refresh() : null;
+  }
+
   /** The last read with tickets and rerun offers as they are now. */
   async function dock(): Promise<DockView> {
+    const at = now();
+    // Opened after a quiet spell, on a read over a minute old: read now, so the screen's next ask (in 15 s) shows it.
+    if (last && at - viewedAt >= WATCHED_MS && at - readAt >= FRESH_MS) refresh().catch((error) => deps.log(`dock: the read failed: ${String(error)}`));
+    viewedAt = at;
     if (!last) {
       refresh().catch((error) => deps.log(`dock: the first read failed: ${String(error)}`));
       const projects = (await deps.projects()).filter((project) => project.kind === "git");
@@ -394,5 +419,5 @@ export function createDock(deps: DockDeps) {
     }
   }
 
-  return { dock, refresh, commissionIssue, rerunOnce };
+  return { dock, refresh, tick, commissionIssue, rerunOnce };
 }

@@ -1043,8 +1043,8 @@ export function createApi(deps: ApiDeps) {
     ledger: ledgerScreen,
     /** The dock: the last read of every git project's issues, pull requests and runs; see dock.ts. */
     dock: dock.dock,
-    /** Reads the dock again (the worker's timer calls it once a minute); one read at a time. */
-    refreshDock: dock.refresh,
+    /** The worker's minute timer: reads the dock while someone looks at it, else every 15 minutes (dock.ts). */
+    tickDock: dock.tick,
     commissionIssue: dock.commissionIssue,
     /** The preset cards and the projects a commission can start in (Presets and Start). */
     presetCards: commissions.presetCards,

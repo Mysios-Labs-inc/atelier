@@ -137,8 +137,8 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
 
   const api = createApi({ adapter, store, settings, locale: () => locale, problems: () => problems, browser: { url: web.url, open: (url) => openInBrowser(url), failed: web.failed }, phone: tailnet.refresh, presetEdits, log: (message) => orca.log(message) });
   void tailnet.refresh();
-  // The dock reads GitHub once a minute, from the start; one read at a time (dock.ts).
-  const readDock = () => api.refreshDock().catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} dock: the read failed: ${String(error)}`));
+  // The dock reads GitHub at the start, then each minute while someone looks at it and every 15 minutes otherwise (dock.ts).
+  const readDock = () => api.tickDock()?.catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} dock: the read failed: ${String(error)}`));
   void readDock();
   const dockTimer = setInterval(() => void readDock(), 60_000);
   dockTimer.unref();

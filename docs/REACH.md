@@ -27,7 +27,10 @@ takes:
 - Pair your phone over the tailnet (section 3), so it reaches the Mac away from your network too.
 
 The cost: when you take the Mac away or it sleeps, the hands stop, and long commissions share the machine with your
-own work. When that matters, move to a dedicated host (section 1). `scripts/check-host.sh` checks either setup.
+own work. The app also has no `--refuse-public`, and a laptop answers paired devices on whatever network it joins,
+café Wi-Fi included; pairing still keeps others out, but on a network you don't trust, quit Orca or revoke devices
+you no longer use (`orca pair revoke <id>`). When that matters, move to a dedicated host (section 1).
+`scripts/check-host.sh` checks either setup.
 
 ## 1. A dedicated host
 

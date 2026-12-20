@@ -31,7 +31,7 @@ else
   if printf '%s' "$status" | grep -q '"installed": true' && printf '%s' "$status" | grep -q '"verdict": "running"'; then
     ok "orca serve runs as a service"
   elif orca status --json 2>/dev/null | grep -q '"reachable": true' && lsof -nP -iTCP:6768 -sTCP:LISTEN 2>/dev/null | grep -q '\*:6768'; then
-    ok "the Orca app serves on every address (keep it open, or install the service: $install)"
+    ok "the Orca app serves on every address: keep it open. Unlike the service it can't refuse public addresses, and on a laptop it answers paired devices on any network it joins"
   else
     bad "nothing serves Orca to other devices" "$install, or keep the Orca app open and pair once with orca pair --mobile --address ${ip:-<tailscale ip>}"
   fi

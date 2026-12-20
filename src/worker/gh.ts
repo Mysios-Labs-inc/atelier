@@ -234,6 +234,113 @@ export async function mergedReverts(repo: string): Promise<{ title: string; body
   return rows.map((row) => ({ title: String(row?.title ?? ""), body: String(row?.body ?? "") }));
 }
 
+/** An open issue as `gh issue list` gives it. */
+export interface GhIssue {
+  number: number;
+  title: string;
+  url: string;
+  labels: string[];
+  createdAt: string;
+}
+
+/** An open pull request as `gh pr list` gives it; `checks` is the raw status rollup (check runs and commit statuses). */
+export interface GhOpenPr {
+  number: number;
+  title: string;
+  url: string;
+  author: string;
+  draft: boolean;
+  branch: string;
+  /** The logins whose review is asked for; a team is left out. */
+  reviewers: string[];
+  checks: { status: string; conclusion: string; state: string }[];
+}
+
+/** A workflow run as `gh run list` gives it; `status` and `conclusion` are gh's words, `conclusion` empty until it finishes. */
+export interface GhRun {
+  id: number;
+  branch: string;
+  sha: string;
+  status: string;
+  conclusion: string;
+  workflow: string;
+  url: string;
+  createdAt: string;
+}
+
+/** The open issues of a repository, newest first (at most 50). */
+export async function openIssues(repo: string): Promise<GhIssue[]> {
+  const r = await gh(["issue", "list", "-R", repo, "--state", "open", "--json", "number,title,url,labels,createdAt", "--limit", "50"]);
+  const rows = r.code === 0 ? parseJson(r.stdout) : undefined;
+  if (!Array.isArray(rows)) throw failed("gh issue list", r);
+  return rows.map((row) => ({
+    number: Number(row.number),
+    title: String(row.title ?? ""),
+    url: String(row.url ?? ""),
+    labels: Array.isArray(row.labels) ? row.labels.map((label: any) => String(label?.name ?? "")).filter(Boolean) : [],
+    createdAt: String(row.createdAt ?? ""),
+  }));
+}
+
+/** The open pull requests of a repository (at most 50), with their review requests and check rollup. */
+export async function openPrs(repo: string): Promise<GhOpenPr[]> {
+  const r = await gh(["pr", "list", "-R", repo, "--state", "open", "--json", "number,title,url,author,isDraft,headRefName,reviewRequests,statusCheckRollup", "--limit", "50"]);
+  const rows = r.code === 0 ? parseJson(r.stdout) : undefined;
+  if (!Array.isArray(rows)) throw failed("gh pr list", r);
+  return rows.map((row) => ({
+    number: Number(row.number),
+    title: String(row.title ?? ""),
+    url: String(row.url ?? ""),
+    author: String(row.author?.login ?? ""),
+    draft: row.isDraft === true,
+    branch: String(row.headRefName ?? ""),
+    reviewers: Array.isArray(row.reviewRequests) ? row.reviewRequests.map((entry: any) => String(entry?.login ?? "")).filter(Boolean) : [],
+    // A check run has status and conclusion, a commit status has state.
+    checks: Array.isArray(row.statusCheckRollup) ? row.statusCheckRollup.map((entry: any) => ({ status: String(entry?.status ?? ""), conclusion: String(entry?.conclusion ?? ""), state: String(entry?.state ?? "") })) : [],
+  }));
+}
+
+/** The last 30 workflow runs of a repository, newest first. */
+export async function recentRuns(repo: string): Promise<GhRun[]> {
+  const r = await gh(["run", "list", "-R", repo, "--json", "databaseId,headBranch,headSha,status,conclusion,workflowName,url,createdAt", "--limit", "30"]);
+  const rows = r.code === 0 ? parseJson(r.stdout) : undefined;
+  if (!Array.isArray(rows)) throw failed("gh run list", r);
+  return rows.map((row) => ({
+    id: Number(row.databaseId),
+    branch: String(row.headBranch ?? ""),
+    sha: String(row.headSha ?? ""),
+    status: String(row.status ?? ""),
+    conclusion: String(row.conclusion ?? ""),
+    workflow: String(row.workflowName ?? ""),
+    url: String(row.url ?? ""),
+    createdAt: String(row.createdAt ?? ""),
+  }));
+}
+
+/** The branch a repository's pull requests merge into by default. */
+export async function defaultBranch(repo: string): Promise<string> {
+  const r = await gh(["repo", "view", repo, "--json", "defaultBranchRef"]);
+  const name = r.code === 0 ? parseJson(r.stdout)?.defaultBranchRef?.name : undefined;
+  if (typeof name !== "string" || !name) throw failed("gh repo view", r);
+  return name;
+}
+
+/** The login gh is signed in as. */
+export async function signedInLogin(): Promise<string> {
+  const r = await gh(["api", "user", "--jq", ".login"]);
+  const login = r.stdout.trim();
+  if (r.code !== 0 || !login) throw failed("gh api user", r);
+  return login;
+}
+
+/** An issue as it is now: its state (OPEN or CLOSED) and its title. */
+export async function issueNow(repo: string, number: number): Promise<{ state: string; title: string }> {
+  const r = await gh(["issue", "view", String(number), "-R", repo, "--json", "state,title"]);
+  const row = r.code === 0 ? parseJson(r.stdout) : undefined;
+  if (!row || typeof row.state !== "string") throw failed("gh issue view", r);
+  return { state: row.state.toUpperCase(), title: String(row.title ?? "") };
+}
+
 /** A PR by its number: its head commit, base branch, state and draft flag now. */
 export async function prView(repo: string, number: number): Promise<PrRef> {
   const r = await gh(["pr", "view", String(number), "-R", repo, "--json", PR_FIELDS]);

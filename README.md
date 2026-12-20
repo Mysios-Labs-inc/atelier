@@ -91,10 +91,12 @@ and omp resolves those roles (`omp --model @task`, `omp --model @review`).
 ## Status
 
 The rules, the design, the presets, the omp skills and the engine are usable now. The engine has run a
-`fix` commission end to end in Orca on a local repository: an `@plan` lead, an `@task` hand, the hand's
-evidence report and the lead's review. The PR and CI steps have not run under Atelier yet. Next:
-decision items and a metrics view on the board, and an always-on host; see
-[`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
+`fix` commission end to end on a GitHub repository
+([atelier-sandbox#2](https://github.com/Mysios-Labs-inc/atelier-sandbox/pull/2)): issue, a worktree
+for an `@task` hand, its evidence report, the `@plan` lead's review, the push and PR, the plugin
+following the required check, the master's merge, then the worktree released and the run closed. A red
+CI round has not run live yet. Next: decision items and a metrics view on the board, and an always-on
+host; see [`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
 
 ## Credits
 

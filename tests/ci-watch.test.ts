@@ -237,13 +237,14 @@ describe("following a member's PR", () => {
     expect(fake.toLead()).toHaveLength(2);
   });
 
-  it("tells a green PR that anyone may merge to merge it", async () => {
+  it("tells the lead a green PR is ready for the user to merge, never to merge it", async () => {
     checks([check("Validate & Test", "pass")]);
     files([{ filename: "src/cart.ts", additions: 4, deletions: 1 }]);
     await followPrs();
     expect(prOf().gate).toEqual({ ok: true, reasons: [] });
     expect(fake.toLead()).toHaveLength(1);
-    expect(fake.toLead()[0]).toMatch(/Merge it/);
+    expect(fake.toLead()[0]).toMatch(/ready to merge: tell the user/);
+    expect(fake.toLead()[0]).toMatch(/don't merge it yourself/);
   });
 
   it("reruns an infrastructure failure once without telling the lead, and tells it when the rerun fails the same way", async () => {
@@ -660,7 +661,7 @@ describe("which checks count", () => {
     await followPrs();
     expect(prOf()).toMatchObject({ verdict: "pass", failure: null });
     expect(callsOf("run view")).toEqual([]);
-    expect(fake.toLead()[0]).toMatch(/Merge it/);
+    expect(fake.toLead()[0]).toMatch(/ready to merge/);
   });
 
   it("reads the required names of rulesets too", async () => {

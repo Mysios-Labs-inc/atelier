@@ -8055,8 +8055,8 @@ function epicFlowRules() {
     "1. Write the spec, then open an epic and one sub-issue per deliverable with `gh` (link each sub-issue to the epic, and write its dependencies in the sub-issue). The plugin does not open issues.",
     "2. Plan waves: a wave is the sub-issues whose dependencies are merged and whose paths don't overlap, at most 4 sub-issues per wave.",
     `3. Delegate one task per sub-issue with \`${T.delegate}\`, each with \`worktree\`, \`base\` (the remote branch the PR merges into: \`origin/main\`, or the fork's remote in a fork), \`issue\` (the sub-issue's **URL**) and \`paths\` (the paths the task changes). Pick the candidate by its notes for the sub-issue's difficulty.`,
-    `4. When a member reports: review its branch, every commit since \`base\` (\`git log <base>..<branch>\`), not only the commits its report names, with a review agent if you have one (such as atelier-reviewer from the atelier omp plugin; a large or risky change gets one reviewer per lens: correctness, failures, security), otherwise yourself, and have the member fix the required findings. Then push the branch, open the PR with \`Closes #<issue>\`, and end your turn: the plugin follows the PR's required checks and messages you when they finish on its latest commit. Never wait for them in \`gh pr checks --watch\` or a sleep loop. Then act on what the plugin says. Green: merge the PR, unless the plugin says a human must merge it: then tell the user and don't merge. Red: send the fix to the member with \`${T.send}\` (it commits, you review and push again); each push restarts CI and you get a new message. Infrastructure failure: the plugin reruns the failed jobs once by itself, without telling you; you hear again only when the rerun fails too (look at the run and tell the user) or the plugin could not rerun it (rerun it once yourself). \`${T.status}\` also shows each PR's checks.`,
-    `5. After the merge, release the member's worktree (\`${T.release}\`), then start the next wave.`,
+    `4. When a member reports: review its branch, every commit since \`base\` (\`git log <base>..<branch>\`), not only the commits its report names, with a review agent if you have one (such as atelier-reviewer from the atelier omp plugin; a large or risky change gets one reviewer per lens: correctness, failures, security), otherwise yourself, and have the member fix the required findings. Then push the branch, open the PR with \`Closes #<issue>\`, and end your turn: the plugin follows the PR's required checks and messages you when they finish on its latest commit. Never wait for them in \`gh pr checks --watch\` or a sleep loop. Then act on what the plugin says. Green: tell the user the PR is ready to merge, with the reasons a human must look when the plugin names some, and never merge it yourself: the user merges. Red: send the fix to the member with \`${T.send}\` (it commits, you review and push again); each push restarts CI and you get a new message. Infrastructure failure: the plugin reruns the failed jobs once by itself, without telling you; you hear again only when the rerun fails too (look at the run and tell the user) or the plugin could not rerun it (rerun it once yourself). \`${T.status}\` also shows each PR's checks.`,
+    `5. When the user says the PR is merged, release the member's worktree (\`${T.release}\`), then start the next wave.`,
     `6. When the last wave is merged and its worktrees released: close the epic (no PR names it, so GitHub won't), tell the user what each step did, and close the run with \`${T.close}\`.`
   ];
 }
@@ -8276,7 +8276,7 @@ function ciNoticePrompt(items) {
     switch (pr.verdict) {
       case "pass":
         if (pr.gate && !pr.gate.ok) return [`${head}: the required checks passed on ${sha}, but a human must merge it:`, ...pr.gate.reasons.map((reason) => `- ${reason}`), "Don't merge it: tell the user."].join("\n");
-        return `${head}: the required checks passed on ${sha}. Merge it, then release ${title}'s worktree (\`${T.release}\`).`;
+        return `${head}: the required checks passed on ${sha}. It is ready to merge: tell the user (the PR, ${sha}, the checks) and don't merge it yourself; the user merges. When the user says it is merged, release ${title}'s worktree (\`${T.release}\`).`;
       case "fail":
         return [`${head}: the required checks failed on ${sha}: ${where}.`, ...tail, "", `Send the fix to ${title} (\`${T.send}\`); it commits, you review and push again.`].join("\n");
       case "infra": {
@@ -8457,8 +8457,8 @@ function epicFlowRules2() {
     "1. 先写规格说明，然后用 `gh` 创建一个 epic，并为每个交付物创建一个子 issue（每个子 issue 都链接到 epic，并在子 issue 里写明它的依赖）。插件不会创建 issue。",
     "2. 规划批次：一批是依赖已经合并、且路径互不重叠的子 issue，每批最多 4 个子 issue。",
     `3. 为每个子 issue 用 \`${T2.delegate}\` 委派一个任务，每个任务都带 \`worktree\`、\`base\`（PR 要合并进的远程分支：\`origin/main\`；在 fork 中是 fork 的远程分支）、\`issue\`（子 issue 的 **URL**）和 \`paths\`（任务要改动的路径）。按候选成员的说明，根据子 issue 的难度挑选候选成员。`,
-    `4. 成员汇报后：审查它的分支，即自 \`base\` 以来的每一个提交（\`git log <base>..<branch>\`），而不只是汇报里提到的提交；如果有审查智能体就用它审查（例如 atelier omp 插件里的 atelier-reviewer；大的或有风险的改动按视角各派一个审查者：正确性、失败处理、安全），没有就自己审查，并让成员修复必须修改的问题。然后推送分支，用 \`Closes #<issue>\` 创建 PR，并结束你的回合：插件会跟踪 PR 要求的检查，在最新提交上的检查结束时给你发消息。绝不要在 \`gh pr checks --watch\` 或 sleep 循环里等待。之后按插件的消息处理。全部通过：合并 PR，除非插件说必须由人合并：那就告诉用户，不要合并。失败：用 \`${T2.send}\` 把修复交给成员（它提交，你审查后再次推送）；每次推送都会重新运行 CI，你会收到新的消息。基础设施故障：插件会自己重跑一次失败的作业，不会通知你；只有重跑也失败（查看这次运行并告诉用户），或插件无法重跑（自己重跑一次）时，你才会再收到消息。\`${T2.status}\` 也会显示每个 PR 的检查。`,
-    `5. 合并之后，释放该成员的工作树（\`${T2.release}\`），然后开始下一波。`,
+    `4. 成员汇报后：审查它的分支，即自 \`base\` 以来的每一个提交（\`git log <base>..<branch>\`），而不只是汇报里提到的提交；如果有审查智能体就用它审查（例如 atelier omp 插件里的 atelier-reviewer；大的或有风险的改动按视角各派一个审查者：正确性、失败处理、安全），没有就自己审查，并让成员修复必须修改的问题。然后推送分支，用 \`Closes #<issue>\` 创建 PR，并结束你的回合：插件会跟踪 PR 要求的检查，在最新提交上的检查结束时给你发消息。绝不要在 \`gh pr checks --watch\` 或 sleep 循环里等待。之后按插件的消息处理。全部通过：告诉用户 PR 可以合并了（插件列出需要人看的原因时一并告诉），绝不要自己合并：由用户合并。失败：用 \`${T2.send}\` 把修复交给成员（它提交，你审查后再次推送）；每次推送都会重新运行 CI，你会收到新的消息。基础设施故障：插件会自己重跑一次失败的作业，不会通知你；只有重跑也失败（查看这次运行并告诉用户），或插件无法重跑（自己重跑一次）时，你才会再收到消息。\`${T2.status}\` 也会显示每个 PR 的检查。`,
+    `5. 用户说 PR 已合并后，释放该成员的工作树（\`${T2.release}\`），然后开始下一波。`,
     `6. 最后一波合并、工作树都释放之后：关闭 epic（没有 PR 引用它，GitHub 不会自动关闭），告诉用户每一步做了什么，然后用 \`${T2.close}\` 结束运行。`
   ];
 }
@@ -8681,7 +8681,7 @@ function ciNoticePrompt2(items) {
     switch (pr.verdict) {
       case "pass":
         if (pr.gate && !pr.gate.ok) return [`${head}：要求的检查在 ${sha} 上通过，但必须由人合并：`, ...pr.gate.reasons.map((reason) => `- ${reason}`), "不要合并：告诉用户。"].join("\n");
-        return `${head}：要求的检查在 ${sha} 上通过。合并它，然后释放 ${title} 的工作树（\`${T2.release}\`）。`;
+        return `${head}：要求的检查在 ${sha} 上通过，可以合并了：告诉用户（PR、${sha}、检查结果），不要自己合并；由用户合并。用户说已合并后，释放 ${title} 的工作树（\`${T2.release}\`）。`;
       case "fail":
         return [`${head}：要求的检查在 ${sha} 上失败：${where}。`, ...tail, "", `把修复交给 ${title}（\`${T2.send}\`）；它提交，你审查后再次推送。`].join("\n");
       case "infra": {

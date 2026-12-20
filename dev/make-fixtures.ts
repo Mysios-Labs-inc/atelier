@@ -1,6 +1,7 @@
-// Builds dev/fixtures.js for the static run-report harness: the real runs in ~/.atelier/*/runs, converted to
+// Builds dev/fixtures.js and dev/tickets.js for the dev harnesses: the real runs in ~/.atelier/*/runs, converted to
 // RunDetail like the worker's detailView does, plus a team run and a delegation run played through the shared state
-// functions (so their data flow is traced exactly like a live run's).
+// functions (so their data flow is traced exactly like a live run's). dev/tickets.js holds one TicketView per lead;
+// fake-app-orca.js answers api.ticket from it.
 // Run: node dev/make-fixtures.mjs  (bundled from this file by dev/build-harness.mjs)
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -12,6 +13,7 @@ import {
 import { logEvents, traceRun, type FlowParty, type NewEvent } from "../src/shared/flow";
 import type { CheckBucket, PrCiView } from "../src/shared/ci";
 import type { RunDetail } from "../src/shared/views";
+import type { Punch, Step, TicketView } from "../src/shared/ticket";
 
 const T0 = Date.parse("2026-11-16T09:00:00.000Z");
 let clock = 0;
@@ -303,5 +305,82 @@ for (const store of existsSync(root) ? readdirSync(root) : []) {
   }
 }
 
+// One ticket per lead: fake-app-orca.js answers api.ticket({leadId}) from these, and null for any other id.
+// Demo runs come from the fixtures map above, so each ticket's run is the same RunDetail the run report shows.
+const ticketAt = (minute: number) => new Date(Date.UTC(2026, 4, 1, 9, minute)).toISOString();
+type PunchInput = [Step, Punch["state"], string | null];
+const punchRow = (rows: PunchInput[]): Punch[] => rows.map(([step, state, note]) => ({ step, state, note }));
+const noMeasures = { tokens: null, cost: null, ciRounds: { finished: 0, failed: 0 }, readyMinutes: null };
+const tickets: Record<string, TicketView> = {
+  "lead-team-1": {
+    leadId: "lead-team-1", runId: team.run.id, project: "acme-api", title: "Dark mode for the settings page", team: "Settings team",
+    mode: "auto", round: 1, rounds: 2, stamp: "working", ended: false, createdAt: ticketAt(0),
+    punches: punchRow([
+      ["intake", "passed", "brief from the master"], ["plan", "passed", "plan approved"], ["hands", "now", "2 of 4 pieces done"],
+      ["prove", "ahead", null], ["review", "ahead", null], ["ci", "ahead", null], ["ready", "ahead", null], ["close", "ahead", null],
+    ]),
+    foreman: { terminalId: "t-fore-team1", agent: "omp", model: "claude-opus-5-5", state: "working" },
+    hands: [{ terminalId: "t-hand-team1", title: "Theme tokens", role: "builder", agent: "omp", model: "claude-haiku-5-5", state: "working", retired: false, worktree: { name: "dark-tokens", branch: "dark-tokens" }, pr: null }],
+    pendingBrief: null, question: null, run: fixtures[team.run.id] ?? null,
+    measures: { tokens: 184200, cost: 2.31, ciRounds: { finished: 0, failed: 0 }, readyMinutes: null },
+  },
+  "lead-web-1": {
+    leadId: "lead-web-1", runId: ciDemo.run.id, project: "acme-web", title: "Fix the checkout totals", team: "Web team",
+    mode: "auto", round: 2, rounds: 3, stamp: "in-ci", ended: false, createdAt: ticketAt(5),
+    punches: punchRow([
+      ["intake", "passed", null], ["plan", "passed", "plan approved"], ["hands", "passed", "3 of 3 pieces done"], ["prove", "passed", "tests green locally"],
+      ["review", "passed", "reviewer approved"], ["ci", "now", "PR #412 red: 1 failed check"], ["ready", "ahead", null], ["close", "ahead", null],
+    ]),
+    foreman: { terminalId: "t-fore-web1", agent: "omp", model: "claude-opus-5-5", state: "waiting" },
+    hands: [{ terminalId: "t-hand-web1", title: "Totals rounding", role: "builder", agent: "omp", model: "claude-haiku-5-5", state: "done", retired: true, worktree: { name: "totals", branch: "fix-totals" }, pr: { number: 412, url: "https://github.com/acme/acme-web/pull/412", state: "open", verdict: "fail" } }],
+    pendingBrief: null, question: null, run: fixtures[ciDemo.run.id] ?? null,
+    measures: { tokens: 96400, cost: 1.12, ciRounds: { finished: 1, failed: 1 }, readyMinutes: null },
+  },
+  "lead-deleg-1": {
+    leadId: "lead-deleg-1", runId: delegation.run.id, project: "acme-api", title: "Delegated export refactor", team: "API team",
+    mode: null, round: 1, rounds: null, stamp: "working", ended: false, createdAt: ticketAt(10),
+    punches: punchRow([
+      ["intake", "passed", null], ["plan", "passed", "delegated by the foreman"], ["hands", "now", "1 hand running"],
+      ["prove", "ahead", null], ["review", "ahead", null], ["ci", "ahead", null], ["ready", "ahead", null], ["close", "ahead", null],
+    ]),
+    foreman: { terminalId: "t-fore-deleg1", agent: "omp", model: "claude-sonnet-5-5", state: "working" },
+    hands: [{ terminalId: "t-hand-deleg1", title: "Export split", role: "builder", agent: "omp", model: "claude-haiku-5-5", state: "working", retired: false, worktree: null, pr: null }],
+    pendingBrief: null, question: null, run: fixtures[delegation.run.id] ?? null,
+    measures: { tokens: null, cost: null, ciRounds: { finished: 0, failed: 0 }, readyMinutes: null },
+  },
+  "lead-api-1": {
+    leadId: "lead-api-1", runId: null, project: "acme-api", title: "Rate-limit the export endpoint", team: "API team",
+    mode: "auto", round: null, rounds: 2, stamp: "waits", ended: false, createdAt: ticketAt(15),
+    punches: punchRow([
+      ["intake", "passed", null], ["plan", "now", "brief waits on the master"], ["hands", "ahead", null], ["prove", "ahead", null],
+      ["review", "ahead", null], ["ci", "ahead", null], ["ready", "ahead", null], ["close", "ahead", null],
+    ]),
+    foreman: { terminalId: "lead-api-1", agent: "omp", model: "claude-opus-5-5", state: "waiting" },
+    hands: [], pendingBrief: {
+      brief: { title: "Rate-limit the export endpoint", goal: "Stop one client from exhausting the export queue.", requirements: ["Limit exports per API key"], acceptance: ["429 after the limit", "Limit covered by a test"], constraints: ["No new dependency"], outOfScope: ["Changing the export format"] },
+      roles: ["builder", "reviewer"], rounds: 2, planApproval: true,
+      tasks: [{ title: "Add limiter middleware", detail: "Count requests per key in the export route.", role: "builder", after: [], files: ["src/api/export.ts"] }],
+      at: ticketAt(15), confirmed: false,
+    },
+    question: null, run: null, measures: noMeasures,
+  },
+  "lead-question-1": {
+    leadId: "lead-question-1", runId: null, project: "acme-web", title: "Pick the migration window", team: "Web team",
+    mode: "auto", round: null, rounds: null, stamp: "waits", ended: false, createdAt: ticketAt(20),
+    punches: punchRow([
+      ["intake", "passed", null], ["plan", "passed", "plan approved"], ["hands", "now", "waiting on a question"],
+      ["prove", "ahead", null], ["review", "ahead", null], ["ci", "ahead", null], ["ready", "ahead", null], ["close", "ahead", null],
+    ]),
+    foreman: { terminalId: "lead-question-1", agent: "omp", model: "claude-opus-5-5", state: "waiting" },
+    hands: [], pendingBrief: null,
+    question: {
+      id: "q-1", text: "Run the orders migration now or after the sale?",
+      options: [{ label: "Now", detail: "Lowest risk, the sale starts next week" }, { label: "After the sale", detail: null }, { label: "Ask me later", detail: null }],
+      recommended: 1, at: ticketAt(20),
+    },
+    run: null, measures: noMeasures,
+  },
+};
+writeFileSync(new URL("./tickets.js", import.meta.url), `// Generated by dev/make-fixtures.ts\nwindow.__TICKETS = ${JSON.stringify(tickets)};\n`);
 writeFileSync(new URL("./fixtures.js", import.meta.url), `// Generated by dev/make-fixtures.ts\nwindow.__FIXTURES = ${JSON.stringify(fixtures)};\n`);
 console.log(Object.values(fixtures).map((run) => `${run.id} ${run.mode} ${run.status} members=${run.members.length} tasks=${run.tasks.length} posts=${run.posts.length} events=${run.events.length}`).join("\n"));

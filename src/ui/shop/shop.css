@@ -1,6 +1,6 @@
-/* The shop (src/ui/shop, src/ui/app.tsx, the panel's Counter tab). Every rule sits under .shop: build.mjs puts every
-   stylesheet in every frame, and these must not touch the team editor. Brass means "this waits on
-   you" and nothing else; steel is working, green done, red failed, ash idle. */
+/* The shop (src/ui/shop, src/ui/app.tsx): the sidebar and the full-screen pages. Every rule sits under .shop, so the
+   kit's own rules (styles.css) stay as they are outside it. Brass means "this waits on you" and nothing else; steel is
+   working, green done, red failed, ash idle. */
 .shop {
   --s-display: "New York", "Iowan Old Style", ui-serif, Georgia, serif;
   --s-body: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;

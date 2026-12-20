@@ -192,9 +192,14 @@ export function createApi(deps: ApiDeps) {
   const orcaModels = deps.models ?? new OrcaModels(() => adapter.profilePath);
   const presetEdits = deps.presetEdits ?? new PresetEdits(orca);
 
-  async function projects(): Promise<ProjectView[]> {
+  /** Orca's local projects with their team files. `strict`: a failed project list rejects, for Start and Presets, where
+   *  an empty list would read as "no projects"; the app state keeps showing the rest of the sidebar without them. */
+  async function projects(strict = false): Promise<ProjectView[]> {
     const [list, workspaces] = await Promise.all([
-      orca.host.call<{ projects: { id: string; name: string; kind: "git" | "folder"; hostId: string; path: string; hidden?: boolean }[] }>("project.list", {}).then((result) => result.projects).catch(() => []),
+      orca.host.call<{ projects: { id: string; name: string; kind: "git" | "folder"; hostId: string; path: string; hidden?: boolean }[] }>("project.list", {}).then((result) => result.projects).catch((error: unknown) => {
+        if (strict) throw new Error(`Orca did not list its projects: ${error instanceof Error ? error.message : String(error)}`);
+        return [];
+      }),
       adapter.listWorkspaces().catch(() => []),
     ]);
     const views: ProjectView[] = [];
@@ -969,7 +974,13 @@ export function createApi(deps: ApiDeps) {
   }
 
   const dock = createDock({ gh: deps.dockGh ?? liveGh, store, get dir() { return store.dir; }, projects, presets: () => readPresets(orca), start, log: (message) => deps.log?.(message) });
-  const commissions = createCommission({ projects, presets: () => readPresets(orca), start, log: (message) => deps.log?.(message) });
+  const commissions = createCommission({
+    projects: () => projects(true),
+    presets: () => readPresets(orca),
+    start,
+    foremanSince: (sinceMs, path) => store.leads().find((lead) => lead.path === path && Date.parse(lead.createdAt) >= sinceMs)?.terminalId ?? null,
+    log: (message) => deps.log?.(message),
+  });
 
   return {
     state,

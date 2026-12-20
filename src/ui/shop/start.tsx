@@ -1,9 +1,9 @@
 // Start: a commission from a preset, in a project, with the master's request. The same screen in the sidebar, full
 // screen and on the phone; starting asks first, naming the preset, the place and the mode, since it puts agents to
-// work. In a browser it goes through `commission` (a project Orca knows, a preset card, the request); in Orca's sidebar
-// "this workspace" starts in the checkout in focus through `start`, and an agent already running there can be made the
-// foreman.
-import { useEffect, useMemo, useState } from "react";
+// work, and starts exactly what the master confirmed (or says it changed). In a browser it goes through `commission`
+// (a project Orca knows, a preset card, the request); in Orca's sidebar "this workspace" starts in the checkout in
+// focus through `start`, and an agent already running there can be made the foreman.
+import { useEffect, useState } from "react";
 import { modeOfWord, type ModeWord, type PresetCard, type PresetsView } from "../../shared/presets-view";
 import type { PromptLanguage } from "../../shared/modes";
 import type { AppState, StartInput } from "../../shared/views";
@@ -12,10 +12,18 @@ import { ProviderMark } from "../kit";
 import { call } from "../orca";
 import type { Place } from "./counter";
 import { routeOf } from "./route";
+import { chooseStart } from "./start-choice";
 import { useRead } from "./use-read";
 
 export type SidebarStart = { state: AppState; onStarted(leadId: string): void };
 
+type ModeChoice = ModeWord | "preset";
+type LanguageChoice = PromptLanguage | "auto";
+/** What the master confirmed: sent as it is, or not at all. */
+type Pending = { key: string; project: string; here: boolean; worktree: string | null; mode: ModeChoice; language: LanguageChoice; request: string; ask: string };
+
+const MODES: readonly ModeChoice[] = ["preset", "auto", "shared", "solo", "none"];
+const LANGUAGES: readonly LanguageChoice[] = ["auto", "en", "zh"];
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** A worktree name from the request's first line, as git allows it. */
@@ -46,34 +54,20 @@ export function PresetChoice({ card, on, onPick }: { card: PresetCard; on: boole
 export function Start({ place, preset, sidebar }: { place: Place; preset?: string | null; sidebar?: SidebarStart }) {
   const { value: view, error: readError, load } = useRead<PresetsView>(() => call("presetCards", {}), 30_000);
   const focused = sidebar?.state.focused ?? null;
-  const wanted = preset ?? (typeof location === "undefined" ? null : new URLSearchParams(location.search).get("preset"));
-  const [picked, setPicked] = useState<string | null>(wanted);
+  const [picked, setPicked] = useState<string | null>(() => preset ?? (typeof location === "undefined" ? null : new URLSearchParams(location.search).get("preset")));
   const [project, setProject] = useState<string | null>(null);
   const [where, setWhere] = useState<"here" | "worktree">("here");
   const [worktree, setWorktree] = useState("");
   const [request, setRequest] = useState("");
-  const [mode, setMode] = useState<ModeWord | "preset">("preset");
-  const [language, setLanguage] = useState<PromptLanguage | "auto">("auto");
-  const [asking, setAsking] = useState(false);
+  const [mode, setMode] = useState<ModeChoice>("preset");
+  const [language, setLanguage] = useState<LanguageChoice>("auto");
+  const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [running, setRunning] = useState<string | null>(null);
   useEffect(() => {
     if (preset) setPicked(preset);
   }, [preset]);
-
-  const cards = view?.presets ?? [];
-  const startable = cards.filter((card) => !card.problems.length);
-  const card = cards.find((entry) => entry.key === picked && !entry.problems.length) ?? startable[0] ?? null;
-  // A project preset starts in its own project; else the sidebar's project in focus, else the first one.
-  const projects = view?.projects ?? [];
-  const chosenProject = card?.project ?? projects.find((entry) => entry.name === project)?.name ?? (focused?.projectName && projects.some((entry) => entry.name === focused.projectName) ? focused.projectName : projects[0]?.name ?? null);
-  const git = projects.find((entry) => entry.name === chosenProject)?.git ?? false;
-  // "This workspace" is the sidebar's checkout in focus when it belongs to the project; else the project's checkout.
-  const inFocus = !!sidebar && !!focused?.path && focused.projectName === chosenProject;
-  const placeName = where === "worktree" && git ? t("start.newWorktree", { name: worktree.trim() || suggestedWorktree(request) }) : inFocus ? t("start.thisWorkspace", { name: focused!.name }) : t("start.checkout");
-  const ready = !!card && !!chosenProject && request.trim().length > 0;
-  const modeLabel = t(`presets.mode.${mode === "preset" ? card?.mode ?? "auto" : mode}`);
-  const loose = useMemo(() => (inFocus ? focused!.agents.filter((agent) => agent.role === null) : []), [inFocus, focused]);
 
   if (!view) {
     return readError ? (
@@ -81,42 +75,95 @@ export function Start({ place, preset, sidebar }: { place: Place; preset?: strin
     ) : <p className="s-empty">{t("shop.loading")}</p>;
   }
 
-  /** The team source the in-Orca `start` and `adopt` take for this card. */
-  const sourceOf = (chosen: PresetCard): StartInput["team"] | null => {
+  const focus = focused ? { projectName: focused.projectName, path: focused.path } : null;
+  const choice = chooseStart(view, focus, picked, project);
+  const { card, git, inFocus } = choice;
+  const startable = view.presets.some((entry) => !entry.problems.length);
+
+  /** The team source the in-Orca `start` and `adopt` take for a card, in the checkout in focus; null when it has none. */
+  const sourceOf = (chosen: PresetCard | null): StartInput["team"] | null => {
+    if (!chosen) return null;
     if (chosen.kind === "preset" && chosen.id) return { kind: "preset", presetId: chosen.id };
-    const root = sidebar?.state.projects.find((entry) => entry.name === chosen.project)?.path;
+    const root = chosen.project === focused?.projectName ? focused?.projectPath : null;
     return chosen.file && root ? { kind: "file", file: chosen.file, root } : null;
   };
-  const storedMode = mode === "preset" ? undefined : modeOfWord(mode) ?? undefined;
+  const worktreeName = worktree.trim() || suggestedWorktree(request);
+  const placeName = where === "worktree" && git ? t("start.newWorktree", { name: worktreeName }) : inFocus ? t("start.thisWorkspace", { name: focused!.name }) : t("start.checkout");
+  const missing = !request.trim() ? t("start.needRequest") : !choice.project ? t("start.noProject") : !card ? t("start.noPresets") : null;
+  const modeLabel = (chosenMode: ModeChoice) => t(`presets.mode.${chosenMode === "preset" ? card?.mode ?? "auto" : chosenMode}`);
+  const loose = inFocus ? focused!.agents.filter((agent) => agent.role === null) : [];
+  const adoptSource = sourceOf(card);
+
+  const review = () => {
+    if (!card || !choice.project) return;
+    setFailed(null);
+    setRunning(null);
+    setPending({
+      key: card.key,
+      project: choice.project,
+      here: inFocus && where === "here",
+      worktree: where === "worktree" && git ? worktreeName : null,
+      mode,
+      language,
+      request,
+      ask: t("start.ask", { preset: card.name, project: choice.project, place: placeName, mode: modeLabel(mode) }),
+    });
+  };
   const done = (leadId: string) => {
-    setAsking(false);
+    setPending(null);
     setRequest("");
     if (sidebar) sidebar.onStarted(leadId);
     else location.href = `${routeOf(location.pathname).base}c/${encodeURIComponent(leadId)}`;
   };
-  const go = () => {
-    if (!card || !chosenProject) return;
+  const go = (confirmed: Pending) => {
+    // The cards may have changed since the confirm opened: start only what was confirmed.
+    const now = chooseStart(view, focus, confirmed.key, confirmed.project);
+    if (now.card?.key !== confirmed.key || now.project !== confirmed.project) {
+      setPending(null);
+      setFailed(t("start.changed"));
+      return;
+    }
+    const storedMode = confirmed.mode === "preset" ? undefined : modeOfWord(confirmed.mode) ?? undefined;
+    const lang = confirmed.language === "auto" ? {} : { language: confirmed.language };
+    let started: Promise<{ ok: boolean; leadId?: string; error?: string }>;
+    if (confirmed.here) {
+      const source = sourceOf(now.card);
+      if (!source || !focused?.path) {
+        setPending(null);
+        setFailed(t("start.noSource"));
+        return;
+      }
+      started = call("start", { workspacePath: focused.path, team: source, request: confirmed.request, ...(storedMode ? { mode: storedMode } : {}), ...lang }, 200_000).then(
+        (result) => ({ ok: true, leadId: result.terminalId }),
+        // A start that timed out may still be launching its foreman: say where to look before trying again.
+        (error: unknown) => ({ ok: false, error: `${errorText(error)} ${t("start.mayRun")}` }),
+      );
+    } else {
+      started = call("commission", { project: confirmed.project, preset: confirmed.key, request: confirmed.request, worktree: confirmed.worktree, ...(confirmed.mode === "preset" ? {} : { mode: confirmed.mode }), ...lang }, 200_000);
+    }
     setBusy(true);
     setFailed(null);
-    const here = inFocus && where === "here" ? sourceOf(card) : null;
-    const started: Promise<{ ok: boolean; leadId?: string; error?: string }> = here && focused?.path
-      ? call("start", { workspacePath: focused.path, team: here, request, ...(storedMode ? { mode: storedMode } : {}), ...(language === "auto" ? {} : { language }) }, 200_000).then((result) => ({ ok: true, leadId: result.terminalId }))
-      : call("commission", { project: chosenProject, preset: card.key, request, worktree: where === "worktree" && git ? worktree.trim() || suggestedWorktree(request) : null, ...(mode === "preset" ? {} : { mode }), ...(language === "auto" ? {} : { language }) }, 200_000);
     started
-      .then((result) => (result.ok && result.leadId ? done(result.leadId) : setFailed(result.error ?? t("start.failed"))))
+      .then((result) => {
+        if (result.ok && result.leadId) return done(result.leadId);
+        setPending(null);
+        setFailed(result.error ?? t("start.failed"));
+        if (result.leadId) setRunning(result.leadId);
+      })
       .catch((error: unknown) => setFailed(errorText(error)))
       .finally(() => setBusy(false));
   };
   const adopt = (terminalId: string) => {
-    const source = card ? sourceOf(card) : null;
-    if (!source || !focused?.path) return;
+    if (!adoptSource || !focused?.path) return;
+    const storedMode = mode === "preset" ? undefined : modeOfWord(mode) ?? undefined;
     setBusy(true);
     setFailed(null);
-    call("adopt", { terminalId, workspaceId: focused.workspaceId, path: focused.path, team: source, ...(storedMode ? { mode: storedMode } : {}), ...(language === "auto" ? {} : { language }) })
+    call("adopt", { terminalId, workspaceId: focused.workspaceId, path: focused.path, team: adoptSource, ...(storedMode ? { mode: storedMode } : {}), ...(language === "auto" ? {} : { language }) })
       .then(() => done(terminalId))
       .catch((error: unknown) => setFailed(errorText(error)))
       .finally(() => setBusy(false));
   };
+  const openRunning = (leadId: string) => (sidebar ? sidebar.onStarted(leadId) : (location.href = `${routeOf(location.pathname).base}c/${encodeURIComponent(leadId)}`));
 
   return (
     <section className={`s-start ${place}`} aria-labelledby="s-start">
@@ -125,45 +172,46 @@ export function Start({ place, preset, sidebar }: { place: Place; preset?: strin
 
       <fieldset className="s-field">
         <legend>{t("start.preset")}</legend>
-        {cards.length ? (
+        {choice.presetGone ? <p className="s-note" role="status">{t("start.presetGone")}</p> : null}
+        {view.presets.length ? (
           <div className={`s-preset-picks ${place}`}>
-            {cards.map((entry) => <PresetChoice key={entry.key} card={entry} on={entry.key === card?.key} onPick={() => setPicked(entry.key)} />)}
+            {view.presets.map((entry) => <PresetChoice key={entry.key} card={entry} on={entry.key === card?.key} onPick={() => { setPicked(entry.key); setPending(null); }} />)}
           </div>
-        ) : <p className="s-empty">{t("start.noPresets")}</p>}
+        ) : null}
+        {!startable ? <p className="s-empty">{t("start.noPresets")}</p> : null}
       </fieldset>
 
       <label className="s-field">
         <span className="s-label">{t("start.request")}</span>
-        <textarea className="s-input" rows={place === "panel" ? 4 : 5} value={request} placeholder={t("start.requestHint")} onChange={(event) => setRequest(event.target.value)} />
+        <textarea className="s-input" rows={place === "panel" ? 4 : 5} value={request} placeholder={t("start.requestHint")} onChange={(event) => { setRequest(event.target.value); setPending(null); }} />
       </label>
 
       <div className="s-field">
         <span className="s-label">{t("start.where")}</span>
-        {card?.project ? <p className="s-note">{t("start.projectOfPreset", { project: card.project })}</p> : (
-          <select className="s-input" value={chosenProject ?? ""} onChange={(event) => setProject(event.target.value)} aria-label={t("start.project")}>
-            {projects.map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}
+        {card?.project ? <p className="s-note">{t("start.projectOfPreset", { project: card.project })}</p> : view.projects.length ? (
+          <select className="s-input" value={choice.project ?? ""} onChange={(event) => { setProject(event.target.value); setPending(null); }} aria-label={t("start.project")}>
+            {view.projects.map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}
           </select>
-        )}
+        ) : null}
         <div className="s-seg" role="radiogroup" aria-label={t("start.where")}>
-          <button type="button" role="radio" aria-checked={where === "here"} onClick={() => setWhere("here")}>{inFocus ? t("start.thisWorkspace", { name: focused!.name }) : t("start.checkout")}</button>
-          {git ? <button type="button" role="radio" aria-checked={where === "worktree"} onClick={() => setWhere("worktree")}>{t("start.worktree")}</button> : null}
+          <button type="button" role="radio" aria-checked={where === "here"} onClick={() => { setWhere("here"); setPending(null); }}>{inFocus ? t("start.thisWorkspace", { name: focused!.name }) : t("start.checkout")}</button>
+          {git ? <button type="button" role="radio" aria-checked={where === "worktree"} onClick={() => { setWhere("worktree"); setPending(null); }}>{t("start.worktree")}</button> : null}
         </div>
-        {where === "worktree" && git ? <input className="s-input" value={worktree} placeholder={suggestedWorktree(request)} aria-label={t("start.worktreeName")} onChange={(event) => setWorktree(event.target.value)} /> : null}
+        {where === "worktree" && git ? <input className="s-input" value={worktree} placeholder={suggestedWorktree(request)} aria-label={t("start.worktreeName")} onChange={(event) => { setWorktree(event.target.value); setPending(null); }} /> : null}
       </div>
 
       <details className="s-more">
         <summary>{t("start.more")}</summary>
         <label className="s-field">
           <span className="s-label">{t("start.mode")}</span>
-          <select className="s-input" value={mode} onChange={(event) => setMode(event.target.value as ModeWord | "preset")}>
-            <option value="preset">{t("start.modeOfPreset", { mode: t(`presets.mode.${card?.mode ?? "auto"}`) })}</option>
-            {(["auto", "shared", "solo", "none"] as const).map((word) => <option key={word} value={word}>{t(`presets.mode.${word}`)}</option>)}
+          <select className="s-input" value={mode} onChange={(event) => { setMode(MODES.find((entry) => entry === event.target.value) ?? "preset"); setPending(null); }}>
+            {MODES.map((entry) => <option key={entry} value={entry}>{entry === "preset" ? t("start.modeOfPreset", { mode: t(`presets.mode.${card?.mode ?? "auto"}`) }) : t(`presets.mode.${entry}`)}</option>)}
           </select>
           <span className="s-note">{t(`presets.modeHint.${mode === "preset" ? card?.mode ?? "auto" : mode}`)}</span>
         </label>
         <label className="s-field">
           <span className="s-label">{t("start.language")}</span>
-          <select className="s-input" value={language} onChange={(event) => setLanguage(event.target.value as PromptLanguage | "auto")}>
+          <select className="s-input" value={language} onChange={(event) => { setLanguage(LANGUAGES.find((entry) => entry === event.target.value) ?? "auto"); setPending(null); }}>
             <option value="auto">{t("start.languageAuto")}</option>
             <option value="en">English</option>
             <option value="zh">中文</option>
@@ -171,19 +219,20 @@ export function Start({ place, preset, sidebar }: { place: Place; preset?: strin
         </label>
       </details>
 
-      {asking && card ? (
+      {pending ? (
         <div className="s-confirm" role="group" aria-label={t("start.go")}>
-          <span>{t("start.ask", { preset: card.name, project: chosenProject ?? "", place: placeName, mode: modeLabel })}</span>
-          <button type="button" className="s-btn sm" disabled={busy} onClick={go}>{busy ? t("start.starting") : t("start.go")}</button>
-          <button type="button" className="s-btn sm" disabled={busy} onClick={() => setAsking(false)}>{t("shop.cancel")}</button>
+          <span>{pending.ask}</span>
+          <button type="button" className="s-btn sm" disabled={busy} onClick={() => go(pending)}>{busy ? t("start.starting") : t("start.go")}</button>
+          <button type="button" className="s-btn sm" disabled={busy} onClick={() => setPending(null)}>{t("shop.cancel")}</button>
         </div>
       ) : (
         <div className="s-acts">
-          <button type="button" className="s-btn" disabled={!ready} onClick={() => setAsking(true)}>{t("start.review")}</button>
-          {!request.trim() ? <span className="s-note">{t("start.needRequest")}</span> : null}
+          <button type="button" className="s-btn" disabled={!!missing} onClick={review}>{t("start.review")}</button>
+          {missing ? <span className="s-note">{missing}</span> : null}
         </div>
       )}
       {failed ? <p className="s-failed" role="alert">{failed}</p> : null}
+      {running ? <button type="button" className="s-link" onClick={() => openRunning(running)}>{t("start.openRunning")}</button> : null}
 
       {sidebar && inFocus ? (
         <div className="s-field s-adopt">
@@ -194,11 +243,12 @@ export function Start({ place, preset, sidebar }: { place: Place; preset?: strin
               {loose.map((agent) => (
                 <li key={agent.terminalId} className="s-adopt-row">
                   <span>{agent.title ?? agent.agent ?? agent.terminalId}{agent.agent ? <small> · {agent.agent}</small> : null}</span>
-                  <button type="button" className="s-link" disabled={busy || !card} onClick={() => adopt(agent.terminalId)}>{t("start.adopt")}</button>
+                  <button type="button" className="s-link" disabled={busy || !adoptSource} onClick={() => adopt(agent.terminalId)}>{t("start.adopt")}</button>
                 </li>
               ))}
             </ul>
           ) : <span className="s-note">{t("start.noAgents")}</span>}
+          {loose.length && !adoptSource ? <span className="s-note">{t("start.noSource")}</span> : null}
           <span className="s-note">{t("start.nativeHint")}</span>
         </div>
       ) : null}

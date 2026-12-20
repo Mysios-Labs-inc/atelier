@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { toJson } from "../shared/json";
 import { checkTeam, newPresetId, parseTeam, PresetSchema, serializeTeam, teamFileName, teamTitle, TEAM_SUFFIX, TEAMS_DIR, type Preset, type Team } from "../shared/team";
 import type { OrcaWorker } from "./adapter";
+import { errorCode } from "./tailnet";
 import type { LeadSession, TeamSource } from "./store";
 
 export interface TeamFile {
@@ -15,15 +16,32 @@ export interface TeamFile {
   errors: string[];
 }
 
-/** The team files in a checkout. */
+const reason = (error: unknown) => errorCode(error) ?? (error instanceof Error ? error.message : String(error));
+
+/** The team files in a checkout. A checkout without the folder has none; a folder or file that can't be read is listed
+ *  with why, so it shows as a preset that can't start instead of vanishing. */
 export async function teamFiles(root: string): Promise<TeamFile[]> {
   const dir = join(root, TEAMS_DIR);
-  const names = await readdir(dir).catch(() => [] as string[]);
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return [];
+    return [{ file: TEAMS_DIR, title: TEAMS_DIR, team: null, errors: [`could not read ${TEAMS_DIR}: ${reason(error)}`] }];
+  }
   const files: TeamFile[] = [];
   for (const name of names.filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
     const file = `${TEAMS_DIR}/${name}`;
-    const parsed = parseTeam(await readFile(join(dir, name), "utf8").catch(() => ""));
-    files.push(parsed.ok ? { file, title: teamTitle(parsed.team, file), team: parsed.team, errors: [] } : { file, title: name.slice(0, -TEAM_SUFFIX.length), team: null, errors: parsed.errors });
+    const title = name.slice(0, -TEAM_SUFFIX.length);
+    let text: string;
+    try {
+      text = await readFile(join(dir, name), "utf8");
+    } catch (error) {
+      files.push({ file, title, team: null, errors: [`could not read ${file}: ${reason(error)}`] });
+      continue;
+    }
+    const parsed = parseTeam(text);
+    files.push(parsed.ok ? { file, title: teamTitle(parsed.team, file), team: parsed.team, errors: [] } : { file, title, team: null, errors: parsed.errors });
   }
   return files;
 }

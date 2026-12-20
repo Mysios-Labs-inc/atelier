@@ -13,10 +13,16 @@ export const MAX_WORKTREE_CHARS = 100;
 
 export interface CommissionDeps {
   presets: () => Promise<Preset[]>;
+  /** Orca's projects; rejects when Orca can't list them (an empty list would read as "no projects"). */
   projects: () => Promise<ProjectView[]>;
   start: (input: StartInput) => Promise<{ terminalId: string }>;
+  /** A foreman that started in `path` since `sinceMs`, if any: after a failed start, whether one is running anyway. */
+  foremanSince: (sinceMs: number, path: string) => string | null;
   log: (message: string) => void;
 }
+
+/** Control characters other than newline and tab: a request from the phone is typed into a terminal. */
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 
 function handsOf(team: Team): PresetHand[] {
   const hand = (entry: { name: string; agent: string; model?: string; effort?: string }, fixed: boolean): PresetHand => ({ name: entry.name, agent: entry.agent, model: entry.model ?? null, effort: entry.effort ?? null, fixed });
@@ -44,8 +50,8 @@ export function startProjects(projects: readonly ProjectView[]): StartProject[] 
 }
 
 export function createCommission(deps: CommissionDeps) {
-  /** Stored presets first (by name), then each project's files, with why one can't start. */
-  async function presetCards(): Promise<PresetsView> {
+  /** The cards and the projects they came from, read once: `commission` checks against the same list it starts in. */
+  async function snapshot(): Promise<{ view: PresetsView; projects: ProjectView[] }> {
     const [presets, projects] = await Promise.all([deps.presets(), deps.projects()]);
     const stored = presets
       .map((preset) => cardOf({ key: `preset:${preset.id}`, kind: "preset", project: null, file: null, id: preset.id }, teamTitle(preset.team), preset.team, []))
@@ -56,7 +62,12 @@ export function createCommission(deps: CommissionDeps) {
         cards.push(cardOf({ key: `file:${project.name}:${file.file}`, kind: "project", project: project.name, file: file.file, id: null }, file.title, file.team, file.errors));
       }
     }
-    return { presets: cards, projects: startProjects(projects), at: new Date().toISOString() };
+    return { view: { presets: cards, projects: startProjects(projects), at: new Date().toISOString() }, projects };
+  }
+
+  /** Stored presets first (by name), then each project's files, with why one can't start. */
+  async function presetCards(): Promise<PresetsView> {
+    return (await snapshot()).view;
   }
 
   /** Commissions in flight, by project, preset and request: a second tap on the same one starts nothing. */
@@ -69,20 +80,20 @@ export function createCommission(deps: CommissionDeps) {
     if (typeof projectName !== "string" || !projectName) return fail("Say which project to start in.");
     if (typeof presetKey !== "string" || !presetKey) return fail("Say which preset to start with.");
 
-    const [view, projects] = await Promise.all([presetCards(), deps.projects()]);
+    const { view, projects } = await snapshot();
     const startable = view.projects.find((entry) => entry.name === projectName);
-    if (!startable) {
-      const named = projects.filter((entry) => entry.name === projectName).length;
-      return fail(named > 1 ? `${named} projects are called "${projectName}", so Atelier can't tell which you mean. Rename one in Orca.` : `Orca has no local project called "${projectName}". Pick one from the list.`);
+    const named = projects.filter((entry) => entry.name === projectName);
+    const project = named[0];
+    if (!startable || !project || named.length > 1) {
+      return fail(named.length > 1 ? `${named.length} projects are called "${projectName}", so Atelier can't tell which you mean. Rename one in Orca.` : `Orca has no local project called "${projectName}". Pick one from the list.`);
     }
-    const project = projects.find((entry) => entry.name === projectName)!;
 
     const card = view.presets.find((entry) => entry.key === presetKey && (entry.kind === "preset" || entry.project === projectName));
     if (!card) return fail(`There is no preset ${presetKey} for ${projectName}: it may have been renamed, deleted or moved.`);
     if (card.problems.length) return fail(`The preset "${card.name}" can't start as it is: ${card.problems.join("; ")}`);
 
     if (typeof asked !== "string") return fail("Write what you want done.");
-    const request = asked.trim();
+    const request = asked.replace(CONTROL, "").trim();
     if (!request) return fail("Write what you want done: the request is empty.");
     if (request.length > MAX_REQUEST_CHARS) return fail(`The request is ${request.length} characters; the most a commission takes is ${MAX_REQUEST_CHARS}. Put the long part in a file in the project and point to it.`);
 
@@ -111,6 +122,7 @@ export function createCommission(deps: CommissionDeps) {
     const lock = createHash("sha256").update(`${projectName}\0${card.key}\0${request}`).digest("hex");
     if (starting.has(lock)) return fail("This commission is already starting. Wait for it to appear on the floor before sending it again.");
     starting.add(lock);
+    const since = Date.now();
     try {
       const started = await deps.start({
         team,
@@ -124,8 +136,11 @@ export function createCommission(deps: CommissionDeps) {
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       deps.log(`commission: could not start in ${projectName} with ${card.key}: ${why}`);
-      // The foreman's terminal may have opened before the failure: say so rather than invite a second one.
-      return fail(`The commission could not start: ${why} If a foreman did open, it shows on the floor: check there before trying again.`);
+      // A foreman whose terminal opened before the failure is running anyway: say so, rather than invite a second one.
+      const running = wantedWorktree ? null : deps.foremanSince(since, project.path);
+      return running
+        ? { ok: false, leadId: running, error: `The commission did not finish starting (${why}), but its foreman is running: open its ticket before trying again.` }
+        : fail(`The commission could not start: ${why}`);
     } finally {
       starting.delete(lock);
     }
@@ -139,6 +154,6 @@ export function worktreeNameProblem(name: string): string | null {
   if (!name.trim()) return "Name the worktree, or leave it out to start in the project's own folder.";
   if (name.length > MAX_WORKTREE_CHARS) return `The worktree name is ${name.length} characters; the most is ${MAX_WORKTREE_CHARS}.`;
   if (!/^[A-Za-z0-9._/-]+$/.test(name)) return `The worktree name "${name}" has a character a branch name can't: use letters, digits, dots, dashes, underscores and slashes.`;
-  if (name.includes("..") || name.includes("//") || name.includes("/.") || /^[-/]|[/.]$|\.lock(\/|$)/.test(name)) return `"${name}" is not a valid branch name: no "..", no leading dash or slash, no trailing dot or slash, no ".lock".`;
+  if (name.includes("..") || name.includes("//") || name.includes("/.") || /^[-/.]|[/.]$|\.lock(\/|$)/.test(name)) return `"${name}" is not a valid branch name: no "..", no leading dash, slash or dot, no trailing dot or slash, no ".lock".`;
   return null;
 }

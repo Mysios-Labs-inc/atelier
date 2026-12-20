@@ -22,8 +22,16 @@
       "alt": "A commission's ticket: the eight lifecycle punches, the foreman's question with its options, and the pieces by stage"
     },
     {
+      "path": "docs/images/presets.png",
+      "alt": "The Presets screen: each preset's foreman, hands and models, and a preset that can't start saying why"
+    },
+    {
       "path": "docs/images/ticket-zh.png",
       "alt": "A commission's ticket in Chinese"
+    },
+    {
+      "path": "docs/images/presets-full-zh.png",
+      "alt": "The Presets screen in Chinese"
     }
   ],
   "engines": {

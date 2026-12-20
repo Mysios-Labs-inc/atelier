@@ -1,6 +1,6 @@
 // Orca's hooks: every agent Orca starts gets the `atelier-team` command on its PATH; a launch the plugin started gets its
 // real prompt and, for Claude, its standing instructions as an appended system prompt; and a new agent whose first
-// prompt starts with `@atelier` becomes a team's lead, which is how a native "new session" turns into a team session.
+// prompt starts with `@atelier` becomes a commission's foreman, which is how a native "new session" turns into a commission.
 import { posix, win32 } from "node:path";
 import { cliModelArgs } from "../shared/agents";
 import { modeOfWord } from "../shared/presets-view";

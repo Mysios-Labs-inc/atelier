@@ -25,6 +25,8 @@ let logs: string[];
 let presets: Preset[];
 let projects: ProjectView[];
 let gate: Promise<void> | null;
+/** Called when a start begins, before it waits on `gate`. */
+let entered: (() => void) | null;
 
 function projectDir(name: string, files: Record<string, string | Team> = {}): string {
   const path = join(root, name);
@@ -40,9 +42,11 @@ function build() {
     projects: async () => projects,
     start: async (input) => {
       starts.push(input);
+      entered?.();
       if (gate) await gate;
       return { terminalId: "term_foreman" };
     },
+    foremanSince: () => null,
     log: (message) => logs.push(message),
   });
 }
@@ -54,6 +58,7 @@ beforeEach(() => {
   starts = [];
   logs = [];
   gate = null;
+  entered = null;
   presets = [stored("p1", "Fix"), stored("p0", "Audit", { mode: "delegation" })];
   projects = [view("web", projectDir("web", { release: team("Release", { mode: "team", language: "zh" }), broken: "{ not json" })), view("notes", projectDir("notes"), "folder")];
 });
@@ -116,7 +121,11 @@ describe("starting a commission", () => {
     let release!: () => void;
     gate = new Promise<void>((resolve) => (release = resolve));
     const commissions = build();
+    // The second tap comes once the first is inside its start, whatever the file reads before it took.
+    const inside = new Promise<void>((resolve) => (entered = resolve));
     const first = commissions.commission(ask());
+    await inside;
+    entered = null;
     const second = await commissions.commission(ask());
     expect(second.ok).toBe(false);
     expect(second.error).toMatch(/already starting/);
@@ -130,12 +139,34 @@ describe("starting a commission", () => {
     expect((await commissions.commission(ask())).ok).toBe(true);
   });
 
-  it("says why a start failed and lets the master try again", async () => {
-    const commissions = createCommission({ presets: async () => presets, projects: async () => projects, start: async () => Promise.reject(new Error("Orca is not running.")), log: (message) => logs.push(message) });
+  it("names the foreman that started anyway when the start fails after launching it", async () => {
+    const commissions = createCommission({ presets: async () => presets, projects: async () => projects, start: async () => Promise.reject(new Error("the index could not be written")), foremanSince: (_, path) => (path === projects[0]!.path ? "term_late" : null), log: () => undefined });
     const result = await commissions.commission(ask());
-    expect(result).toMatchObject({ ok: false });
-    expect(result.error).toContain("Orca is not running.");
-    expect(result.error).toContain("floor");
+    expect(result).toMatchObject({ ok: false, leadId: "term_late" });
+    expect(result.error).toMatch(/its foreman is running: open its ticket/);
+  });
+
+  it("drops control characters from the request before it reaches a terminal", async () => {
+    await build().commission(ask({ request: "Fix\u001b[2Jthe login\u0007 bug\nfast" }));
+    expect(starts[0]!.request).toBe("Fix[2Jthe login bug\nfast");
+  });
+
+  it("refuses a worktree name git refuses, a leading dot among them", async () => {
+    expect((await build().commission(ask({ worktree: ".hidden" }))).error).toMatch(/no leading dash, slash or dot/);
+    expect(starts).toEqual([]);
+  });
+
+  it("shows a team file it can't read as a preset that can't start, saying why", async () => {
+    mkdirSync(join(projects[0]!.path, TEAMS_DIR, "dir.team.json"));
+    const card = (await build().presetCards()).presets.find((entry) => entry.file?.endsWith("dir.team.json"));
+    expect(card?.problems[0]).toMatch(/could not read \.agents\/teams\/dir\.team\.json: EISDIR/);
+  });
+
+  it("says why a start failed and lets the master try again", async () => {
+    const commissions = createCommission({ presets: async () => presets, projects: async () => projects, start: async () => Promise.reject(new Error("Orca is not running.")), foremanSince: () => null, log: (message) => logs.push(message) });
+    const result = await commissions.commission(ask());
+    // No foreman launched: the reason alone, no warning about one running.
+    expect(result).toEqual({ ok: false, error: "The commission could not start: Orca is not running." });
     expect((await commissions.commission(ask())).error).not.toMatch(/already starting/);
   });
 });

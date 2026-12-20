@@ -5,8 +5,8 @@
 > *commission* (a run of work), *foreman* (the lead agent), *hand* (a member), *piece* (a task),
 > *preset* (a team; a `.team.json` in a project is a *project preset*), *bench* (a hand's worktree),
 > *shared bench* and *solo* (team and delegation modes). Stored data and JSON fields keep their old
-> names. The screens that this manual calls the Start tab, the Teams tab and the team editor are the Start
-> and Presets screens in 1.0. See the
+> names. In 1.0 the Start and Teams tabs and the team editor are gone: the Start and Presets screens replace
+> them, in the sidebar, full screen and on the phone. See the
 > [README](../README.md#install-the-engine-orca) for every change.
 
 <p align="center"><img src="../assets/logo.png" width="128" alt="Ensemble logo: a round robot orca with an antenna and a black visor, two small robots in front of it"></p>
@@ -46,22 +46,22 @@ Everything the team does is recorded as a **data flow**: who wrote into which pa
 
 ![The Atelier panel's Ticket tab at sidebar width: the punches, the foreman's question with its options, and the pieces by stage](images/sidebar.png)
 
-**Preset editor** for `.agents/teams/*.team.json`:
+**Presets**: the commission kinds as cards, each with its foreman, hands and models, and what keeps one from starting:
 
-![Visual team editor: collaboration mode cards, agent language, the lead's agent, model and effort, and fixed role cards with folders and instructions](images/team-editor.png)
+![The Presets screen: preset cards with their foreman, hands and models, a preset that can't start saying why, and a project's own preset](images/presets.png)
 
 <sub>Some screenshots show a generated demo run; the Chinese ones below were taken in Orca during real runs.</sub>
 
 ### What you get in Orca
 
-- **Atelier panel** (right sidebar): **Counter** (what waits on you across every commission, answered where it shows; the open commissions by project; the week's measures) and **Ticket** (one commission: the focused workspace's newest, the one you opened from the counter, or any other from its picker). The ticket shows its punches, the brief or the foreman's question when they wait on you, the foreman's terminal, a message to the foreman, the mode (switch it, or see it locked), and **End** behind a second click: it closes the commission's run, so the plugin no longer moves it along or messages its hands, and its agents stay open in Orca. **Full screen** opens the same ticket as an Orca tab.
-  - **Start**: pick a project preset of the project or a stored preset, write the request, choose this workspace or a **new bench** (a worktree), the mode and the language; or make an agent already running here the foreman. A line above **Start** says what starts: the foreman now, the hands only when the work needs them.
-  - **Presets**: the stored presets and the project's project presets (open one in the preset editor), create a preset, **plan a preset with AI** (an agent reads the project, checks which agent CLIs you have and writes the project preset), and for a stored preset: **edit** it in the preset editor, copy it to the project, rename or delete it. Editing a preset opens it through `.agents/runs/presets/<id>.team.json` in the focused checkout, in the folder the plugin keeps out of git; saving it there updates the preset, for every project. A name another preset has is refused (the preset keeps its name, and Orca tells you). The list follows the files: after you save a project preset in the editor, a renamed preset shows here within a few seconds, and the refresh button reads the files again right away.
+- **Atelier panel** (right sidebar), the same app as full screen in tabs: **Counter** (what waits on you across every commission, answered where it shows; the open commissions by project; the week's measures), **Ticket** (one commission: the focused workspace's newest, the one you opened from the counter, or any other from its picker), **Floor**, **Dock**, **Start** and **Presets**. The ticket shows its punches, the brief or the foreman's question when they wait on you, the foreman's terminal, a message to the foreman, the mode (switch it, or see it locked), and **End** behind a second click: it closes the commission's run, so the plugin no longer moves it along or messages its hands, and its agents stay open in Orca. **Full screen** opens the same ticket as an Orca tab.
+  - **Start**: pick a preset card (a stored preset, or a project preset of its project), the project, this workspace or a **new bench** (a worktree), and write the request; the mode and the language are folded under "Mode and language". **Start…** asks first, naming the preset, the place and the mode, and starts exactly that (if the presets changed meanwhile, it says so instead). In the sidebar you can also make an agent already running here the foreman. The same screen runs full screen and on the phone, where it starts through a narrow call: a project Orca knows by name, one of your preset cards, your request.
+  - **Presets**: the stored presets and each project's project presets as cards, with **Start…** on each. In the sidebar: **Edit** a stored preset (it opens as JSON in Orca's editor through `.agents/runs/presets/<id>.team.json`, in the folder the plugin keeps out of git; saving it updates the preset for every project, and a file that doesn't check is left as it is), **Copy** it into the project in focus, **Rename** or **Delete** it, **Open the file** of a project preset, and **Draft a preset with an agent** (an agent reads the project, checks which agent CLIs you have and writes a project preset). A name another preset has is refused (the preset keeps its name, and Orca tells you).
   - **Hands on their benches**: the ticket lists each hand with its bench's branch and its PR; click one to show its terminal. An ended commission lists the benches its hands left on disk: ending removes none.
-- **Preset editor**: `.agents/teams/*.team.json` files open in a visual editor (Orca's Source view still shows the JSON): mode cards, language, the foreman's agent/model/effort, fixed roles (folders, instructions) and the candidate pool (described by what each is good at and must not do), inline validation, undo/redo, **Save** (⌘S), **Save as preset**, **Start a commission**. Edits reach Orca as you type; the file changes when you save it in Orca.
-  - **Chat or terminal**: for an agent Orca can open as a chat, each runtime (foreman, role, candidate) has an **Opens as** choice: **Chat (GUI)**, Orca's own chat client, or **Terminal (CLI)**. claude, codex, grok, cursor, kimi and copilot default to a chat; pi and opencode default to a terminal, because a pi chat starts and stays idle on Orca 1.4.261. Where Orca refuses a chat, the agent starts in a terminal instead and the run says so. A chat has no PATH from the launch hook, so its first message carries the `atelier-team` command's full path, and the plugin's messages reach it as Orca mail.
-  - **Models from Orca**: each model list offers the models Orca's own model picker shows for that agent, the ones of the account or gateway it runs on, with each model's name (for example `group/auto-claude-opus[1m]` · Claude Opus). The effort list follows the chosen model (Codex models that take `ultra` offer it). When Orca has no list for an agent yet, opening the list asks Orca to make one, as its picker does; an agent Orca can't list (not installed or signed in) keeps the plugin's suggestions, and the list says where it came from. Any model id can still be typed.
-  - **pi models**: Orca passes pi only a `provider/id` model (`pi --list-models` lists them, with the provider). One provider's model can be written bare (`deepseek-v4.1-flash`) and is completed at start; the editor warns and names the choices otherwise. On an Orca that can't give pi a model at launch (before 1.4.261), a pi hand starts in a terminal and the plugin adds pi's own `--model` and `--thinking` to its command line.
+- **A preset's JSON** (`.agents/teams/*.team.json`, or a stored preset opened with **Edit**): the mode, the language, the foreman's agent/model/effort, fixed roles (folders, instructions) and the candidate pool (described by what each is good at and must not do). It opens in Orca's own editor; the Presets screen shows what keeps a preset from starting.
+  - **Chat or terminal**: for an agent Orca can open as a chat, each runtime (foreman, role, candidate) takes a `surface`: `chat`, Orca's own chat client, or `terminal`. claude, codex, grok, cursor, kimi and copilot default to a chat; pi and opencode default to a terminal, because a pi chat starts and stays idle on Orca 1.4.261. Where Orca refuses a chat, the agent starts in a terminal instead and the run says so. A chat has no PATH from the launch hook, so its first message carries the `atelier-team` command's full path, and the plugin's messages reach it as Orca mail.
+  - **Models**: a model is any id the agent's account or gateway takes, as Orca's own model picker shows them for that agent (for example `group/auto-claude-opus[1m]`), or a role alias such as omp's `@task`; the effort is one the model takes (Codex models that take `ultra` accept it).
+  - **pi models**: Orca passes pi only a `provider/id` model (`pi --list-models` lists them, with the provider). One provider's model can be written bare (`deepseek-v4.1-flash`) and is completed at start; otherwise the preset shows the choices as a problem. On an Orca that can't give pi a model at launch (before 1.4.261), a pi hand starts in a terminal and the plugin adds pi's own `--model` and `--thinking` to its command line.
 - **Ticket**: one page per commission, from the brief to the close: eight punches (Intake, Plan, Hands, Prove, Review, CI, Ready, Close) and a stamp for where it stands, then what waits on you there (the brief, the foreman's question). Its tabs: **Pieces** (the run's pieces by stage, each with its PR), **Flow** (the live data-flow diagram, who used each part of the run, and the history), **Messages** (the board with read progress), **Reports** (the hands' reports and, in delegation, the foreman's summary), **CI** (each PR's required checks) and **Brief**. **Full screen** (on the panel's Ticket tab) opens it as an Orca tab, and `atelier ticket <foreman> --open` does the same. **Open in browser** (in the panel, or `atelier ticket <foreman> --browser`) shows the same live ticket in a tab of your default browser, served by the plugin on 127.0.0.1 under a random key that changes when Orca restarts (a plugin update keeps it, unless its port was taken meanwhile, so open pages keep working); there it can show the commission, focus agents in Orca, confirm a brief, change the mode, answer a permission or the foreman's question, write to the foreman and end the commission, nothing more. There is no `.team-run.json` file any more: an old report link (`/report/<run>`) goes to the run's ticket.
 - **CI of hand PRs**: each piece and hand on the ticket shows its PR's verdict, and the ticket's CI tab shows the required checks: state, why a check waits for an instabox box, where a red run failed, and when a human must merge.
 - **All commissions in the browser** (in the panel, or `atelier commissions --browser`): one live page with a card per commission that has not ended, across every workspace: team, workspace, the foreman's state, a brief waiting for you, the run's piece progress and its hands. Each card opens that commission's ticket. Same server and key as the ticket.
@@ -121,7 +121,7 @@ Orca plugins can't give agents new tools, so the plugin puts a command, `atelier
 
 **Model lists.** Orca gives plugins no method for its model lists, so the worker reads them as Orca's own `orca` CLI does: it reads `orca-runtime.json` in Orca's profile folder (the local socket and its token) and sends one request, `agentSession.modelCatalog`, over that socket. It sends nothing else with the token, keeps no copy of it, and only connects to a socket owned by you. This is an Orca-internal request: if an Orca update changes it, the editor quietly falls back to the plugin's own suggestions.
 
-**Agents.** claude, codex, omp and grok open as chats by default; pi always runs in a terminal (its chat starts and does nothing). omp takes its own `provider/model` ids and roles; the preset editor lists their models from Orca, like every agent's. When Orca has no list for omp or pi, it asks the agent itself: `omp models --json` (OMP 19; `omp --list-models` before it) and `pi --list-models`.
+**Agents.** claude, codex, omp and grok open as chats by default; pi always runs in a terminal (its chat starts and does nothing). omp takes its own `provider/model` ids and roles; Orca lists their models, like every agent's. When Orca has no list for omp or pi, it asks the agent itself: `omp models --json` (OMP 19; `omp --list-models` before it) and `pi --list-models`.
 
 ### Requirements
 
@@ -177,7 +177,7 @@ npm run typecheck && npm test   # unit tests, including a fake Orca that runs bo
 npm run watch                    # rebuild dist/ on change; Orca reloads a development plugin
 ```
 
-Layout: `src/worker/` (the plugin worker: hooks, the `atelier-team` server, runs, the panel API), `src/cli/atelier-team.ts` (the command), `src/shared/` (run model, piece board, data flow, prompts in English and Chinese), `src/ui/` (panel, preset editor and full-screen app frames, React), `dev/` (static harnesses for the UI with a fake `window.orca`).
+Layout: `src/worker/` (the plugin worker: hooks, the `atelier-team` server, runs, the panel API), `src/cli/atelier-team.ts` (the command), `src/shared/` (run model, piece board, data flow, prompts in English and Chinese), `src/ui/` (the one app frame, React: the sidebar and the full-screen pages), `dev/` (static harnesses for the UI with a fake `window.orca`).
 
 Versions: each release is a git tag `vX.Y.Z`, the version in `orca-plugin.json` and `package.json`. To release, bump both, run `npm run build`, commit, then tag and push the tag.
 
@@ -202,23 +202,23 @@ Versions: each release is a git tag `vX.Y.Z`, the version in `orca-plugin.json` 
 
 ![委托工单：八个打卡点和按阶段排列的工件](images/ticket-zh.png)
 
-右侧边栏的 **Atelier 面板**（这里是一个委托的工单）和**预设编辑器**：
+右侧边栏的 **Atelier 面板**（这里是一个委托的工单）和**预设**页：
 
 <p>
 <img src="images/panel-zh.png" alt="Atelier 面板的工单标签页：打卡点和按阶段排列的工件" width="300">
-<img src="images/team-editor-zh.png" alt="团队编辑器：协作方式卡片、智能体语言、协调器和固定角色" width="520">
+<img src="images/presets-zh.png" alt="预设页：每张预设卡片列出工头、帮手和模型，不能开始的预设写明原因" width="300">
 </p>
 
 ### 在 Orca 里能看到的
 
 - **Atelier 面板**（右侧边栏）：**柜台**（所有委托里等你处理的事项，就地处理；按项目排列的进行中委托；本周的度量）和**工单**（一个委托：当前工作区最新的那个、你从柜台打开的那个，或从选择器里换成别的）。工单显示打卡点、等你处理的简报或工头的问题、工头的终端、给工头发消息、协作模式（可切换，锁定时显示），以及需要再点一次确认的**结束**：它会关闭委托的运行，插件不再推进它，也不再给帮手发消息，它的 agent 仍在 Orca 里保持打开。**全屏**会把同一张工单在 Orca 标签页中打开。
-  - **开始**：选项目里的项目预设或已保存的预设，写需求，选择在当前工作区或**新建工作台**（worktree）、模式和语言；也可以把当前工作区里已经在运行的 agent 设为工头。**开始**按钮上方有一行说明会启动什么：工头立即启动，帮手只在工作需要时才启动。
-  - **预设**：已保存的预设和项目里的项目预设（在预设编辑器里打开）、新建预设、**用 AI 规划预设**（一个 agent 阅读项目、查看你装了哪些 agent CLI，然后写出项目预设），以及对已保存的预设：在预设编辑器里**编辑**、复制到项目、重命名或删除。编辑预设时，它通过当前检出目录里的 `.agents/runs/presets/<id>.team.json` 打开，放在插件排除在 git 之外的目录里；在那里保存就会更新预设，对所有项目生效。别的预设已占用的名字会被拒绝（预设保持原名，Orca 会告诉你）。列表跟随文件：在编辑器里保存项目预设后，改名后的预设几秒内就会显示在这里，刷新按钮会立即重新读取文件。
+  - **开始**：选一张预设卡片（已保存的预设，或项目自己的项目预设）、项目、当前工作区或**新建工作台**（worktree），写下需求；模式和语言收在“模式和语言”里。**开始…**会先询问，说明预设、位置和模式，然后只启动你确认的内容（如果预设在此期间变了，会提示而不是启动别的）。在侧边栏里还可以把当前工作区里已在运行的 agent 设为工头。同一个页面也能全屏和在手机上使用，那里通过一个受限的调用启动：Orca 知道名字的项目、你的一张预设卡片、你的需求。
+  - **预设**：已保存的预设和每个项目的项目预设都显示为卡片，每张都有**开始…**。在侧边栏里还可以：**编辑**已保存的预设（通过 `.agents/runs/presets/<id>.team.json` 以 JSON 在 Orca 的编辑器中打开，放在插件排除在 git 之外的目录里；保存即更新预设，对所有项目生效，检查不通过的文件保持原样）、**复制**到当前项目、**重命名**或**删除**、**打开**项目预设的文件，以及**让智能体起草预设**（一个 agent 阅读项目、查看你装了哪些 agent CLI，然后写出项目预设）。别的预设已占用的名字会被拒绝（预设保持原名，Orca 会告诉你）。
   - **工作台上的帮手**：工单列出每名帮手及其工作台分支和 PR；点击可打开它的终端。已结束的委托会列出帮手留在磁盘上的工作台：结束不会删除任何工作台。
-- **预设编辑器**：`.agents/teams/*.team.json` 会用可视化编辑器打开（Orca 的 Source 视图仍可看 JSON）：模式卡片、语言、工头的 agent / 模型 / 推理强度、固定角色（目录、说明）和候选帮手池（写清擅长什么、不要交给它什么），即时校验、撤销重做、**保存**（⌘S）、**另存为预设**、**开始委托**。编辑会实时交给 Orca，保存文件时才写入磁盘。
-  - **图形界面或命令行**：对 Orca 能以聊天打开的智能体，工头、角色和候选帮手各有一个**打开方式**选项：**图形界面**（Orca 自带的聊天客户端）或**命令行**（终端）。claude、codex、grok、cursor、kimi、copilot 默认图形界面；pi 和 opencode 默认命令行，因为在 Orca 1.4.261 上 pi 的聊天会启动后不干活。选图形界面但 Orca 打不开时，会改用终端启动，运行结果里会写明。聊天没有启动钩子给的 PATH，所以它的第一条消息里带着 `atelier-team` 的完整路径，插件给它的消息以 Orca 邮件送达。
-  - **模型来自 Orca**：每个模型下拉列出的是 Orca 自己的模型选择器为该智能体显示的模型，也就是它所用账号或网关接入的模型，并附模型名称（例如 `group/auto-claude-opus[1m]` · Claude Opus）。推理强度跟随所选模型（支持 `ultra` 的 Codex 模型会多出这一档）。Orca 还没有某个智能体的列表时，打开下拉会请 Orca 去列，和它自己的选择器一样；Orca 列不出来的智能体（没装或没登录）保留插件自带的建议值，列表底部会注明来源。也可以直接输入任意模型 id。
-  - **pi 的模型**：Orca 只把 `provider/id` 形式的模型交给 pi（`pi --list-models` 里有，前面是 provider）。只有一个 provider 有的模型可以只写模型名（如 `deepseek-v4.1-flash`），启动时自动补全；否则编辑器会提示并列出可选值。在无法在启动时给 pi 指定模型的 Orca（1.4.261 之前）上，pi 帮手改用终端启动，插件把 pi 自己的 `--model` 和 `--thinking` 加到它的命令行上。
+- **预设的 JSON**（`.agents/teams/*.team.json`，或用**编辑**打开的已保存预设）：模式、语言、工头的 agent / 模型 / 推理强度、固定角色（目录、说明）和候选帮手池（写清擅长什么、不要交给它什么）。它在 Orca 自己的编辑器里打开；预设页会显示哪些问题让预设不能开始。
+  - **图形界面或命令行**：对 Orca 能以聊天打开的智能体，工头、角色和候选帮手各有一个 `surface`：`chat`（Orca 自带的聊天客户端）或 `terminal`（终端）。claude、codex、grok、cursor、kimi、copilot 默认图形界面；pi 和 opencode 默认命令行，因为在 Orca 1.4.261 上 pi 的聊天会启动后不干活。选图形界面但 Orca 打不开时，会改用终端启动，运行结果里会写明。聊天没有启动钩子给的 PATH，所以它的第一条消息里带着 `atelier-team` 的完整路径，插件给它的消息以 Orca 邮件送达。
+  - **模型**：模型可以是智能体所用账号或网关接受的任意 id，即 Orca 自己的模型选择器为该智能体显示的那些（例如 `group/auto-claude-opus[1m]`），也可以是 omp 的 `@task` 这类角色别名；推理强度要是该模型支持的（支持 `ultra` 的 Codex 模型可用这一档）。
+  - **pi 的模型**：Orca 只把 `provider/id` 形式的模型交给 pi（`pi --list-models` 里有，前面是 provider）。只有一个 provider 有的模型可以只写模型名（如 `deepseek-v4.1-flash`），启动时自动补全；否则预设会把可选值作为问题列出。在无法在启动时给 pi 指定模型的 Orca（1.4.261 之前）上，pi 帮手改用终端启动，插件把 pi 自己的 `--model` 和 `--thinking` 加到它的命令行上。
 - **工单**：每个委托一个页面，从简报到关闭：八个打卡点（接单、规划、执行、验证、评审、CI、就绪、结单）和一个表示当前状态的印章，接着是等你处理的事项（简报、工头的问题）。它的标签页：**工件**（按阶段排列的工件，各带其 PR）、**数据流**（实时数据流图、各部分的使用者和历史）、**消息**（带已读进度的团队黑板）、**报告**（帮手的汇报，独立模式下还有工头的总结）、**CI**（每个 PR 的必需检查）和**简报**。在面板的「工单」标签页点**全屏**即在 Orca 标签页中打开，`atelier ticket <foreman> --open` 效果相同。**在浏览器中打开**（面板里，或 `atelier ticket <foreman> --browser`）在默认浏览器的标签页里显示同一份实时工单，由插件在 127.0.0.1 上用随机密钥提供，密钥在 Orca 重启后会变（更新插件不会变，除非其端口已被占用，已打开的页面继续可用）；在那里它可以显示委托、聚焦 Orca 里的 agent、确认简报、切换模式、回答权限请求或工头的问题、给工头发消息和结束委托，仅此而已。不再有 `.team-run.json` 文件：旧的报告链接（`/report/<run>`）会跳到该运行的工单。
 - **PR 的 CI**：工单上的每个工件和帮手都显示其 PR 的结论，工单的 CI 标签页显示要求的检查：状态、检查为什么在等 instabox 机器、红色运行失败在哪里、什么时候必须由人合并。
 - **在浏览器中查看所有委托**（面板里，或 `atelier commissions --browser`）：一个实时页面，每个未结束的委托一张卡片，覆盖所有工作区：团队、工作区、工头状态、等待你确认的需求简报、运行的工件进度和帮手。每张卡片可打开该委托的工单。与工单用同一个服务和密钥。
@@ -278,7 +278,7 @@ Orca 插件不能给 agent 加工具，所以插件通过 `agent.launch.before` 
 
 **模型列表。** Orca 没有给插件提供读取模型列表的方法，所以 worker 按 Orca 自带的 `orca` 命令行的方式去读：读取 Orca 配置目录里的 `orca-runtime.json`（本地 socket 和它的 token），通过这个 socket 只发一个请求 `agentSession.modelCatalog`。插件不会用这个 token 发任何其他请求，也不保存它，只连接属于你本人的 socket。这是 Orca 的内部接口：如果 Orca 更新后它变了，编辑器会悄悄退回插件自带的建议值。
 
-**智能体。** claude、codex、omp、grok 默认以图形界面打开；pi 一律用命令行（它的聊天启动后不干活）。omp 使用它自己的 `provider/model` 和角色写法；预设编辑器里它们的模型和其他智能体一样来自 Orca。Orca 没有 omp 或 pi 的列表时，直接问智能体本身：`omp models --json`（OMP 19；更早的版本用 `omp --list-models`）和 `pi --list-models`。
+**智能体。** claude、codex、omp、grok 默认以图形界面打开；pi 一律用命令行（它的聊天启动后不干活）。omp 使用它自己的 `provider/model` 和角色写法；它们的模型和其他智能体一样由 Orca 列出。Orca 没有 omp 或 pi 的列表时，直接问智能体本身：`omp models --json`（OMP 19；更早的版本用 `omp --list-models`）和 `pi --list-models`。
 
 ### 要求
 

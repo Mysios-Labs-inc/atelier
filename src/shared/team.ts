@@ -5,7 +5,7 @@ import * as z from "zod";
 import { SURFACES } from "./agents";
 import { PROMPT_LANGUAGES, TEAM_MODES } from "./modes";
 
-/** Where a project keeps its teams, and the suffix that opens a file in the team editor. */
+/** Where a project keeps its project presets (team files), and their suffix. */
 export const TEAMS_DIR = ".agents/teams";
 export const TEAM_SUFFIX = ".team.json";
 

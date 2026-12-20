@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { PresetCard, PresetsView } from "../../shared/presets-view";
 import type { AppState } from "../../shared/views";
 import { t } from "../i18n";
-import { ProviderMark, Spinner } from "../kit";
+import { ProviderMark } from "../kit";
 import { call } from "../orca";
 import type { Place } from "./counter";
 import { routeOf } from "./route";
@@ -16,13 +16,18 @@ export type SidebarPresets = { state: AppState; refresh(): void };
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** The checkout a project preset is read from and written to: the project's own, also when a worktree of it is in
+ *  focus (the cards are read from the project's checkout, so a copy written into a worktree would not show). */
+export const projectRootOf = (focused: AppState["focused"]): string | null => focused?.projectPath ?? focused?.path ?? null;
+
 /** What a preset card offers in Orca's sidebar: edit, copy into the project in focus, rename, delete; open for a
  *  project's own file. Each says why when Orca refuses. */
 function CardActions({ card, sidebar, onChanged }: { card: PresetCard; sidebar: SidebarPresets; onChanged(): void }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const root = sidebar.state.focused?.path ?? null;
+  const focused = sidebar.state.focused;
+  const root = projectRootOf(focused);
   const report = (promise: Promise<{ ok?: boolean; opened?: boolean; error?: string } | void>, after?: () => void) => {
     setProblem(null);
     promise.then((result) => {
@@ -31,7 +36,7 @@ function CardActions({ card, sidebar, onChanged }: { card: PresetCard; sidebar: 
     }, (error: unknown) => setProblem(errorText(error)));
   };
   if (card.kind === "project") {
-    const path = sidebar.state.projects.find((entry) => entry.name === card.project)?.path;
+    const path = card.project === focused?.projectName ? root : sidebar.state.projects.find((entry) => entry.name === card.project)?.path;
     return (
       <div className="s-acts">
         {path && card.file ? <button type="button" className="s-link" onClick={() => report(call("openTeamFile", { root: path, file: card.file! }))}>{t("presets.open")}</button> : null}
@@ -41,7 +46,15 @@ function CardActions({ card, sidebar, onChanged }: { card: PresetCard; sidebar: 
   }
   const id = card.id!;
   if (renaming !== null) {
-    const save = () => report(call("renamePreset", { id, name: renaming }).then((result) => (result.ok ? { ok: true } : { ok: false, error: result.error === "taken" ? t("presets.renameTaken", { name: renaming.trim() }) : t("presets.renameEmpty") })), () => { setRenaming(null); onChanged(); });
+    const save = () => report(
+      call("renamePreset", { id, name: renaming }).then((result) => {
+        if (result.ok) return { ok: true };
+        // Deleted meanwhile (from the CLI or another window): say so, and let the card go.
+        if (result.error === "missing") onChanged();
+        return { ok: false, error: result.error === "taken" ? t("presets.renameTaken", { name: renaming.trim() }) : result.error === "missing" ? t("presets.gone") : t("presets.renameEmpty") };
+      }),
+      () => { setRenaming(null); onChanged(); },
+    );
     return (
       <div className="s-confirm">
         <input className="s-input" autoFocus value={renaming} aria-label={t("presets.rename")} onChange={(event) => setRenaming(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") save(); if (event.key === "Escape") setRenaming(null); }} />
@@ -63,8 +76,23 @@ function CardActions({ card, sidebar, onChanged }: { card: PresetCard; sidebar: 
   }
   return (
     <div className="s-acts">
-      {root ? <button type="button" className="s-link" title={t("presets.editHint")} onClick={() => report(call("editPreset", { id, root }))}>{t("presets.edit")}</button> : null}
-      {root ? <button type="button" className="s-link" onClick={() => report(call("createTeam", { root, name: card.name, presetId: id }), onChanged)}>{t("presets.copy", { project: sidebar.state.focused?.projectName ?? sidebar.state.focused?.name ?? "" })}</button> : null}
+      {focused?.path ? <button type="button" className="s-link" title={t("presets.editHint")} onClick={() => report(call("editPreset", { id, root: focused.path! }))}>{t("presets.edit")}</button> : null}
+      {root ? (
+        <button
+          type="button"
+          className="s-link"
+          onClick={() => {
+            setProblem(null);
+            // The file is written even when Orca can't open it: still a copy, so the cards refresh either way.
+            call("createTeam", { root, name: card.name, presetId: id }).then((result) => {
+              if (!result.opened) setProblem(t("presets.copiedClosed", { error: result.error ?? "" }));
+              onChanged();
+            }, (error: unknown) => setProblem(errorText(error)));
+          }}
+        >
+          {t("presets.copy", { project: focused?.projectName ?? focused?.name ?? "" })}
+        </button>
+      ) : null}
       <button type="button" className="s-link" onClick={() => setRenaming(card.name)}>{t("presets.rename")}</button>
       <button type="button" className="s-link quiet" onClick={() => setDeleting(true)}>{t("presets.delete")}</button>
       {!root ? <span className="s-note">{t("presets.needWorkspace")}</span> : null}
@@ -108,7 +136,7 @@ function Card({ card, place, sidebar, onStart, onChanged }: { card: PresetCard; 
 
 /** An agent drafts a preset into the project in focus, from a goal; it shows up as a project preset when done. */
 function Draft({ sidebar }: { sidebar: SidebarPresets }) {
-  const root = sidebar.state.focused?.path ?? null;
+  const root = projectRootOf(sidebar.state.focused);
   const [goal, setGoal] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -133,9 +161,14 @@ function Draft({ sidebar }: { sidebar: SidebarPresets }) {
       {problem ? <p className="s-failed" role="alert">{problem}</p> : null}
       {sidebar.state.planners.map((job) => (
         <div key={job.terminalId} className="s-draft-job">
-          {job.status === "planning" ? <Spinner /> : null}
           <span className={job.status === "failed" ? "s-failed" : "s-note"}>{t(`presets.draft${job.status === "planning" ? "Running" : job.status === "done" ? "Done" : "Failed"}`, { file: job.file.split("/").pop() ?? job.file })}</span>
-          <button type="button" className="s-link" onClick={() => void call("focus", { terminalId: job.terminalId })}>{t("shop.terminal")}</button>
+          <button
+            type="button"
+            className="s-link"
+            onClick={() => call("focus", { terminalId: job.terminalId }).then((result) => setProblem(result.ok ? null : result.error ?? t("shop.openFailed")), (error: unknown) => setProblem(errorText(error)))}
+          >
+            {t("shop.terminal")}
+          </button>
         </div>
       ))}
     </section>

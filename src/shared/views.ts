@@ -1,4 +1,4 @@
-// What the panel, the team editor and the ticket get from the worker.
+// What the app (the sidebar and the full-screen pages) gets from the worker.
 import type { PrCiView } from "./ci";
 import type { RunEvent } from "./flow";
 import type { CollabMode, PromptLanguage, TeamMode } from "./modes";

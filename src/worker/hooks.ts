@@ -105,14 +105,15 @@ export async function nativeLead(deps: HookDeps, input: { terminalId: string; wo
   let team: Team;
   let source: TeamSource;
   let note = "";
-  if (found) {
+  if (found && "team" in found) {
     team = found.team;
     source = found.source;
   } else {
-    // No project preset or stored preset fits: a preset of one candidate, the agent the user started.
+    // No project preset or stored preset fits, or the named one can't be used: a preset of one candidate, the agent the
+    // user started, and the foreman is told why.
     team = { ...blankTeam(input.directive.name || "ad hoc"), lead: { agent: input.agent, model: undefined, effort: undefined }, candidates: [{ name: input.agent, agent: input.agent, model: undefined, effort: undefined, notes: "" }] };
     source = { kind: "inline" };
-    note = input.directive.name ? `No preset named "${input.directive.name}" was found; the foreman works with one candidate hand, ${input.agent}.` : "No preset was chosen (this project has no single project preset and no default preset); the foreman works with one candidate hand.";
+    note = found ? `${found.problem}. The foreman works with one candidate hand, ${input.agent}.` : input.directive.name ? `No preset named "${input.directive.name}" was found; the foreman works with one candidate hand, ${input.agent}.` : "No preset was chosen (this project has no single project preset and no default preset); the foreman works with one candidate hand.";
   }
   const override = input.directive.mode && input.directive.mode !== team.mode ? input.directive.mode : null;
   const language = team.language ?? (settings.language === "zh" || settings.language === "en" ? settings.language : languageFromLocale(deps.locale()));

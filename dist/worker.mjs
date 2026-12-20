@@ -9493,7 +9493,7 @@ function createTailnetCounter(deps) {
 }
 
 // src/worker/teams.ts
-var reason = (error2) => errorCode(error2) ?? (error2 instanceof Error ? error2.message : String(error2));
+var reason = (error2) => error2 instanceof Error ? error2.message : String(error2);
 async function teamFiles(root) {
   const dir = join4(root, TEAMS_DIR);
   let names;
@@ -9597,11 +9597,14 @@ async function teamOfLead(orca2, lead) {
   return { team: lead.team, source: "the preset chosen when the commission started" };
 }
 async function resolveNamedTeam(orca2, root, name2, defaultTeam) {
-  const files = (await teamFiles(root)).filter((entry) => entry.team);
+  const all = await teamFiles(root);
+  const files = all.filter((entry) => entry.team);
   const presets = await readPresets(orca2);
   const wanted = (name2 || defaultTeam).trim().toLowerCase();
   const match = (title, file) => title.toLowerCase() === wanted || (file ?? "").toLowerCase().endsWith(`/${wanted}${TEAM_SUFFIX}`);
   if (wanted) {
+    const named = all.find((entry) => match(entry.title, entry.file));
+    if (named && !named.team) return { problem: `The project preset ${named.file} can't be used: ${named.errors.join("; ")}` };
     const file = files.find((entry) => match(entry.title, entry.file));
     if (file) return { team: file.team, source: { kind: "file", file: file.file } };
     const preset = presets.find((entry) => match(teamTitle(entry.team)) || entry.id === wanted);
@@ -9616,7 +9619,7 @@ async function resolveNamedTeam(orca2, root, name2, defaultTeam) {
 // src/worker/commission.ts
 var MAX_REQUEST_CHARS = 2e4;
 var MAX_WORKTREE_CHARS = 100;
-var CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+var CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 function handsOf(team) {
   const hand = (entry, fixed) => ({ name: entry.name, agent: entry.agent, model: entry.model ?? null, effort: entry.effort ?? null, fixed });
   return [...team.roles.map((role) => hand(role, true)), ...team.candidates.map((candidate) => hand(candidate, false))];
@@ -9671,7 +9674,7 @@ function createCommission(deps) {
     if (!card) return fail3(`There is no preset ${presetKey} for ${projectName}: it may have been renamed, deleted or moved.`);
     if (card.problems.length) return fail3(`The preset "${card.name}" can't start as it is: ${card.problems.join("; ")}`);
     if (typeof asked !== "string") return fail3("Write what you want done.");
-    const request = asked.replace(CONTROL, "").trim();
+    const request = asked.replace(/\r\n?/g, "\n").replace(CONTROL, "").trim();
     if (!request) return fail3("Write what you want done: the request is empty.");
     if (request.length > MAX_REQUEST_CHARS) return fail3(`The request is ${request.length} characters; the most a commission takes is ${MAX_REQUEST_CHARS}. Put the long part in a file in the project and point to it.`);
     let wantedWorktree = null;
@@ -9711,8 +9714,8 @@ function createCommission(deps) {
     } catch (error2) {
       const why = error2 instanceof Error ? error2.message : String(error2);
       deps.log(`commission: could not start in ${projectName} with ${card.key}: ${why}`);
-      const running = wantedWorktree ? null : deps.foremanSince(since, project.path);
-      return running ? { ok: false, leadId: running, error: `The commission did not finish starting (${why}), but its foreman is running: open its ticket before trying again.` } : fail3(`The commission could not start: ${why}`);
+      const running = deps.foremanSince(since, project.path);
+      return running ? { ok: false, leadId: running, error: `The commission did not finish starting (${why}), but its foreman is running: open its ticket before trying again.` } : fail3(`The commission could not start: ${why} If a foreman did open, it shows on the floor: check there before trying again.`);
     } finally {
       starting.delete(lock);
     }
@@ -13280,7 +13283,7 @@ ${page.text}`));
       "在帮手的工件（在它自己的工作台里完成）合并之后，删除它的工作台。帮手还在工作或在等待输入时会被拒绝。绝不强制删除：Orca 或 git 拒绝时（工作台里有改动），会返回它们的消息，且不改变任何东西。分支会保留，结果会说明它是否已推送。帮手随之退役。"
     ),
     input: object({
-      member: string2().min(1).describe(tr("The hand to release: its name as the commission shows it, its role, its bench name or its agent id", "要释放的帮手：运行中显示的名字、角色、工作台名或 agent id"))
+      member: string2().min(1).describe(tr("The hand to release: its name as the commission shows it, its role, its bench name or its agent id", "要释放的帮手：委托中显示的名字、角色、工作台名或 agent id"))
     }),
     async execute({ member: wanted }, { agent }) {
       const ctx = await leadContext(agent);
@@ -13688,7 +13691,8 @@ ${parsed2.errors.map((error2) => `- ${error2}`).join("\n")}` };
   const typed = request.command.trim().toLowerCase();
   const name2 = COMMAND_ALIASES[typed] ?? typed;
   if (!name2 || name2 === "help" || name2 === "--help" || name2 === "-h") {
-    const topic = typeof request.input?.command === "string" ? String(request.input.command) : "";
+    const given = request.input && typeof request.input === "object" && "command" in request.input ? request.input.command : void 0;
+    const topic = typeof given === "string" ? given.trim().toLowerCase() : "";
     const asked = COMMAND_ALIASES[topic] ?? topic;
     const tool2 = topic ? tools.find((entry) => entry.name === `${TEAM_BIN} ${asked}` || entry.name === asked) : void 0;
     if (tool2) return { isError: false, text: [`${tool2.name}: ${tool2.title}`, tool2.description, "", lang === "zh" ? "字段（JSON）：" : "Fields (JSON):", ...fieldsOf(tool2.input)].join("\n") };
@@ -14314,14 +14318,15 @@ ${prompt}` };
     return { team: checked.team, source: { kind: "inline" } };
   }
   async function setMode(input) {
-    if (!isTeamMode(input.mode)) return { ok: false, error: `No mode ${String(input.mode)}.` };
+    const mode = modeOfWord(input.mode) ?? (isTeamMode(input.mode) ? input.mode : null);
+    if (!mode) return { ok: false, error: `There is no mode "${String(input.mode)}": use auto, shared, solo or none.` };
     await store2.load();
     const lead = store2.lead(input.terminalId);
     if (!lead) return { ok: false, error: "That commission is gone." };
     if (lead.endedAt) return { ok: false, error: "That commission has ended." };
     if (lead.locked) return { ok: false, error: lead.language === "zh" ? `本委托已锁定为${lead.locked === "team" ? "共享工作台" : "独立"}模式。` : `This commission is locked to ${modeWord(lead.locked)} mode.` };
     const { team } = await teamOfLead(orca2, lead);
-    const next = input.mode === team.mode ? null : input.mode;
+    const next = mode === team.mode ? null : mode;
     await store2.setSessionMode(input.terminalId, next);
     const notified = await adapter.sendIfIdle(input.terminalId, promptsFor(lead.language).modeChangedPrompt(next, team.mode));
     return { ok: true, notified };
@@ -14724,7 +14729,8 @@ ${prompt}` };
     projects: () => projects(true),
     presets: () => readPresets(orca2),
     start,
-    foremanSince: (sinceMs, path) => store2.leads().find((lead) => lead.path === path && Date.parse(lead.createdAt) >= sinceMs)?.terminalId ?? null,
+    // In the project's checkout, or a new worktree of it (whose lead names the project).
+    foremanSince: (sinceMs, path) => store2.leads().find((lead) => Date.parse(lead.createdAt) >= sinceMs && (lead.path === path || lead.projectName === baseName(path)))?.terminalId ?? null,
     log: (message2) => deps.log?.(message2)
   });
   return {
@@ -14747,6 +14753,7 @@ ${prompt}`, focus: false });
     },
     createTeam: async ({ root, name: name2, presetId }) => {
       const preset = presetId ? (await readPresets(orca2)).find((entry) => entry.id === presetId) : void 0;
+      if (presetId && !preset) return { file: null, opened: false, error: "missing" };
       const team = preset ? { ...structuredClone(preset.team), name: name2.trim() || teamTitle(preset.team), preset: { id: preset.id, name: teamTitle(preset.team) } } : { ...blankTeam(name2.trim()), language: void 0 };
       const file = await saveTeamFile(root, team);
       const opened = await openFileAt(root, file);
@@ -15189,6 +15196,8 @@ async function handleClient(request, deps) {
       const place = placeOf(state.projects, await deps.workspaces().catch(() => []), where);
       if (!place) return fail2(`Orca has no project at ${where}. Add the folder to Orca first; \`atelier projects\` lists them.`);
       const { project, path } = place;
+      const bare = ["preset", "team", "mode", "language", "worktree"].find((name2) => flags[name2] === true);
+      if (bare) return fail2(`--${bare} takes a value.`);
       const mode = text(flags.mode);
       const chosenMode = mode ? modeOfWord(mode) ?? (isTeamMode(mode) ? mode : null) : null;
       if (mode && !chosenMode) return fail2("--mode takes auto, shared, solo or none.");
@@ -15206,6 +15215,7 @@ async function handleClient(request, deps) {
         const named = wanted ?? null;
         const fallback = named ?? (state.settings.defaultTeam || null);
         const picked = fallback ? pickPreset(state.presets, fallback) : void 0;
+        if (named && typeof picked === "string" && picked.includes(" matches ")) return fail2(picked);
         team = { kind: "named", name: named, root: project.path, ...picked && typeof picked !== "string" ? { presetId: picked.id } : {} };
       } else {
         const chosen = wanted ?? (project.teams.length === 1 ? project.teams[0].file : state.settings.defaultTeam || void 0);
@@ -15213,6 +15223,8 @@ async function handleClient(request, deps) {
         if (!chosen) return fail2(`${project.name} has ${project.teams.length ? `${project.teams.length} project presets` : "no project preset"}: name one with --preset (project presets: ${project.teams.map((team2) => team2.title).join(", ") || "none"}; presets: ${storedNames}).`);
         const key2 = chosen.toLowerCase();
         file = project.teams.find((team2) => team2.file === chosen || team2.title.toLowerCase() === key2 || team2.file.toLowerCase().endsWith(`/${key2}.team.json`));
+        const twin = wanted && file && !chosen.includes("/") ? state.presets.find((entry) => entry.id === chosen || teamTitle(entry.team).toLowerCase() === key2) : void 0;
+        if (file && twin) return fail2(`"${chosen}" is both a project preset (${file.file}) and a stored preset (${twin.id}): name the project preset by its file, or the stored one by its id.`);
         let picked;
         if (!file) {
           picked = pickPreset(state.presets, chosen);
@@ -15412,13 +15424,13 @@ async function nativeLead(deps, input) {
   let team;
   let source;
   let note = "";
-  if (found2) {
+  if (found2 && "team" in found2) {
     team = found2.team;
     source = found2.source;
   } else {
     team = { ...blankTeam(input.directive.name || "ad hoc"), lead: { agent: input.agent, model: void 0, effort: void 0 }, candidates: [{ name: input.agent, agent: input.agent, model: void 0, effort: void 0, notes: "" }] };
     source = { kind: "inline" };
-    note = input.directive.name ? `No preset named "${input.directive.name}" was found; the foreman works with one candidate hand, ${input.agent}.` : "No preset was chosen (this project has no single project preset and no default preset); the foreman works with one candidate hand.";
+    note = found2 ? `${found2.problem}. The foreman works with one candidate hand, ${input.agent}.` : input.directive.name ? `No preset named "${input.directive.name}" was found; the foreman works with one candidate hand, ${input.agent}.` : "No preset was chosen (this project has no single project preset and no default preset); the foreman works with one candidate hand.";
   }
   const override = input.directive.mode && input.directive.mode !== team.mode ? input.directive.mode : null;
   const language = team.language ?? (settings.language === "zh" || settings.language === "en" ? settings.language : languageFromLocale(deps.locale()));

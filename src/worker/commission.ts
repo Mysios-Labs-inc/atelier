@@ -16,13 +16,15 @@ export interface CommissionDeps {
   /** Orca's projects; rejects when Orca can't list them (an empty list would read as "no projects"). */
   projects: () => Promise<ProjectView[]>;
   start: (input: StartInput) => Promise<{ terminalId: string }>;
-  /** A foreman that started in `path` since `sinceMs`, if any: after a failed start, whether one is running anyway. */
+  /** A foreman that started in the project at `path` (its checkout or a new worktree of it) since `sinceMs`, if any:
+   *  after a failed start, whether one is running anyway. */
   foremanSince: (sinceMs: number, path: string) => string | null;
   log: (message: string) => void;
 }
 
-/** Control characters other than newline and tab: a request from the phone is typed into a terminal. */
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+/** Control characters other than newline and tab, C1 ones included: a request from the phone is typed into a
+ *  terminal, where a carriage return would send part of it early. Line ends become newlines first. */
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 function handsOf(team: Team): PresetHand[] {
   const hand = (entry: { name: string; agent: string; model?: string; effort?: string }, fixed: boolean): PresetHand => ({ name: entry.name, agent: entry.agent, model: entry.model ?? null, effort: entry.effort ?? null, fixed });
@@ -93,7 +95,7 @@ export function createCommission(deps: CommissionDeps) {
     if (card.problems.length) return fail(`The preset "${card.name}" can't start as it is: ${card.problems.join("; ")}`);
 
     if (typeof asked !== "string") return fail("Write what you want done.");
-    const request = asked.replace(CONTROL, "").trim();
+    const request = asked.replace(/\r\n?/g, "\n").replace(CONTROL, "").trim();
     if (!request) return fail("Write what you want done: the request is empty.");
     if (request.length > MAX_REQUEST_CHARS) return fail(`The request is ${request.length} characters; the most a commission takes is ${MAX_REQUEST_CHARS}. Put the long part in a file in the project and point to it.`);
 
@@ -137,10 +139,11 @@ export function createCommission(deps: CommissionDeps) {
       const why = error instanceof Error ? error.message : String(error);
       deps.log(`commission: could not start in ${projectName} with ${card.key}: ${why}`);
       // A foreman whose terminal opened before the failure is running anyway: say so, rather than invite a second one.
-      const running = wantedWorktree ? null : deps.foremanSince(since, project.path);
+      // None found yet: its record may still be on its way, so the master looks before trying again.
+      const running = deps.foremanSince(since, project.path);
       return running
         ? { ok: false, leadId: running, error: `The commission did not finish starting (${why}), but its foreman is running: open its ticket before trying again.` }
-        : fail(`The commission could not start: ${why}`);
+        : fail(`The commission could not start: ${why} If a foreman did open, it shows on the floor: check there before trying again.`);
     } finally {
       starting.delete(lock);
     }

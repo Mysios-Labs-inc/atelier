@@ -20,11 +20,13 @@ export type SidebarStart = { state: AppState; onStarted(leadId: string): void };
 type ModeChoice = ModeWord | "preset";
 type LanguageChoice = PromptLanguage | "auto";
 /** What the master confirmed: sent as it is, or not at all. */
-type Pending = { key: string; project: string; here: boolean; worktree: string | null; mode: ModeChoice; language: LanguageChoice; request: string; ask: string };
+type Pending = { key: string; project: string; here: string | null; worktree: string | null; mode: ModeChoice; language: LanguageChoice; request: string; ask: string };
 
 const MODES: readonly ModeChoice[] = ["preset", "auto", "shared", "solo", "none"];
 const LANGUAGES: readonly LanguageChoice[] = ["auto", "en", "zh"];
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** A call that gave up waiting (Orca's request timeout): the worker may still be starting the foreman. */
+const timedOut = (error: unknown) => /time(d)?[ -]?out/i.test(errorText(error));
 
 /** A worktree name from the request's first line, as git allows it. */
 export function suggestedWorktree(request: string): string {
@@ -101,7 +103,8 @@ export function Start({ place, preset, sidebar }: { place: Place; preset?: strin
     setPending({
       key: card.key,
       project: choice.project,
-      here: inFocus && where === "here",
+      // "This workspace": the checkout in focus now, which is where it starts, even if the focus moves meanwhile.
+      here: inFocus && where === "here" ? focused?.path ?? null : null,
       worktree: where === "worktree" && git ? worktreeName : null,
       mode,
       language,
@@ -128,15 +131,15 @@ export function Start({ place, preset, sidebar }: { place: Place; preset?: strin
     let started: Promise<{ ok: boolean; leadId?: string; error?: string }>;
     if (confirmed.here) {
       const source = sourceOf(now.card);
-      if (!source || !focused?.path) {
+      if (!source) {
         setPending(null);
         setFailed(t("start.noSource"));
         return;
       }
-      started = call("start", { workspacePath: focused.path, team: source, request: confirmed.request, ...(storedMode ? { mode: storedMode } : {}), ...lang }, 200_000).then(
+      started = call("start", { workspacePath: confirmed.here, team: source, request: confirmed.request, ...(storedMode ? { mode: storedMode } : {}), ...lang }, 200_000).then(
         (result) => ({ ok: true, leadId: result.terminalId }),
         // A start that timed out may still be launching its foreman: say where to look before trying again.
-        (error: unknown) => ({ ok: false, error: `${errorText(error)} ${t("start.mayRun")}` }),
+        (error: unknown) => ({ ok: false, error: timedOut(error) ? `${errorText(error)} ${t("start.mayRun")}` : errorText(error) }),
       );
     } else {
       started = call("commission", { project: confirmed.project, preset: confirmed.key, request: confirmed.request, worktree: confirmed.worktree, ...(confirmed.mode === "preset" ? {} : { mode: confirmed.mode }), ...lang }, 200_000);
@@ -150,7 +153,11 @@ export function Start({ place, preset, sidebar }: { place: Place; preset?: strin
         setFailed(result.error ?? t("start.failed"));
         if (result.leadId) setRunning(result.leadId);
       })
-      .catch((error: unknown) => setFailed(errorText(error)))
+      .catch((error: unknown) => {
+        // The call itself failed (Orca gave up waiting, or the worker could not list the projects): no second Go on it.
+        setPending(null);
+        setFailed(timedOut(error) ? `${errorText(error)} ${t("start.mayRun")}` : errorText(error));
+      })
       .finally(() => setBusy(false));
   };
   const adopt = (terminalId: string) => {

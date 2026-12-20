@@ -1,6 +1,6 @@
 // The board: what waits on the master across every open commission, the commissions in lanes by project, the hands at
-// work against the cap, and the measures of docs/ATELIER.md. The worker builds it (api.ts board()); the counter (the
-// panel's Counter tab and the browser counter) and `atelier board` show it. Everything here is pure, so it is tested on its own.
+// work against the cap, and the measures of docs/ATELIER.md. The worker builds it (api.ts board()); the counter (in the
+// sidebar and full screen) and `atelier counter` show it. Everything here is pure, so it is tested on its own.
 import type { PromptLanguage } from "./modes";
 import type { LedgerView, LedgerWeek } from "./ledger-view";
 import type { Question } from "./ticket";

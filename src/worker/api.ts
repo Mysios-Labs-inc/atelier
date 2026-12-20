@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { excerpt, runFinished, taskOf, type Run } from "../shared/collab";
 import { effectiveMode, isPromptLanguage, isTeamMode, languageFromLocale, PLUGIN_MESSAGE_PREFIX, type PromptLanguage, type TeamMode } from "../shared/modes";
-import { modeWord } from "../shared/presets-view";
+import { modeOfWord, modeWord, type ModeWord } from "../shared/presets-view";
 import { promptsFor } from "../shared/prompts";
 import { plannerPrompt } from "../shared/planner";
 import { teamFileName, TEAMS_DIR } from "../shared/team";
@@ -424,16 +424,18 @@ export function createApi(deps: ApiDeps) {
     return { team: checked.team, source: { kind: "inline" } };
   }
 
-  async function setMode(input: { terminalId: string; mode: TeamMode }): Promise<{ ok: boolean; error?: string; notified?: boolean }> {
-    // A browser or phone posts this JSON too: the mode is checked here, not trusted from the caller's types.
-    if (!isTeamMode(input.mode)) return { ok: false, error: `No mode ${String(input.mode)}.` };
+  async function setMode(input: { terminalId: string; mode: TeamMode | ModeWord }): Promise<{ ok: boolean; error?: string; notified?: boolean }> {
+    // A browser or phone posts this JSON too: the mode is checked here, not trusted from the caller's types. The shop's
+    // words (shared, solo) and the stored names (team, delegation) both work.
+    const mode = modeOfWord(input.mode) ?? (isTeamMode(input.mode) ? input.mode : null);
+    if (!mode) return { ok: false, error: `There is no mode "${String(input.mode)}": use auto, shared, solo or none.` };
     await store.load();
     const lead = store.lead(input.terminalId);
     if (!lead) return { ok: false, error: "That commission is gone." };
     if (lead.endedAt) return { ok: false, error: "That commission has ended." };
     if (lead.locked) return { ok: false, error: lead.language === "zh" ? `本委托已锁定为${lead.locked === "team" ? "共享工作台" : "独立"}模式。` : `This commission is locked to ${modeWord(lead.locked)} mode.` };
     const { team } = await teamOfLead(orca, lead);
-    const next = input.mode === team.mode ? null : input.mode;
+    const next = mode === team.mode ? null : mode;
     await store.setSessionMode(input.terminalId, next);
     const notified = await adapter.sendIfIdle(input.terminalId, promptsFor(lead.language).modeChangedPrompt(next, team.mode));
     return { ok: true, notified };
@@ -978,7 +980,8 @@ export function createApi(deps: ApiDeps) {
     projects: () => projects(true),
     presets: () => readPresets(orca),
     start,
-    foremanSince: (sinceMs, path) => store.leads().find((lead) => lead.path === path && Date.parse(lead.createdAt) >= sinceMs)?.terminalId ?? null,
+    // In the project's checkout, or a new worktree of it (whose lead names the project).
+    foremanSince: (sinceMs, path) => store.leads().find((lead) => Date.parse(lead.createdAt) >= sinceMs && (lead.path === path || lead.projectName === baseName(path)))?.terminalId ?? null,
     log: (message) => deps.log?.(message),
   });
 
@@ -1001,6 +1004,8 @@ export function createApi(deps: ApiDeps) {
     },
     createTeam: async ({ root, name, presetId }: { root: string; name: string; presetId?: string }) => {
       const preset = presetId ? (await readPresets(orca)).find((entry) => entry.id === presetId) : undefined;
+      // A copy of a preset deleted meanwhile is not a blank preset under its name.
+      if (presetId && !preset) return { file: null, opened: false, error: "missing" as const };
       const team: Team = preset ? { ...structuredClone(preset.team), name: name.trim() || teamTitle(preset.team), preset: { id: preset.id, name: teamTitle(preset.team) } } : { ...blankTeam(name.trim()), language: undefined };
       const file = await saveTeamFile(root, team);
       const opened = await openFileAt(root, file);

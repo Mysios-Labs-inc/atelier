@@ -6,7 +6,7 @@ import type { OrcaAdapter, OrcaWorker } from "../src/worker/adapter";
 import { createApi } from "../src/worker/api";
 import { PresetEdits, presetEditFile } from "../src/worker/preset-edits";
 import type { Store } from "../src/worker/store";
-import { readPresets, writePresets } from "../src/worker/teams";
+import { readPresets, resolveNamedTeam, writePresets } from "../src/worker/teams";
 import { checkTeam, type Preset } from "../src/shared/team";
 
 /** An Orca whose plugin storage is a map, shared by everything made over it (a worker and its restart), and whose notices are kept. */
@@ -137,6 +137,21 @@ describe("editing a preset as a file", () => {
     expect(presets.find((entry) => entry.id === "p-1")!.team.mode).toBe("delegation");
     expect(presets.find((entry) => entry.id === "p-2")!.team.name).toBe("docs renamed");
     expect(presets.map((entry) => entry.team.name)).toContain("cli");
+  });
+
+  it("does not copy a preset deleted meanwhile as a blank one under its name", async () => {
+    const { orca, root } = await setup();
+    const api = createApi({ adapter: { orca } as unknown as OrcaAdapter, store: null as unknown as Store, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [] });
+    expect(await api.createTeam({ root, name: "web", presetId: "p-gone" })).toEqual({ file: null, opened: false, error: "missing" });
+    expect(existsSync(join(root, ".agents", "teams"))).toBe(false);
+  });
+
+  it("tells a native @atelier start why the project preset it names can't be used", async () => {
+    const { orca, root } = await setup();
+    mkdirSync(join(root, ".agents", "teams"), { recursive: true });
+    writeFileSync(join(root, ".agents", "teams", "web.team.json"), "{ broken");
+    const found = await resolveNamedTeam(orca, root, "web", "");
+    expect(found).toMatchObject({ problem: expect.stringMatching(/^The project preset \.agents\/teams\/web\.team\.json can't be used: /) });
   });
 
   it("takes a save made while no worker ran when it restarts, and removes a deleted preset's file", async () => {

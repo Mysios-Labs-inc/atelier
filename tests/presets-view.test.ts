@@ -146,9 +146,14 @@ describe("starting a commission", () => {
     expect(result.error).toMatch(/its foreman is running: open its ticket/);
   });
 
-  it("drops control characters from the request before it reaches a terminal", async () => {
-    await build().commission(ask({ request: "Fix\u001b[2Jthe login\u0007 bug\nfast" }));
-    expect(starts[0]!.request).toBe("Fix[2Jthe login bug\nfast");
+  it("drops control characters from the request before it reaches a terminal, a carriage return among them", async () => {
+    await build().commission(ask({ request: "Fix\u001b[2Jthe login\u0007 bug\r\nfast\rnow\u009b2J" }));
+    expect(starts[0]!.request).toBe("Fix[2Jthe login bug\nfast\nnow2J");
+  });
+
+  it("names a foreman running in a new worktree after its start failed", async () => {
+    const commissions = createCommission({ presets: async () => presets, projects: async () => projects, start: async () => Promise.reject(new Error("timed out")), foremanSince: (_, path) => (path === projects[0]!.path ? "term_wt" : null), log: () => undefined });
+    expect(await commissions.commission(ask({ worktree: "fix/login" }))).toMatchObject({ ok: false, leadId: "term_wt" });
   });
 
   it("refuses a worktree name git refuses, a leading dot among them", async () => {
@@ -165,8 +170,8 @@ describe("starting a commission", () => {
   it("says why a start failed and lets the master try again", async () => {
     const commissions = createCommission({ presets: async () => presets, projects: async () => projects, start: async () => Promise.reject(new Error("Orca is not running.")), foremanSince: () => null, log: (message) => logs.push(message) });
     const result = await commissions.commission(ask());
-    // No foreman launched: the reason alone, no warning about one running.
-    expect(result).toEqual({ ok: false, error: "The commission could not start: Orca is not running." });
+    // No foreman found: the reason, and where to look in case one did open.
+    expect(result).toEqual({ ok: false, error: "The commission could not start: Orca is not running. If a foreman did open, it shows on the floor: check there before trying again." });
     expect((await commissions.commission(ask())).error).not.toMatch(/already starting/);
   });
 });

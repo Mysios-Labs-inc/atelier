@@ -118,6 +118,24 @@ describe("starting a commission", () => {
     expect(started[1]?.team).toEqual({ kind: "named", name: null, root: "/code/app" });
   });
 
+  it("asks again when a name is both a project preset and a stored preset, instead of picking one by order", async () => {
+    const { run, started } = harness();
+    const answer = await run("start", "/code/app", "--preset", "web", "Do it");
+    expect(answer).toMatchObject({ isError: true });
+    expect(answer.text).toContain('"web" is both a project preset (.agents/teams/web.team.json) and a stored preset (p-5)');
+    // Named by its file or by its id, each is clear.
+    await run("start", "/code/app", "--preset", ".agents/teams/web.team.json", "Do it");
+    await run("start", "/code/app", "--preset", "p-5", "Do it");
+    expect(started.map((input) => input.team)).toEqual([{ kind: "file", file: ".agents/teams/web.team.json", root: "/code/app" }, { kind: "preset", presetId: "p-5" }]);
+  });
+
+  it("refuses a flag given without its value, and a name that matches several presets on a new bench", async () => {
+    const { run, started } = harness();
+    expect((await run("start", "/code/app", "--preset", "docs", "--worktree", "--wait", "Do it")).text).toContain("--worktree takes a value.");
+    expect((await run("start", "/code/app", "--preset", "fast", "--worktree", "x", "Do it")).text).toContain('"fast" matches 2 presets: "Fast pair", "Fast review".');
+    expect(started).toEqual([]);
+  });
+
   it("asks which preset when the project has several, and refuses unknown places, presets and modes", async () => {
     const { run, started } = harness();
     expect((await run("start", "/code/app", "Do it")).text).toContain("app has 2 project presets: name one with --preset (project presets: web, docs; presets: Fast pair, Fast review, web)");
@@ -140,13 +158,12 @@ describe("starting from a preset", () => {
     expect(started.map((input) => input.team)).toEqual([{ kind: "preset", presetId: "p-7" }, { kind: "preset", presetId: "p-9" }, { kind: "preset", presetId: "p-9" }]);
   });
 
-  it("looks in the project's presets first, then in the stored ones, and --team is the old name of --preset", async () => {
+  it("takes a project preset or a stored preset by name, and --team is the old name of --preset", async () => {
     const { run, started } = harness();
-    // A project preset and a stored preset are both called "web": the project's wins, as it did for --team.
-    await run("start", "/code/app", "--preset", "web", "Do it");
-    await run("start", "/code/app", "--team", "web", "Do it");
+    await run("start", "/code/app", "--preset", "docs", "Do it");
+    await run("start", "/code/app", "--team", "docs", "Do it");
     await run("start", "/code/app", "--preset", "p-5", "Do it");
-    expect(started.map((input) => input.team)).toEqual([{ kind: "file", file: ".agents/teams/web.team.json", root: "/code/app" }, { kind: "file", file: ".agents/teams/web.team.json", root: "/code/app" }, { kind: "preset", presetId: "p-5" }]);
+    expect(started.map((input) => input.team)).toEqual([{ kind: "file", file: ".agents/teams/docs.team.json", root: "/code/app" }, { kind: "file", file: ".agents/teams/docs.team.json", root: "/code/app" }, { kind: "preset", presetId: "p-5" }]);
   });
 
   it("refuses an ambiguous or unknown preset, both flags, and an empty --preset", async () => {
@@ -194,7 +211,7 @@ describe("the old names", () => {
 describe("the mode words", () => {
   it("map --mode shared and solo to the stored team and delegation, and still take the old words", async () => {
     const { run, started } = harness();
-    for (const mode of ["shared", "solo", "team", "delegation", "auto", "none"]) await run("start", "/code/app", "--preset", "web", "--mode", mode, "Do it");
+    for (const mode of ["shared", "solo", "team", "delegation", "auto", "none"]) await run("start", "/code/app", "--preset", "docs", "--mode", mode, "Do it");
     expect(started.map((input) => input.mode)).toEqual(["team", "delegation", "team", "delegation", "auto", "none"]);
   });
 
@@ -203,7 +220,7 @@ describe("the mode words", () => {
     expect((await run("mode", "term_abc", "solo")).text).toContain("The commission runs in solo mode now.");
     expect((await run("mode", "term_abc", "shared")).text).toContain("shared mode");
     expect((await run("mode", "term_abc", "delegation")).text).toContain("solo mode");
-    expect(modes.map((input) => (input as { mode: string }).mode)).toEqual(["delegation", "team", "delegation"]);
+    expect(modes.map((input) => Reflect.get(Object(input), "mode"))).toEqual(["delegation", "team", "delegation"]);
     expect((await run("mode", "term_abc", "everyone")).text).toContain("<auto|shared|solo|none>");
   });
 });

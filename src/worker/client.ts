@@ -425,6 +425,10 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       const place = placeOf(state.projects, await deps.workspaces().catch(() => []), where);
       if (!place) return fail(`Orca has no project at ${where}. Add the folder to Orca first; \`atelier projects\` lists them.`);
       const { project, path } = place;
+      // A flag given without its value (`--mode --wait`) is a mistake, not a default: a bare --worktree would start in
+      // the checkout itself.
+      const bare = ["preset", "team", "mode", "language", "worktree"].find((name) => flags[name] === true);
+      if (bare) return fail(`--${bare} takes a value.`);
       const mode = text(flags.mode);
       // The words are shared and solo; the stored names team and delegation still work (1.1 stops accepting them).
       const chosenMode = mode ? modeOfWord(mode) ?? (isTeamMode(mode) ? mode : null) : null;
@@ -448,6 +452,8 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
         const named = wanted ?? null;
         const fallback = named ?? (state.settings.defaultTeam || null);
         const picked = fallback ? pickPreset(state.presets, fallback) : undefined;
+        // A name that matches several stored presets says which, rather than "not found" once the worktree exists.
+        if (named && typeof picked === "string" && picked.includes(" matches ")) return fail(picked);
         team = { kind: "named", name: named, root: project.path, ...(picked && typeof picked !== "string" ? { presetId: picked.id } : {}) };
       } else {
         const chosen = wanted ?? (project.teams.length === 1 ? project.teams[0]!.file : state.settings.defaultTeam || undefined);
@@ -455,6 +461,9 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
         if (!chosen) return fail(`${project.name} has ${project.teams.length ? `${project.teams.length} project presets` : "no project preset"}: name one with --preset (project presets: ${project.teams.map((team) => team.title).join(", ") || "none"}; presets: ${storedNames}).`);
         const key = chosen.toLowerCase();
         file = project.teams.find((team) => team.file === chosen || team.title.toLowerCase() === key || team.file.toLowerCase().endsWith(`/${key}.team.json`));
+        // In 1.0 --preset meant a stored preset only: a name both kinds have is asked again, not decided by the order.
+        const twin = wanted && file && !chosen.includes("/") ? state.presets.find((entry) => entry.id === chosen || teamTitle(entry.team).toLowerCase() === key) : undefined;
+        if (file && twin) return fail(`"${chosen}" is both a project preset (${file.file}) and a stored preset (${twin.id}): name the project preset by its file, or the stored one by its id.`);
         let picked: (typeof state.presets)[number] | string | undefined;
         if (!file) {
           picked = pickPreset(state.presets, chosen);

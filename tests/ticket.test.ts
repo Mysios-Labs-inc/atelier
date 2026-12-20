@@ -79,6 +79,15 @@ beforeEach(async () => {
 const api = (browser?: { url(route?: string): string | null }) =>
   createApi({ adapter, store, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [], ...(browser ? { browser: { ...browser, open: async () => undefined } } : {}) });
 
+describe("api.setMode", () => {
+  it("takes the shop's words as the phone sends them, stores the old names, and says what it takes", async () => {
+    await store.setLead(lead());
+    expect(await api().setMode({ terminalId: "lead1", mode: "solo" })).toMatchObject({ ok: true });
+    expect(store.lead("lead1")!.mode).toBe("delegation");
+    expect(await api().setMode({ terminalId: "lead1", mode: "everyone" as never })).toEqual({ ok: false, error: 'There is no mode "everyone": use auto, shared, solo or none.' });
+  });
+});
+
 describe("api.ticket", () => {
   it("is null for a session that is not known", async () => {
     expect(await api().ticket({ leadId: "nobody" })).toBeNull();

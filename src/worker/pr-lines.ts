@@ -1,4 +1,4 @@
-// How a followed PR reads in text: one line in the lead's `atelier-team status` and in `atelier report`, the same for both.
+// How a followed PR reads in text: one line in the foreman's `atelier-team status` and in `atelier ticket`, the same for both.
 import type { PrCiView } from "../shared/ci";
 
 const VERDICT = {

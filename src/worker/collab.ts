@@ -2332,7 +2332,7 @@ function buildTools(lang: PromptLanguage): { lead: ToolDef[]; member: ToolDef[] 
       "在帮手的工件（在它自己的工作台里完成）合并之后，删除它的工作台。帮手还在工作或在等待输入时会被拒绝。绝不强制删除：Orca 或 git 拒绝时（工作台里有改动），会返回它们的消息，且不改变任何东西。分支会保留，结果会说明它是否已推送。帮手随之退役。",
     ),
     input: z.object({
-      member: z.string().min(1).describe(tr("The hand to release: its name as the commission shows it, its role, its bench name or its agent id", "要释放的帮手：运行中显示的名字、角色、工作台名或 agent id")),
+      member: z.string().min(1).describe(tr("The hand to release: its name as the commission shows it, its role, its bench name or its agent id", "要释放的帮手：委托中显示的名字、角色、工作台名或 agent id")),
     }),
     async execute({ member: wanted }, { agent }) {
       const ctx = await leadContext(agent);
@@ -2762,7 +2762,8 @@ export async function handleShim(request: ShimRequest, caller: ShellCaller | nul
   const typed = request.command.trim().toLowerCase();
   const name = COMMAND_ALIASES[typed] ?? typed;
   if (!name || name === "help" || name === "--help" || name === "-h") {
-    const topic = typeof (request.input as { command?: unknown })?.command === "string" ? String((request.input as { command: string }).command) : "";
+    const given = request.input && typeof request.input === "object" && "command" in request.input ? request.input.command : undefined;
+    const topic = typeof given === "string" ? given.trim().toLowerCase() : "";
     const asked = COMMAND_ALIASES[topic] ?? topic;
     const tool = topic ? tools.find((entry) => entry.name === `${TEAM_BIN} ${asked}` || entry.name === asked) : undefined;
     if (tool) return { isError: false, text: [`${tool.name}: ${tool.title}`, tool.description, "", lang === "zh" ? "字段（JSON）：" : "Fields (JSON):", ...fieldsOf(tool.input)].join("\n") };

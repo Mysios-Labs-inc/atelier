@@ -16,7 +16,7 @@ export interface TeamFile {
   errors: string[];
 }
 
-const reason = (error: unknown) => errorCode(error) ?? (error instanceof Error ? error.message : String(error));
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The team files in a checkout. A checkout without the folder has none; a folder or file that can't be read is listed
  *  with why, so it shows as a preset that can't start instead of vanishing. */
@@ -155,13 +155,18 @@ export async function teamOfLead(orca: OrcaWorker, lead: LeadSession): Promise<{
   return { team: lead.team, source: "the preset chosen when the commission started" };
 }
 
-/** The team a native `@atelier` start names: a team file of the checkout or a preset by title, else the only or default one. */
-export async function resolveNamedTeam(orca: OrcaWorker, root: string, name: string, defaultTeam: string): Promise<{ team: Team; source: TeamSource } | null> {
-  const files = (await teamFiles(root)).filter((entry) => entry.team);
+/** The team a native `@atelier` start names: a team file of the checkout or a preset by title, else the only or default
+ *  one. `problem`: the named project preset exists but can't be used, and why. */
+export async function resolveNamedTeam(orca: OrcaWorker, root: string, name: string, defaultTeam: string): Promise<{ team: Team; source: TeamSource } | { problem: string } | null> {
+  const all = await teamFiles(root);
+  const files = all.filter((entry) => entry.team);
   const presets = await readPresets(orca);
   const wanted = (name || defaultTeam).trim().toLowerCase();
   const match = (title: string, file?: string) => title.toLowerCase() === wanted || (file ?? "").toLowerCase().endsWith(`/${wanted}${TEAM_SUFFIX}`);
   if (wanted) {
+    // A named project preset that can't be read or checked is reported with why, not passed over for another.
+    const named = all.find((entry) => match(entry.title, entry.file));
+    if (named && !named.team) return { problem: `The project preset ${named.file} can't be used: ${named.errors.join("; ")}` };
     const file = files.find((entry) => match(entry.title, entry.file));
     if (file) return { team: file.team!, source: { kind: "file", file: file.file } };
     const preset = presets.find((entry) => match(teamTitle(entry.team)) || entry.id === wanted);

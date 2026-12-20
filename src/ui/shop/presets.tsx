@@ -85,7 +85,8 @@ function CardActions({ card, sidebar, onChanged }: { card: PresetCard; sidebar: 
             setProblem(null);
             // The file is written even when Orca can't open it: still a copy, so the cards refresh either way.
             call("createTeam", { root, name: card.name, presetId: id }).then((result) => {
-              if (!result.opened) setProblem(t("presets.copiedClosed", { error: result.error ?? "" }));
+              if (result.error === "missing") setProblem(t("presets.gone"));
+              else if (!result.opened) setProblem(t("presets.copiedClosed", { error: result.error ?? "" }));
               onChanged();
             }, (error: unknown) => setProblem(errorText(error)));
           }}

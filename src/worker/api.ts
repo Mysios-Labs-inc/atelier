@@ -13,6 +13,7 @@ import type { LedgerView } from "../shared/ledger-view";
 import { prCiView } from "../shared/ci";
 import { lifecycleOf, stampOf } from "../shared/lifecycle";
 import type { TicketHand, TicketView } from "../shared/ticket";
+import { createDock, liveGh, type DockGh } from "./dock";
 import { mergedReverts } from "./gh";
 import { readLedger } from "./ledger";
 import { ompUsage } from "./transcripts";
@@ -53,6 +54,8 @@ export interface ApiDeps {
   presetEdits?: PresetEdits;
   /** The worker's log, for what the counter hides from the master (a screen it could not read). */
   log?: (message: string) => void;
+  /** What the dock reads from GitHub (tests pass a fake). */
+  dockGh?: DockGh;
 }
 
 export function runView(run: Run, memberOf: (agentId: string) => Pick<MemberSession, "agent" | "model" | "pr" | "ciError"> | undefined = () => undefined): RunView {
@@ -932,6 +935,8 @@ export function createApi(deps: ApiDeps) {
     }
   }
 
+  const dock = createDock({ gh: deps.dockGh ?? liveGh, store, get dir() { return store.dir; }, projects, presets: () => readPresets(orca), start, log: (message) => deps.log?.(message) });
+
   return {
     state,
     openTeamFile: async ({ root, file }: { root: string; file: string }) => openFileAt(root, file),
@@ -976,6 +981,12 @@ export function createApi(deps: ApiDeps) {
     phoneUrl: async (): Promise<PhoneUrl> => (deps.phone ? deps.phone() : { url: null, reason: "off" }),
     board,
     ledger: ledgerScreen,
+    /** The dock: the last read of every git project's issues, pull requests and runs; see dock.ts. */
+    dock: dock.dock,
+    /** Reads the dock again (the worker's timer calls it once a minute); one read at a time. */
+    refreshDock: dock.refresh,
+    commissionIssue: dock.commissionIssue,
+    rerunOnce: dock.rerunOnce,
     answer,
     say,
     answerQuestion,

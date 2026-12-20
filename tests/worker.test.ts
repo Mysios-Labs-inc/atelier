@@ -896,6 +896,10 @@ describe("the launch hook", () => {
     const event = await onAgentLaunch(deps(), { agent: "codex", workspaceId: "p::/repo", terminalId: "t1", command: "codex", env: {} });
     expect(event.env.PATH?.startsWith(`${join("/plugins/atelier-team", "bin")}${delimiter}`)).toBe(true);
     expect(event.env.AGENT_TEAM_SOCKET).toBe("/tmp/s.sock");
+    // With the launcher that outlives updates, agents get its folder instead of this version's.
+    const launched = await onAgentLaunch({ ...deps(), teamBinDir: "/home/me/.atelier/abc/bin" }, { agent: "codex", workspaceId: "p::/repo", terminalId: "t1", command: "codex", env: {} });
+    expect(launched.env.PATH?.startsWith(`/home/me/.atelier/abc/bin${delimiter}`)).toBe(true);
+    expect(launched.env.AGENT_TEAM_BIN).toBe("/home/me/.atelier/abc/bin");
   });
 
   it("ties a launch to its terminal, drops the marker, and gives Claude its standing instructions", async () => {

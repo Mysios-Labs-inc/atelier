@@ -22,6 +22,7 @@ import { PresetEdits } from "./preset-edits";
 import { ledgerFromRuns, seedLedger } from "./ledger";
 import { createWaitNotifier } from "./signals";
 import { Store } from "./store";
+import { installTeamLauncher } from "./team-launcher";
 import { seedPresets, teamOfLead } from "./teams";
 import { adoptVersionData, versionSockets } from "./versions";
 import { createTailnetCounter, loadTailnetToken } from "./tailnet";
@@ -55,9 +56,22 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   // The board's ledger starts from what the runs' CI events still tell, the first time there is none.
   void seedLedger(store.dir, ledgerFromRuns(store.allRuns(), (leadId) => store.lead(leadId)?.projectName ?? ""))
     .catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} could not start the board's ledger: ${String(error)}`));
-  initCollaboration(adapter, store, (lead) => teamOfLead(orca, lead), join(pluginRoot, "bin", "atelier-team"));
   // What the sidebar shows as the plugin's problems; read each time the state is.
   const problems: string[] = [];
+  // Agents call `atelier-team` through a launcher that outlives updates (see team-launcher.ts); Windows has no sh to run
+  // it, so its agents keep this version's own command.
+  const ownTeamBin = join(pluginRoot, "bin", "atelier-team");
+  let teamBin = ownTeamBin;
+  if (process.platform !== "win32") {
+    try {
+      teamBin = installTeamLauncher(join(dataDir(pluginRoot), "bin"), ownTeamBin);
+    } catch (error) {
+      const problem = `Could not write the atelier-team launcher, so agents started now lose their command once an update removes this version's folder: ${String(error)}`;
+      orca.log(`${PLUGIN_MESSAGE_PREFIX} ${problem}`);
+      problems.push(problem);
+    }
+  }
+  initCollaboration(adapter, store, (lead) => teamOfLead(orca, lead), teamBin);
   // The commission presets shipped in presets/ (fix, feature, epic, review, debug, chore), added once each.
   void seedPresets(orca, join(pluginRoot, "presets"))
     .then(({ added, skipped }) => {
@@ -244,6 +258,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     pluginRoot,
     socket: socketPath(pluginRoot),
     nodeBin: process.execPath,
+    teamBinDir: dirname(teamBin),
     settings: async () => {
       const value = await settings();
       return { directive: value.directive, defaultTeam: value.defaultTeam, language: value.language };

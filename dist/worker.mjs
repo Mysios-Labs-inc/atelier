@@ -6,10 +6,10 @@ var __export = (target, all) => {
 };
 
 // src/worker/main.ts
-import { chmodSync as chmodSync4, realpathSync as realpathSync2, unlinkSync as unlinkSync3 } from "node:fs";
+import { chmodSync as chmodSync5, realpathSync as realpathSync2, unlinkSync as unlinkSync3 } from "node:fs";
 import { createServer as createServer2 } from "node:net";
 import { homedir as homedir7, networkInterfaces } from "node:os";
-import { dirname as dirname5, join as join18 } from "node:path";
+import { dirname as dirname5, join as join19 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/shared/json.ts
@@ -15830,7 +15830,7 @@ var sourceText2 = (session) => session.source.kind === "file" ? session.source.f
 async function onAgentLaunch(deps, event) {
   const os = deps.platform ?? process.platform;
   if (os === "win32" && isWslPath(workspaceParts(event.workspaceId).path)) return event;
-  const bin = (os === "win32" ? win322 : posix3).join(deps.pluginRoot, "bin");
+  const bin = deps.teamBinDir ?? (os === "win32" ? win322 : posix3).join(deps.pluginRoot, "bin");
   const env = { ...withBinOnPath(event.env, bin, os), [ENV.socket]: deps.socket, [ENV.bin]: bin, [ENV.node]: deps.nodeBin };
   let tokens;
   try {
@@ -16009,24 +16009,58 @@ function createWaitNotifier(deps) {
   };
 }
 
+// src/worker/team-launcher.ts
+import { chmodSync as chmodSync4, mkdirSync as mkdirSync6, renameSync as renameSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join16 } from "node:path";
+var TEAM_LAUNCHER = [
+  "#!/bin/sh",
+  "# Installed by the Atelier plugin for Orca: runs the atelier-team command of the plugin version Orca runs now, so an",
+  "# agent keeps its command when an update moves the plugin to a new folder.",
+  'target=$(cat "$(dirname "$0")/current" 2>/dev/null)',
+  'if [ -z "$target" ] || [ ! -e "$target" ]; then',
+  `  echo "atelier-team: the Atelier plugin is not running in Orca (enable it in Settings → Plugins), so its commission can't be reached." >&2`,
+  "  exit 2",
+  "fi",
+  'if [ ! -x "$target" ]; then',
+  '  echo "atelier-team: $target cannot be run (it is not executable); reinstall the Atelier plugin in Orca." >&2',
+  "  exit 2",
+  "fi",
+  'exec "$target" "$@"',
+  ""
+].join("\n");
+function replace(path, content, mode, pid) {
+  const temporary = `${path}.${pid}.tmp`;
+  writeFileSync3(temporary, content, { mode });
+  chmodSync4(temporary, mode);
+  renameSync3(temporary, path);
+}
+function installTeamLauncher(dir, target, pid = process.pid) {
+  mkdirSync6(dir, { recursive: true, mode: 448 });
+  replace(join16(dir, "current"), `${target}
+`, 384, pid);
+  const launcher = join16(dir, TEAM_BIN);
+  replace(launcher, TEAM_LAUNCHER, 493, pid);
+  return launcher;
+}
+
 // src/worker/versions.ts
 import { cpSync, existsSync as existsSync4, readdirSync, statSync as statSync2 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
-import { join as join16 } from "node:path";
+import { join as join17 } from "node:path";
 function versionFolders(pluginRoot2) {
   const install = installFolder(pluginRoot2);
   if (install === pluginRoot2) return [];
   try {
-    return readdirSync(install).filter((name2) => VERSION_FOLDER.test(name2)).map((name2) => join16(install, name2));
+    return readdirSync(install).filter((name2) => VERSION_FOLDER.test(name2)).map((name2) => join17(install, name2));
   } catch {
     return [];
   }
 }
 function adoptVersionData(pluginRoot2, home2 = homedir6(), os = process.platform) {
   const target = dataDir(pluginRoot2, os, home2);
-  if (existsSync4(join16(target, "index.json"))) return null;
-  const modified = (dir) => statSync2(join16(dir, "index.json")).mtimeMs;
-  const newest = versionFolders(pluginRoot2).map((folder) => versionDataDir(folder, os, home2)).filter((dir) => dir !== target && existsSync4(join16(dir, "index.json"))).sort((a, b) => modified(b) - modified(a))[0];
+  if (existsSync4(join17(target, "index.json"))) return null;
+  const modified = (dir) => statSync2(join17(dir, "index.json")).mtimeMs;
+  const newest = versionFolders(pluginRoot2).map((folder) => versionDataDir(folder, os, home2)).filter((dir) => dir !== target && existsSync4(join17(dir, "index.json"))).sort((a, b) => modified(b) - modified(a))[0];
   if (!newest) return null;
   cpSync(newest, target, { recursive: true });
   return newest;
@@ -16039,7 +16073,7 @@ function versionSockets(pluginRoot2, os = process.platform, home2 = homedir6(), 
 // src/worker/browser-key.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
 import { readFileSync as readFileSync4 } from "node:fs";
-import { join as join17 } from "node:path";
+import { join as join18 } from "node:path";
 var FILE3 = "browser-key.json";
 function isSaved(value) {
   if (!value || typeof value !== "object" || !("token" in value) || !("port" in value) || !("orca" in value)) return false;
@@ -16047,7 +16081,7 @@ function isSaved(value) {
   return typeof token === "string" && TOKEN_SHAPE.test(token) && typeof port === "number" && Number.isInteger(port) && port > 0 && port < 65536 && typeof orca2 === "number" && Number.isInteger(orca2);
 }
 function loadBrowserKey(dir, orca2, log) {
-  const path = join17(dir, FILE3);
+  const path = join18(dir, FILE3);
   const fresh = (why) => {
     log(`browser key: a new one (${why}); pages opened before need reopening`);
     return { token: randomBytes3(24).toString("base64url"), port: null };
@@ -16320,9 +16354,9 @@ function startWebServer(deps, options = {}) {
 var pluginRoot = (() => {
   const here = dirname5(fileURLToPath(import.meta.url));
   try {
-    return realpathSync2(join18(here, ".."));
+    return realpathSync2(join19(here, ".."));
   } catch {
-    return join18(here, "..");
+    return join19(here, "..");
   }
 })();
 var locale = "en";
@@ -16338,9 +16372,20 @@ async function activate(orca2) {
   const store2 = new Store(dataDir(pluginRoot));
   await store2.load();
   void seedLedger(store2.dir, ledgerFromRuns(store2.allRuns(), (leadId) => store2.lead(leadId)?.projectName ?? "")).catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} could not start the board's ledger: ${String(error2)}`));
-  initCollaboration(adapter, store2, (lead) => teamOfLead(orca2, lead), join18(pluginRoot, "bin", "atelier-team"));
   const problems = [];
-  void seedPresets(orca2, join18(pluginRoot, "presets")).then(({ added, skipped }) => {
+  const ownTeamBin = join19(pluginRoot, "bin", "atelier-team");
+  let teamBin = ownTeamBin;
+  if (process.platform !== "win32") {
+    try {
+      teamBin = installTeamLauncher(join19(dataDir(pluginRoot), "bin"), ownTeamBin);
+    } catch (error2) {
+      const problem = `Could not write the atelier-team launcher, so agents started now lose their command once an update removes this version's folder: ${String(error2)}`;
+      orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${problem}`);
+      problems.push(problem);
+    }
+  }
+  initCollaboration(adapter, store2, (lead) => teamOfLead(orca2, lead), teamBin);
+  void seedPresets(orca2, join19(pluginRoot, "presets")).then(({ added, skipped }) => {
     if (added.length) orca2.log(`${PLUGIN_MESSAGE_PREFIX} added the shipped presets: ${added.join(", ")}`);
     if (skipped.length) orca2.log(`${PLUGIN_MESSAGE_PREFIX} kept your own presets named ${skipped.join(", ")} instead of the shipped ones`);
   }).catch((error2) => {
@@ -16360,7 +16405,7 @@ async function activate(orca2) {
   const browserLog = (message2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message2}`);
   const browserKey = loadBrowserKey(dataDir(pluginRoot), process.ppid, browserLog);
   const web = startWebServer({
-    appHtml: join18(pluginRoot, "dist", "app.html"),
+    appHtml: join19(pluginRoot, "dist", "app.html"),
     leadOfRun,
     handler: (name2) => browserHandler(api, name2),
     log: (message2) => orca2.log(message2)
@@ -16379,7 +16424,7 @@ async function activate(orca2) {
     },
     interfaces: () => networkInterfaces(),
     loadToken: () => loadTailnetToken(dataDir(pluginRoot), (message2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} ${message2}`)),
-    start: (options) => startWebServer({ appHtml: join18(pluginRoot, "dist", "app.html"), leadOfRun, handler: (name2) => browserHandler(api, name2), log: (message2) => orca2.log(message2) }, options),
+    start: (options) => startWebServer({ appHtml: join19(pluginRoot, "dist", "app.html"), leadOfRun, handler: (name2) => browserHandler(api, name2), log: (message2) => orca2.log(message2) }, options),
     // `settings.onDidChange` is in Orca's worker API but not in OrcaWorker's typing (adapter.ts), so it is looked up, not assumed.
     watch: (handler) => {
       const subscribe = Reflect.get(orca2.settings, "onDidChange");
@@ -16490,6 +16535,7 @@ async function activate(orca2) {
     pluginRoot,
     socket: socketPath(pluginRoot),
     nodeBin: process.execPath,
+    teamBinDir: dirname5(teamBin),
     settings: async () => {
       const value = await settings();
       return { directive: value.directive, defaultTeam: value.defaultTeam, language: value.language };
@@ -16661,7 +16707,7 @@ function serveShim(path, handle, log) {
   if (process.platform !== "win32") {
     server.on("listening", () => {
       try {
-        chmodSync4(path, 384);
+        chmodSync5(path, 384);
       } catch {
       }
     });

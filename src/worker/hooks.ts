@@ -85,6 +85,9 @@ export interface HookDeps {
   pluginRoot: string;
   socket: string;
   nodeBin: string;
+  /** The folder whose `atelier-team` agents get on their PATH: the launcher's, which outlives updates (see
+   *  team-launcher.ts); this version's own `bin` when unset. */
+  teamBinDir?: string;
   settings(): Promise<{ directive: boolean; defaultTeam: string; language: string }>;
   locale(): string;
   /** The platform the worker and its agents run on; the worker's own unless a test sets it. */
@@ -169,7 +172,7 @@ export async function onAgentLaunch(deps: HookDeps, event: { agent: string; work
   const os = deps.platform ?? process.platform;
   // A launch in WSL stays exactly as it is, as Orca's plugin guide asks: the desktop's paths and pipe mean nothing there.
   if (os === "win32" && isWslPath(workspaceParts(event.workspaceId).path)) return event;
-  const bin = (os === "win32" ? win32 : posix).join(deps.pluginRoot, "bin");
+  const bin = deps.teamBinDir ?? (os === "win32" ? win32 : posix).join(deps.pluginRoot, "bin");
   const env = { ...withBinOnPath(event.env, bin, os), [ENV.socket]: deps.socket, [ENV.bin]: bin, [ENV.node]: deps.nodeBin };
   let tokens: ShellWord[];
   try {

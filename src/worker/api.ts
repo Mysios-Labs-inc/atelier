@@ -14,7 +14,8 @@ import { prCiView } from "../shared/ci";
 import { mergedReverts } from "./gh";
 import { readLedger } from "./ledger";
 import { ompUsage } from "./transcripts";
-import { answerKeys, recognizePrompt } from "./permission-prompt";
+import { answerKeys, maskQuestion, recognizePrompt } from "./permission-prompt";
+import type { Question } from "../shared/ticket";
 import type { OrcaAdapter, WorkspaceRow } from "./adapter";
 import { surfaceOf, type Surface } from "../shared/agents";
 import { LaunchRefused } from "./adapter";
@@ -656,9 +657,19 @@ export function createApi(deps: ApiDeps) {
   const SAY_CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f]/;
 
   /**
-   * Sends the master's words to a foreman of an open commission, the way `atelier say` does. Not while the foreman waits
-   * on a permission: typing into that prompt denies the tool call. A newline would submit the message early, so line
-   * breaks and tabs become single spaces.
+   * Types `text` into a foreman's terminal. Not while the foreman waits on a permission: typing into that prompt denies
+   * the tool call.
+   */
+  async function typeToForeman(lead: LeadSession, text: string): Promise<{ ok: boolean; error?: string }> {
+    const permissionWait = "The foreman waits on a permission; answer it first.";
+    // An answer in flight has just sent a key there: typing now could land in the prompt it is waiting to see leave.
+    if (answering.has(lead.terminalId) || adapter.stateOf(lead.terminalId) === "blocked" || (await promptOf(lead.terminalId))) return { ok: false, error: permissionWait };
+    return (await adapter.send(lead.terminalId, text)) ? { ok: true } : { ok: false, error: "Orca did not take the message: the foreman's terminal may be gone." };
+  }
+
+  /**
+   * Sends the master's words to a foreman of an open commission, the way `atelier say` does. A newline would submit the
+   * message early, so line breaks and tabs become single spaces.
    */
   async function say(input: { terminalId: string; text: string }): Promise<{ ok: boolean; error?: string }> {
     await store.load();
@@ -668,10 +679,44 @@ export function createApi(deps: ApiDeps) {
     const text = typeof input.text === "string" ? input.text.replace(/[\n\t]/g, " ").replace(/ {2,}/g, " ").trim() : "";
     if (!text) return { ok: false, error: "The message is empty." };
     if (text.length > SAY_MAX) return { ok: false, error: `The message is longer than ${SAY_MAX} characters.` };
-    const permissionWait = "The foreman waits on a permission; answer it first.";
-    // An answer in flight has just sent a key there: typing now could land in the prompt it is waiting to see leave.
-    if (answering.has(lead.terminalId) || adapter.stateOf(lead.terminalId) === "blocked" || (await promptOf(lead.terminalId))) return { ok: false, error: permissionWait };
-    return (await adapter.send(lead.terminalId, text)) ? { ok: true } : { ok: false, error: "Orca did not take the message: the foreman's terminal may be gone." };
+    return typeToForeman(lead, text);
+  }
+
+  /** Answers to a foreman's question, one at a time per lead, so a second click waits for the first and then finds the question closed. */
+  const questionTails = new Map<string, Promise<unknown>>();
+  const QUESTION_ECHO_MAX = 120;
+
+  /**
+   * Gives the master's choice to the foreman that asked (`atelier-team ask`): the option's label goes back as stored,
+   * word for word. The question closes only after the message went out; when it did not, it stays open and the error
+   * comes back. `questionId` must be the open one, so a second click or a second counter finds it already answered.
+   */
+  function answerQuestion(input: { terminalId: string; questionId: string; option: number }): Promise<{ ok: boolean; error?: string }> {
+    const run = async (): Promise<{ ok: boolean; error?: string }> => {
+      await store.load();
+      const lead = store.lead(input.terminalId);
+      if (!lead || lead.endedAt) return { ok: false, error: "That session is gone." };
+      const open = lead.question;
+      if (!open) return { ok: false, error: "That question was already answered or replaced." };
+      if (open.id !== input.questionId) return { ok: false, error: "That question was already answered or replaced." };
+      const chosen = Number.isInteger(input.option) ? open.options[input.option] : undefined;
+      if (!chosen) return { ok: false, error: `The question has no option ${String(input.option)}.` };
+      // Labels are one line (checked when the foreman asked); the question text may not be, so it is flattened and cut.
+      const flat = open.text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/ {2,}/g, " ").trim();
+      const echo = flat.length > QUESTION_ECHO_MAX ? `${flat.slice(0, QUESTION_ECHO_MAX - 1).trimEnd()}…` : flat;
+      const sent = await typeToForeman(lead, `${PLUGIN_MESSAGE_PREFIX} The master answered your question "${echo}": ${chosen.label}`);
+      if (!sent.ok) return sent;
+      await store.closeQuestion(lead.terminalId, open.id);
+      boardRead = null;
+      return { ok: true };
+    };
+    const tail = (questionTails.get(input.terminalId) ?? Promise.resolve()).then(run, run);
+    questionTails.set(input.terminalId, tail);
+    const forget = () => {
+      if (questionTails.get(input.terminalId) === tail) questionTails.delete(input.terminalId);
+    };
+    tail.then(forget, forget);
+    return tail;
   }
 
   /**
@@ -689,7 +734,7 @@ export function createApi(deps: ApiDeps) {
       await probeStates().catch(() => undefined);
       const live = store.leads().filter((lead) => !lead.endedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 40);
       const views = await Promise.all(live.map((lead) => leadView({ ...deps, live: liveState }, lead)));
-      const leads: BoardLead[] = live.map((lead, index) => ({ view: views[index]!, project: lead.projectName }));
+      const leads: BoardLead[] = live.map((lead, index) => ({ view: views[index]!, project: lead.projectName, question: lead.question ? maskQuestion(lead.question) : null }));
       const ledger = await readLedger(store.dir);
       const readySince = readySinceOf(ledger);
       // Each agent stopped on a permission is read once, in parallel; a failed read is no prompt (the counter then offers
@@ -771,6 +816,7 @@ export function createApi(deps: ApiDeps) {
     board,
     answer,
     say,
+    answerQuestion,
     start,
     adopt,
     focus: async ({ terminalId }: { terminalId: string }): Promise<{ ok: boolean; error?: string }> =>

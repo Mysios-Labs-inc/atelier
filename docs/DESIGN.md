@@ -125,11 +125,31 @@ item appears.
 
 What the counter does not show yet:
 
-- A foreman's question to the master in its own reply (rule 5) is on the board only while that agent
-  waits for an answer in Orca's terms; a decision asked at the end of a turn is read in the session.
+- A foreman's question put in plain chat (not with `atelier-team ask`) is on the board only while that
+  agent waits for an answer in Orca's terms; a decision asked at the end of a turn is read in the session.
 - Whether a local check could have caught a CI failure is not measured; the steps that fail most are the
   candidates for one.
 - Hotfixes after merge are not counted, only reverts.
+
+### Asking the master: `atelier-team ask`
+
+A foreman puts one decision to the master with `atelier-team ask '{"question":…,"options":[{"label":…,"detail":…}],"recommended":0}'`:
+a question of 1 to 500 characters, 2 to 5 options (labels one line, up to 80 characters, unique without
+regard to case; details up to 200), and optionally the position of its recommendation. It works in every
+mode. The prompt tells the foreman to use it for anything that is the master's (scope, tradeoffs,
+anything hard to undo) instead of asking in chat, and not to guess while a question is open.
+
+- **One open question per foreman.** A second `ask` is refused with the open question quoted, because
+  the master may be reading it. The foreman can't withdraw or replace a question in this version.
+- **Stored with the session** (`question` on the lead in `index.json`), so it survives a worker restart.
+- **On the counter** it is a "question" item after permissions and before briefs, waiting since it was
+  asked. Its text, labels and details go through the same secret masking as a permission prompt.
+- **Answering** (`api.answerQuestion`, which the browser and the phone may call) sends the foreman
+  `[atelier] The master answered your question "<question, cut to 120 characters>": <label>`, the label as
+  stored. The question closes only once the message went out; if the terminal did not take it (or the
+  foreman waits on a permission) the question stays open and the error comes back. Answers to one
+  foreman go one at a time, so a double click or a second open counter gets "already answered or
+  replaced".
 
 ### One commission across several repos
 

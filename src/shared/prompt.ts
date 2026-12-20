@@ -48,6 +48,14 @@ function commandUsage(): string[] {
   ];
 }
 
+/** Decisions that are the master's: put them with `ask`, not in chat. */
+function askRules(): string[] {
+  return [
+    "## Decisions that are the user's",
+    `For any decision that belongs to the user (scope, a tradeoff, anything hard to undo), run \`${T.ask}\` with the question, 2 to 5 options and your recommendation (\`recommended\`, the position of your pick) instead of asking in plain chat. The user answers on their counter and their choice comes back to you in your terminal as a message starting ${PLUGIN_MESSAGE_PREFIX}, with the option's label. Only one question can be open at a time. While one is open, do not guess its answer or act as if an option were chosen: keep working on what does not depend on it, or end your turn.`,
+  ];
+}
+
 function modeRules(): string[] {
   return [
     "## Choosing the mode",
@@ -120,6 +128,8 @@ export function orchestratorPrompt(team: Team, source: string): string {
     `The team comes from ${source}.`,
     "",
     ...commandUsage(),
+    "",
+    ...askRules(),
     "",
     "## Team",
     ...teamTable(team),

@@ -20,7 +20,7 @@ export type WebHandler = (input: unknown) => Promise<unknown>;
  *  the board and runs, focusing an agent, confirming a brief, answering a permission, messaging the foreman and ending a
  *  commission. The token, the server's Host check and JSON-only bodies keep other pages out. Starting commissions,
  *  presets and team editing stay in Orca for this release. */
-export const BROWSER_CALLS = { board: true, runDetail: true, focus: true, confirmBrief: true, say: true, answer: true, endSession: true } as const satisfies Partial<Record<keyof Api, true>>;
+export const BROWSER_CALLS = { board: true, runDetail: true, focus: true, confirmBrief: true, say: true, answer: true, answerQuestion: true, endSession: true } as const satisfies Partial<Record<keyof Api, true>>;
 
 /** The handler a browser may call for `name`, from the frames' API; undefined for any call outside BROWSER_CALLS. */
 export function browserHandler(api: Readonly<Record<string, unknown>>, name: string): WebHandler | undefined {

@@ -125,10 +125,10 @@ describe("the browser report server", () => {
   it("serves a browser only the counter's calls, never the ones that start commissions, presets or team edits", async () => {
     const called: string[] = [];
     // phoneUrl hands out the tailnet link's token: a page holding one server's token must never learn the other's.
-    const names = ["board", "runDetail", "focus", "state", "start", "confirmBrief", "endSession", "say", "answer", "saveTeam", "setMode", "openInBrowser", "phoneUrl", "constructor", "toString"];
+    const names = ["board", "runDetail", "focus", "state", "start", "confirmBrief", "endSession", "say", "answer", "answerQuestion", "saveTeam", "setMode", "openInBrowser", "phoneUrl", "constructor", "toString"];
     const api = Object.fromEntries(names.map((name) => [name, (input: unknown) => (called.push(name), input)]));
     const served = names.filter((name) => browserHandler(api, name));
-    expect(served).toEqual(["board", "runDetail", "focus", "confirmBrief", "endSession", "say", "answer"]);
+    expect(served).toEqual(["board", "runDetail", "focus", "confirmBrief", "endSession", "say", "answer", "answerQuestion"]);
     await browserHandler(api, "focus")!({ terminalId: "t1" });
     expect(called).toEqual(["focus"]);
   });
@@ -142,7 +142,7 @@ describe("the browser report server", () => {
       pendingBrief: { brief: { title: "Dark mode", goal: "SECRET brief goal" }, confirmed: false },
       run: { id: "R1", title: "Dark mode", status: "active", round: 1, rounds: 2, updatedAt: "2026-12-04T14:05:00.000Z", posts: [{ text: "SECRET post" }], tasks: [task("done"), task("done"), task("doing"), task("todo"), task("dropped")] },
     } as unknown as LeadView;
-    const leads = [{ view: lead, project: "app" }];
+    const leads = [{ view: lead, project: "app", question: null }];
     const waiting = waitingItems(leads);
     const lanes = lanesOf(leads, waiting);
     expect(lanes[0]!.commissions[0]!.tasks).toEqual({ todo: 1, doing: 1, done: 2 });
@@ -151,7 +151,7 @@ describe("the browser report server", () => {
     const sent = JSON.stringify({ waiting, lanes });
     expect(sent).not.toContain("/Users/");
     expect(sent).not.toContain("SECRET");
-    expect(waitingItems([{ view: { ...lead, pendingBrief: { ...lead.pendingBrief!, confirmed: true } }, project: "app" }])).toEqual([]);
+    expect(waitingItems([{ view: { ...lead, pendingBrief: { ...lead.pendingBrief!, confirmed: true } }, project: "app", question: null }])).toEqual([]);
   });
 
   it("sends the page with a policy that keeps it unframed and talking only to this server", async () => {

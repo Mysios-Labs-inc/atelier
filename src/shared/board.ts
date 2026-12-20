@@ -160,11 +160,15 @@ export function waitTitle(item: WaitItem, lang: PromptLanguage): string {
   }
 }
 
-/** The open commissions in lanes by project: projects alphabetically, the most recently changed commission first. */
+/**
+ * The open commissions in lanes by project: projects alphabetically, the most recently changed commission first. A
+ * commission is open while its run is active, or, before its first run, while its lead's terminal is there.
+ */
 export function lanesOf(leads: readonly BoardLead[], waiting: readonly WaitItem[]): Lane[] {
   const byProject = new Map<string, LaneCommission[]>();
   for (const { view, project } of leads) {
-    if (view.ended) continue;
+    const open = view.run ? view.run.status === "active" : view.state !== "unknown";
+    if (view.ended || !open) continue;
     const tasks = { todo: 0, doing: 0, done: 0 };
     for (const task of view.run?.tasks ?? []) if (task.state !== "dropped") tasks[task.state] += 1;
     const retired = new Set((view.run?.members ?? []).filter((member) => member.retired).map((member) => member.agentId));

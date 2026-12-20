@@ -19,6 +19,7 @@ import { handleShim, initCollaboration, lastMessage, noteAgentWorking, onAgentSt
 import { onAgentLaunch, onAgentPrompt, type HookDeps } from "./hooks";
 import { listenRetrying, privateSocketFolder } from "./listen";
 import { PresetEdits } from "./preset-edits";
+import { ledgerFromRuns, seedLedger } from "./ledger";
 import { Store } from "./store";
 import { seedPresets, teamOfLead } from "./teams";
 import { adoptVersionData, versionSockets } from "./versions";
@@ -48,6 +49,9 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   }
   const store = new Store(dataDir(pluginRoot));
   await store.load();
+  // The board's ledger starts from what the runs' CI events still tell, the first time there is none.
+  void seedLedger(store.dir, ledgerFromRuns(store.allRuns(), (leadId) => store.lead(leadId)?.projectName ?? ""))
+    .catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} could not start the board's ledger: ${String(error)}`));
   initCollaboration(adapter, store, (lead) => teamOfLead(orca, lead), join(pluginRoot, "bin", "atelier-team"));
   // The commission presets shipped in presets/ (fix, feature, epic, review, debug, chore), added once each.
   void seedPresets(orca, join(pluginRoot, "presets"))

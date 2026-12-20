@@ -128,7 +128,8 @@ function waitTitle(item, lang) {
 function lanesOf(leads, waiting) {
   const byProject = /* @__PURE__ */ new Map();
   for (const { view, project } of leads) {
-    if (view.ended) continue;
+    const open2 = view.run ? view.run.status === "active" : view.state !== "unknown";
+    if (view.ended || !open2) continue;
     const tasks = { todo: 0, doing: 0, done: 0 };
     for (const task of view.run?.tasks ?? []) if (task.state !== "dropped") tasks[task.state] += 1;
     const retired = new Set((view.run?.members ?? []).filter((member) => member.retired).map((member) => member.agentId));
@@ -856,7 +857,7 @@ var OrcaAdapter = class _OrcaAdapter {
 
 // src/worker/api.ts
 import { existsSync as existsSync3 } from "node:fs";
-import { mkdir as mkdir3, writeFile as writeFile4 } from "node:fs/promises";
+import { mkdir as mkdir3, writeFile as writeFile5 } from "node:fs/promises";
 import { join as join11 } from "node:path";
 
 // src/shared/collab.ts
@@ -9265,12 +9266,47 @@ async function queueStatus(repo, sha, jobs, names = []) {
 }
 
 // src/worker/ledger.ts
-import { appendFile, readFile } from "node:fs/promises";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join as join4 } from "node:path";
 var FILE = "ledger.jsonl";
 async function appendLedger(dir, entry) {
   await appendFile(join4(dir, FILE), `${JSON.stringify(entry)}
 `);
+}
+function ledgerFromRuns(runs, projectOf) {
+  const entries = [];
+  for (const run2 of runs) {
+    const repos = /* @__PURE__ */ new Map();
+    const shas = /* @__PURE__ */ new Map();
+    for (const event of run2.events) {
+      if (event.component !== "ci") continue;
+      const pr = Number(event.subject.replace(/^#/, ""));
+      if (!Number.isInteger(pr) || pr <= 0) continue;
+      if (event.action === "start") {
+        const repo2 = /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+/.exec(event.note)?.[1];
+        if (repo2) repos.set(pr, repo2);
+        continue;
+      }
+      const repo = repos.get(pr);
+      if (!repo) continue;
+      const base = { at: event.at, repo, pr, project: projectOf(run2.leadAgentId), runId: run2.id };
+      const verdict = /^(pass|fail|infra) (\w+)$/.exec(event.note);
+      if (event.action === "verdict" && verdict) {
+        shas.set(pr, verdict[2]);
+        entries.push({ ...base, kind: "ci", verdict: verdict[1], sha: verdict[2], job: null, step: null });
+      } else if (event.action === "close" && event.note === "merged") {
+        entries.push({ ...base, kind: "merged", sha: shas.get(pr) ?? "" });
+      }
+    }
+  }
+  return entries.sort((a, b) => a.at.localeCompare(b.at));
+}
+async function seedLedger(dir, entries) {
+  const text2 = entries.map((entry) => `${JSON.stringify(entry)}
+`).join("");
+  await writeFile(join4(dir, FILE), text2, { flag: "wx" }).catch((error2) => {
+    if (error2.code !== "EEXIST") throw error2;
+  });
 }
 async function readLedger(dir) {
   const raw = await readFile(join4(dir, FILE), "utf8").catch(() => "");
@@ -9856,13 +9892,13 @@ var prLine = (title, pr, zh) => `${title}: ${prText(pr, zh)}`;
 // src/worker/store.ts
 import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
 import { mkdirSync } from "node:fs";
-import { readdir as readdir2, readFile as readFile3, rename, unlink, writeFile } from "node:fs/promises";
+import { readdir as readdir2, readFile as readFile3, rename, unlink, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join6 } from "node:path";
 var actors = new AsyncLocalStorage2();
 var asActor = (actor, work) => actors.run(actor, work);
 async function writeAtomic(file, text2) {
   const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(temp, text2);
+  await writeFile2(temp, text2);
   await rename(temp, file);
 }
 var Store = class {
@@ -12363,7 +12399,7 @@ ${text2}`;
 
 // src/worker/teams.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { mkdir, readdir as readdir3, readFile as readFile5, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir, readdir as readdir3, readFile as readFile5, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join8 } from "node:path";
 async function teamFiles(root) {
   const dir = join8(root, TEAMS_DIR);
@@ -12378,7 +12414,7 @@ async function teamFiles(root) {
 }
 async function ensureIgnored(root) {
   const ignore = join8(root, ".agents", ".gitignore");
-  if (!existsSync2(ignore)) await writeFile2(ignore, "# Atelier plugin: run report links and preset edits are local; team files are shared.\nruns/\n").catch(() => void 0);
+  if (!existsSync2(ignore)) await writeFile3(ignore, "# Atelier plugin: run report links and preset edits are local; team files are shared.\nruns/\n").catch(() => void 0);
 }
 async function saveTeamFile(root, team, file) {
   const checked = checkTeam(team);
@@ -12391,7 +12427,7 @@ async function saveTeamFile(root, team, file) {
     relative = `${TEAMS_DIR}/${base}`;
     for (let index = 2; existsSync2(join8(root, relative)); index += 1) relative = `${TEAMS_DIR}/${base.slice(0, -TEAM_SUFFIX.length)}-${index}${TEAM_SUFFIX}`;
   }
-  await writeFile2(join8(root, relative), serializeTeam(checked.team));
+  await writeFile3(join8(root, relative), serializeTeam(checked.team));
   return relative;
 }
 var PRESETS_KEY = "presets";
@@ -12613,7 +12649,7 @@ var OrcaModels = class {
 // src/worker/preset-edits.ts
 import { createHash as createHash2 } from "node:crypto";
 import { watch } from "node:fs";
-import { mkdir as mkdir2, readdir as readdir4, readFile as readFile6, rm, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir2, readdir as readdir4, readFile as readFile6, rm, writeFile as writeFile4 } from "node:fs/promises";
 import { join as join10 } from "node:path";
 var PRESET_EDIT_DIR = ".agents/runs/presets";
 var STATE_KEY = "presetEdits";
@@ -12645,7 +12681,7 @@ var PresetEdits = class {
       await this.sync(root, `${preset.id}${TEAM_SUFFIX}`);
     } else {
       const text2 = serializeTeam(editable(preset.team));
-      if (existing !== text2) await writeFile3(path, text2);
+      if (existing !== text2) await writeFile4(path, text2);
       await this.save((current) => ({ ...current, seen: { ...current.seen, [path]: digest(text2) } }));
     }
     this.follow(root);
@@ -12859,7 +12895,7 @@ async function runReportFile(lead, runId) {
   const relative = `.agents/runs/${runId}.team-run.json`;
   await mkdir3(join11(lead.path, ".agents", "runs"), { recursive: true });
   await ensureIgnored(lead.path);
-  await writeFile4(join11(lead.path, relative), JSON.stringify({ agentTeamRun: runId, note: "Opens the Atelier run report. The run itself is kept by the plugin." }, null, 2) + "\n");
+  await writeFile5(join11(lead.path, relative), JSON.stringify({ agentTeamRun: runId, note: "Opens the Atelier run report. The run itself is kept by the plugin." }, null, 2) + "\n");
   return relative;
 }
 var toLanguage = (value, fallback) => isPromptLanguage(value) ? value : fallback;
@@ -14193,6 +14229,7 @@ async function activate(orca2) {
   }
   const store2 = new Store(dataDir(pluginRoot));
   await store2.load();
+  void seedLedger(store2.dir, ledgerFromRuns(store2.allRuns(), (leadId) => store2.lead(leadId)?.projectName ?? "")).catch((error2) => orca2.log(`${PLUGIN_MESSAGE_PREFIX} could not start the board's ledger: ${String(error2)}`));
   initCollaboration(adapter, store2, (lead) => teamOfLead(orca2, lead), join14(pluginRoot, "bin", "atelier-team"));
   void seedPresets(orca2, join14(pluginRoot, "presets")).then(({ added, skipped }) => {
     if (added.length) orca2.log(`${PLUGIN_MESSAGE_PREFIX} added the shipped presets: ${added.join(", ")}`);

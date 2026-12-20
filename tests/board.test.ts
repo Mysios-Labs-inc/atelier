@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { DECIDE_NOW, handsAtWork, lanesOf, maxHandsOf, metricsOf, readySinceOf, revertedBy, waitingItems, waitTitle, type BoardLead, type LedgerEntry } from "../src/shared/board";
 import type { PrCiView } from "../src/shared/ci";
 import type { LeadView } from "../src/shared/views";
-import { appendLedger, readLedger } from "../src/worker/ledger";
+import { appendLedger, ledgerFromRuns, readLedger, seedLedger } from "../src/worker/ledger";
+import type { RunEvent } from "../src/shared/flow";
 
 const NOW = Date.parse("2026-12-20T12:00:00.000Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -83,6 +84,8 @@ describe("the commissions in lanes", () => {
       on(lead("L2", { run: { ...lead("L2").run!, updatedAt: ago(1) } }), "web"),
       on(lead("L3"), "api"),
       on(lead("L4", { ended: true }), "api"),
+      on(lead("L5", { run: { ...lead("L5").run!, status: "closed" } }), "api"),
+      on(lead("L6", { run: null, state: "unknown" }), "api"),
     ];
     const lanes = lanesOf(leads, []);
     expect(lanes.map((lane) => [lane.project, lane.commissions.map((commission) => commission.leadId)])).toEqual([["api", ["L3"]], ["web", ["L2", "L1"]]]);
@@ -161,5 +164,27 @@ describe("the ledger file", () => {
     await appendLedger(dir, { kind: "ci", at: ago(1), repo: "acme/web", pr: 2, sha: "b", verdict: "pass", job: null, step: null, project: "web", runId: null });
     expect((await readLedger(dir)).map((entry) => entry.pr)).toEqual([1, 2]);
     expect(await readLedger(join(dir, "missing"))).toEqual([]);
+  });
+
+  it("starts from the runs' CI events once, and never over an existing ledger", async () => {
+    const event = (seq: number, action: string, subject: string, note: string): RunEvent => ({ seq, at: ago(100 - seq), component: "ci", action: action as RunEvent["action"], direction: "in", from: "plugin", to: [], subject, note, count: 1 });
+    const runs = [{
+      id: "R1", leadAgentId: "L1",
+      events: [
+        event(1, "start", "#4", "https://github.com/acme/web/pull/4"),
+        event(2, "verdict", "#4", "fail 1b15442"),
+        event(3, "notify", "#4", "fail"),
+        event(4, "verdict", "#4", "pass 7b7a250"),
+        event(5, "close", "#4", "merged"),
+        event(6, "verdict", "#9", "pass aaaaaaa"),
+      ],
+    }];
+    const entries = ledgerFromRuns(runs, () => "web");
+    expect(entries.map((entry) => (entry.kind === "ci" ? `ci:${entry.verdict}:${entry.sha}` : `merged:${entry.sha}`))).toEqual(["ci:fail:1b15442", "ci:pass:7b7a250", "merged:7b7a250"]);
+    expect(entries.every((entry) => entry.repo === "acme/web" && entry.pr === 4 && entry.project === "web" && entry.runId === "R1")).toBe(true);
+    const dir = mkdtempSync(join(tmpdir(), "atelier-ledger-"));
+    await seedLedger(dir, entries);
+    await seedLedger(dir, entries.slice(0, 1));
+    expect(await readLedger(dir)).toEqual(entries);
   });
 });

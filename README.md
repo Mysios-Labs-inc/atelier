@@ -102,8 +102,8 @@ following the required check, the master's merge, then the worktree released and
 second commission ([atelier-sandbox#4](https://github.com/Mysios-Labs-inc/atelier-sandbox/pull/4))
 went red on a CI-only rule: the plugin told the lead, the fix went back to the hand, the next push went
 green, and the plugin told the lead when the PR was merged on GitHub. The automatic rerun of an
-infrastructure failure has not run live. The board (phase 3) is built; its measures start counting
-from the engine's first CI verdict after install. Next: an always-on host and phone access; see
+infrastructure failure has not run live. The board (phase 3) is built; its measures start from
+the CI events the runs still keep, then count every verdict and merge. Next: an always-on host and phone access; see
 [`docs/DESIGN.md`](docs/DESIGN.md#roadmap).
 
 ## Credits

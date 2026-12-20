@@ -316,7 +316,9 @@ const ticketAt = (minute: number) => new Date(Date.now() - (120 - minute) * 60_0
 type PunchInput = [Step, Punch["state"], string | null];
 const punchRow = (rows: PunchInput[]): Punch[] => rows.map(([step, state, note]) => ({ step, state, note }));
 const noMeasures = { tokens: null, cost: null, ciRounds: { finished: 0, failed: 0 }, readyMinutes: null };
-const tickets: Record<string, TicketView> = {
+/** A demo ticket before the loop below fills what every one shares: no lock, no worktrees left, the team file's mode. */
+type DemoTicket = Omit<TicketView, "locked" | "worktreesLeft" | "modeFromFile"> & Partial<Pick<TicketView, "locked" | "worktreesLeft" | "modeFromFile">>;
+const demo: Record<string, DemoTicket> = {
   "lead-team-1": {
     leadId: "lead-team-1", runId: team.run.id, project: "acme-api", title: "Dark mode for the settings page", team: "Settings team",
     mode: "auto", round: 1, rounds: 2, stamp: "working", ended: false, createdAt: ticketAt(0),
@@ -343,7 +345,7 @@ const tickets: Record<string, TicketView> = {
   },
   "lead-deleg-1": {
     leadId: "lead-deleg-1", runId: delegation.run.id, project: "acme-api", title: "Delegated export refactor", team: "API team",
-    mode: null, round: 1, rounds: null, stamp: "working", ended: false, createdAt: ticketAt(10),
+    mode: "delegation", round: 1, rounds: null, stamp: "working", ended: false, createdAt: ticketAt(10),
     punches: punchRow([
       ["intake", "passed", null], ["plan", "passed", "delegated by the foreman"], ["hands", "now", "1 hand running"],
       ["prove", "ahead", null], ["review", "ahead", null], ["ci", "ahead", null], ["ready", "ahead", null], ["close", "ahead", null],
@@ -386,6 +388,7 @@ const tickets: Record<string, TicketView> = {
     run: fixtures[team.run.id] ?? null, measures: { tokens: 412_000, cost: 3.86, ciRounds: { finished: 0, failed: 0 }, readyMinutes: null },
   },
 };
+const tickets: Record<string, TicketView> = Object.fromEntries(Object.entries(demo).map(([id, ticket]) => [id, { locked: null, worktreesLeft: [], modeFromFile: true, ...ticket }]));
 // The real runs, on the ticket exactly as the worker would draw them: punches and stamp from lifecycleOf over the run as
 // stored. The store keeps no session record here, so a closed run reads as an ended session.
 for (const run of realRuns) {
@@ -394,7 +397,7 @@ for (const run of realRuns) {
   const punches = lifecycleOf(input);
   tickets[run.leadAgentId] = {
     leadId: run.leadAgentId, runId: run.id, project: "sandbox", title: run.brief?.title ?? run.title, team: run.mode, mode: run.mode, locked: null,
-    round: run.round, rounds: run.rounds, stamp: stampOf(input, punches), ended: input.ended, worktreesLeft: [], createdAt: run.createdAt, punches,
+    modeFromFile: true, round: run.round, rounds: run.rounds, stamp: stampOf(input, punches), ended: input.ended, worktreesLeft: [], createdAt: run.createdAt, punches,
     foreman: { terminalId: run.leadAgentId, agent: "omp", model: null, state: input.ended ? "ended" : "working" },
     hands: detail.members.map((member) => ({ terminalId: member.agentId, title: member.title, role: member.role, agent: member.agent ?? "omp", model: member.model, state: member.state, retired: member.retired, worktree: null, pr: member.pr ? { number: member.pr.number, url: member.pr.url, state: member.pr.state, verdict: member.pr.verdict } : null })),
     pendingBrief: null, question: null, run: detail, measures: noMeasures,
@@ -405,7 +408,6 @@ for (const run of realRuns) {
 const runsById = new Map<string, Run>([team.run, delegation.run, ciDemo.run, ...realRuns].map((run) => [run.id, run]));
 const ticketsZh: Record<string, TicketView> = {};
 for (const [id, ticket] of Object.entries(tickets)) {
-  Object.assign(ticket, { locked: ticket.locked ?? null, worktreesLeft: ticket.worktreesLeft ?? [], modeFromFile: ticket.modeFromFile ?? true });
   const run = ticket.runId ? runsById.get(ticket.runId) ?? null : null;
   const inputOf = (language: "en" | "zh"): LifecycleInput => ({
     pendingBrief: ticket.pendingBrief, run, ended: ticket.ended, question: ticket.question !== null, personWaiting: false, language,

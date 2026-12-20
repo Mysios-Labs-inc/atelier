@@ -9165,7 +9165,8 @@ function hands(run2, w) {
   const live = liveTasks(run2);
   const doneTasks = live.filter((task) => task.state === "done").length;
   const alive = (member) => !member.retired && member.state !== "failed";
-  const failed2 = members2.filter((member) => !member.retired && member.state === "failed" && !members2.some((other) => other.role === member.role && alive(other))).length;
+  const replaced = (member) => members2.some((other) => alive(other) && (run2.mode === "delegation" ? other.dispatchedAt > member.dispatchedAt : other.role === member.role));
+  const failed2 = members2.filter((member) => !member.retired && member.state === "failed" && !replaced(member)).length;
   if (failed2) return { done: false, failed: true, here: w.handsFailed(failed2), passed: "" };
   const working = members2.some((member) => !finished(member)) && (run2.mode === "delegation" || run2.round === 1);
   const done = members2.length > 0 && !working && doneTasks === live.length && (run2.mode === "delegation" || live.length > 0);
@@ -13316,6 +13317,7 @@ async function leadView(deps, lead) {
     roles: lead.roles.map((role) => ({ name: role.name, candidate: role.candidate, agent: role.agent, model: role.model })),
     members: deps.store.members().filter((member) => member.leadTerminalId === lead.terminalId).map((member) => ({ terminalId: member.terminalId, role: member.role, title: member.title, agent: member.agent, model: member.model, state: deps.live(member.terminalId) ?? "unknown", worktree: member.worktree ? memberWorktreeView(member.worktree, member.pr, member.ciError) : null })),
     pendingBrief: pendingView(lead),
+    questionWaits: !!lead.question,
     run: run2 ? runView(run2, (agentId) => deps.store.member(agentId)) : null,
     runCount: deps.store.allRuns().filter((entry) => entry.leadAgentId === lead.terminalId).length,
     worktrees: deps.store.members().flatMap((member) => member.leadTerminalId === lead.terminalId && member.worktree && !member.worktree.removedAt ? [{ name: member.worktree.name, branch: member.worktree.branch, path: member.worktree.path }] : [])

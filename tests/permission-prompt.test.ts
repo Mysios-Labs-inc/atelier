@@ -338,6 +338,15 @@ describe("saying something to a foreman from the counter", () => {
     expect(said).toEqual([{ terminalId: "lead1", text: "first second third fourth" }]);
   });
 
+  it("sends to a foreman in a chat: a chat has no screen prompt, so a screen read that can only fail does not stop it", async () => {
+    const chat = "structured-agent-session-abc";
+    await store.setLead({ ...lead(), terminalId: chat });
+    agents.set(chat, { agent: "omp" });
+    readError = "A chat has no screen to read.";
+    expect(await api().say({ terminalId: chat, text: "go on" })).toEqual({ ok: true });
+    expect(said).toEqual([{ terminalId: chat, text: "go on" }]);
+  });
+
   it("types nothing into a screen it could not read while Orca knows no state, says why, and logs the failure once", async () => {
     // The screen might hold a permission prompt, which typed words would answer (deny) and lose.
     readError = "Orca returned no rendered screen";

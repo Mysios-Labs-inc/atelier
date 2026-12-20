@@ -94,6 +94,8 @@ export interface LeadView {
   roles: { name: string; candidate: string; agent: string; model?: string }[];
   members: { terminalId: string; role: string; title: string; agent: string; model?: string; state: string; worktree: MemberWorktreeView | null }[];
   pendingBrief: PendingBriefView | null;
+  /** The foreman put a question to the master (`atelier-team ask`) that is not answered yet. */
+  questionWaits: boolean;
   run: RunView | null;
   runCount: number;
   /** Worktrees of this lead's members that still exist: a session that ended leaves them for the user to remove. */

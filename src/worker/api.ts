@@ -161,6 +161,7 @@ async function leadView(deps: ApiDeps & { live: (terminalId: string) => string |
     roles: lead.roles.map((role) => ({ name: role.name, candidate: role.candidate, agent: role.agent, model: role.model })),
     members: deps.store.members().filter((member) => member.leadTerminalId === lead.terminalId).map((member) => ({ terminalId: member.terminalId, role: member.role, title: member.title, agent: member.agent, model: member.model, state: deps.live(member.terminalId) ?? "unknown", worktree: member.worktree ? memberWorktreeView(member.worktree, member.pr, member.ciError) : null })),
     pendingBrief: pendingView(lead),
+    questionWaits: !!lead.question,
     run: run ? runView(run, (agentId) => deps.store.member(agentId)) : null,
     runCount: deps.store.allRuns().filter((entry) => entry.leadAgentId === lead.terminalId).length,
     worktrees: deps.store.members().flatMap((member) => (member.leadTerminalId === lead.terminalId && member.worktree && !member.worktree.removedAt ? [{ name: member.worktree.name, branch: member.worktree.branch, path: member.worktree.path }] : [])),

@@ -29,6 +29,7 @@ const lead = (over: Partial<LeadView> = {}): LeadView => ({
   roles: [],
   members: [],
   pendingBrief: null,
+  questionWaits: false,
   run: null,
   runCount: 0,
   worktrees: [],

@@ -25,6 +25,7 @@ function lead(id: string, over: Partial<LeadView> = {}, members: RunMember[] = [
     state: "done", createdAt: ago(120), ended: false, roles: [],
     members: members.map((member) => ({ terminalId: member.agentId, role: member.role, title: member.title, agent: "omp", model: "@task", state: member.state === "working" ? "working" : "done", worktree: null })),
     pendingBrief: null,
+    questionWaits: false,
     run: { id: `R${id}`, mode: "delegation", title: `Commission ${id}`, status: "active", round: 1, rounds: 1, planApproval: false, language: "en", createdAt: ago(120), updatedAt: ago(30), brief: null, members, tasks: [], posts: [], postCount: 0, claims: [], events: [], batches: [] },
     runCount: 1, worktrees: [],
     ...over,

@@ -94,7 +94,8 @@ function App() {
     );
   }
 
-  const briefWaits = state.leads.some((lead) => lead.pendingBrief && !lead.pendingBrief.confirmed && !lead.ended);
+  // A brief to confirm or a question to answer: what the Ticket tab shows waiting on the master.
+  const briefWaits = state.leads.some((lead) => !lead.ended && ((lead.pendingBrief && !lead.pendingBrief.confirmed) || lead.questionWaits));
   const openTicket = (leadId: string) => {
     setSelected(leadId);
     setTab("ticket");

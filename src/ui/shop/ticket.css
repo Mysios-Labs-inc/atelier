@@ -77,6 +77,11 @@
 .s-piece-id { font: 11px var(--s-mono); color: var(--s-muted); overflow-wrap: anywhere; }
 .s-piece-t { margin: 3px 0 6px; line-height: 1.35; overflow-wrap: anywhere; }
 .s-piece-m { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--s-muted); }
+/* A plan waiting for the foreman's verdict is the foreman's to answer, not the master's: steel, not brass. */
+.s-piece-plan { margin: -2px 0 6px; font: 11px var(--s-mono); color: var(--s-working); }
+.s-piece-plan.approved { color: var(--s-done); }
+.s-piece-plan.rejected { color: var(--s-fail); }
+.s-piece-claims { margin: -2px 0 6px; font: 11px var(--s-mono); color: var(--s-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Ensemble's pages inside the ticket keep their own layout; the panel skin gives them the shop's colours. */
 .s-legacy { background: transparent; }

@@ -197,7 +197,7 @@ function Controls({ ticket, onDone }: { ticket: TicketView; onDone(): void }) {
 
 type Column = "waiting" | "building" | "inCi" | "done";
 const COLUMNS: readonly Column[] = ["waiting", "building", "inCi", "done"];
-type Piece = { key: string; id: string; title: string; who: string | null; column: Column; pr: RunDetail["members"][number]["pr"]; when: string | null };
+type Piece = { key: string; id: string; title: string; who: string | null; column: Column; pr: RunDetail["members"][number]["pr"]; when: string | null; plan: "pending" | "approved" | "rejected" | null; claims: string[] };
 
 /** The run's pieces in the lifecycle's columns: a task, else (a run with no tasks) a hand's assignment. A piece with an
  *  open PR is in CI whatever its task says; a merged PR, or a finished piece with no PR, is done. */
@@ -211,7 +211,9 @@ export function piecesOf(run: RunDetail): Piece[] {
   if (run.tasks.length) {
     return run.tasks.filter((task) => task.state !== "dropped").map((task) => {
       const pr = prOf(task.owner);
-      return { key: task.id, id: task.id, title: task.title, who: task.ownerTitle, column: columnOf(task.state as "todo" | "doing" | "done", pr), pr, when: task.updatedAt };
+      // Plan approval and the files the owner holds, which the task board and claims pages showed, ride on the piece.
+      const claims = task.state === "doing" && task.owner ? run.claims.filter((claim) => claim.agentId === task.owner).map((claim) => claim.path) : [];
+      return { key: task.id, id: task.id, title: task.title, who: task.ownerTitle, column: columnOf(task.state as "todo" | "doing" | "done", pr), pr, when: task.updatedAt, plan: task.plan?.status ?? null, claims };
     });
   }
   return run.members.map((member) => ({
@@ -222,6 +224,8 @@ export function piecesOf(run: RunDetail): Piece[] {
     column: columnOf(member.state === "working" ? "doing" : member.state === "done" ? "done" : "doing", member.pr),
     pr: member.pr,
     when: member.dispatchedAt,
+    plan: null,
+    claims: [],
   }));
 }
 
@@ -247,6 +251,8 @@ function Pieces({ run, now, place }: { run: RunDetail; now: number; place: Place
               <article key={piece.key} className="s-piece">
                 <div className="s-piece-id">{[piece.id, piece.who].filter(Boolean).join(" · ")}</div>
                 <div className="s-piece-t">{piece.title}</div>
+                {piece.plan ? <div className={`s-piece-plan ${piece.plan}`}>{t(`ticket.plan.${piece.plan}`)}</div> : null}
+                {piece.claims.length ? <div className="s-piece-claims" title={piece.claims.join("\n")}>{t("ticket.claims", { paths: piece.claims.join(", ") })}</div> : null}
                 <div className="s-piece-m">{piece.pr ? <PrChip pr={piece.pr} /> : <span />}{piece.when ? <span>{agoText(piece.when, now)}</span> : null}</div>
               </article>
             ))}

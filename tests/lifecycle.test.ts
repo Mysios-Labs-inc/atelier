@@ -189,6 +189,14 @@ describe("Hands", () => {
     expect(strip(lifecycleOf(input({ run }))).slice(0, 3)).toBe("PPP");
   });
 
+  it("in delegation moves on once a later hand took over the failed one's work, whatever its role", () => {
+    const later = "2026-12-01T11:00:00.000Z";
+    const run = newRun({ mode: "delegation", brief: null, rounds: 1, batches: [{ round: 1, title: "fix", reason: "", at: NOW, taskIds: ["T1"], warnings: [], followUp: false, summary: "", summaryAt: null }], members: [member("a", { state: "failed" }), member("b", { state: "done", collected: true, dispatchedAt: later })], tasks: [task("T1", { state: "done", owner: "b" })] });
+    expect(strip(lifecycleOf(input({ run }))).slice(0, 3)).toBe("PPP");
+    const stuck = newRun({ ...run, members: [member("a", { state: "failed", dispatchedAt: later }), member("b", { state: "done", collected: true })] });
+    expect(strip(lifecycleOf(input({ run: stuck }))).slice(0, 3)).toBe("PPF");
+  });
+
   it("in delegation counts the hands that reported", () => {
     const run = newRun({ mode: "delegation", brief: null, rounds: 1, members: [member("a", { state: "done", collected: true }), member("b", { state: "working" })] });
     const split = { ...run, batches: [{ round: 1, title: "s", reason: "", at: NOW, taskIds: ["T1", "T2"], warnings: [], followUp: false, summary: "", summaryAt: null }] };

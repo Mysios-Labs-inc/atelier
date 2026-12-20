@@ -16,8 +16,9 @@
 // - Plan: team: the board has pieces, none waits on a plan verdict (pending or sent back), and some piece has been
 //   handed out. Delegation: the split exists (a batch).
 // - Hands: no hand working (round 1 only in a team run: later rounds are the review) and every live piece done. A hand
-//   that failed sends Hands back until a live hand of the same role takes over (the engine never retires a failed hand,
-//   it starts another): the engine drops its pieces, so they would otherwise look done.
+//   that failed sends Hands back until another hand takes over (the engine never retires a failed hand, it starts
+//   another): in a team run a live hand of the same role, in delegation any live hand dispatched after it. The engine
+//   drops a failed hand's pieces, so without this they would look done.
 // - Prove: the engine records no proof step; this shows only that the hands' reports are in. Delegation: every hand
 //   reported and the foreman collected it. Team: every hand reported (the foreman collects once, at the very end, so
 //   that is not asked of it). The note says "N reports in" and nothing more.
@@ -209,7 +210,8 @@ function hands(run: Run | null, w: Words): Raw {
   const live = liveTasks(run);
   const doneTasks = live.filter((task) => task.state === "done").length;
   const alive = (member: Run["members"][number]) => !member.retired && member.state !== "failed";
-  const failed = members.filter((member) => !member.retired && member.state === "failed" && !members.some((other) => other.role === member.role && alive(other))).length;
+  const replaced = (member: Run["members"][number]) => members.some((other) => alive(other) && (run.mode === "delegation" ? other.dispatchedAt > member.dispatchedAt : other.role === member.role));
+  const failed = members.filter((member) => !member.retired && member.state === "failed" && !replaced(member)).length;
   if (failed) return { done: false, failed: true, here: w.handsFailed(failed), passed: "" };
   // After round 1 of a team run the working hands are reviewing, which is the Review step's business.
   const working = members.some((member) => !finished(member)) && (run.mode === "delegation" || run.round === 1);

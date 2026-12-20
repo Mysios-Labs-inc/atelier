@@ -43,7 +43,8 @@ else
   fi
   if orca plugin list 2>/dev/null | grep -Eq '^mysios-labs-inc\.atelier .* running '; then ok "the Atelier engine runs"; else bad "the Atelier engine isn't running" "orca plugin install Mysios-Labs-inc/atelier@main (then approve it)"; fi
   devices=$(orca pair devices --json 2>/dev/null | grep -c '"deviceId"')
-  if [ "${devices:-0}" -gt 0 ]; then ok "$devices paired device(s)"; else bad "no phone or Orca paired" "orca pair --mobile --address ${ip:-<tailscale ip>}"; fi
+  if [ "${devices:-0}" -gt 0 ]; then ok "$devices paired device(s)"; else bad "no phone or Orca paired" "orca pair --mobile --relay (or --address ${ip:-<tailscale ip>})"; fi
+  if orca auth status --json 2>/dev/null | grep -q '"state": "signed-in"'; then ok "signed in to Orca: phones paired through the relay reach this Mac"; else ok "not signed in to Orca: phones reach this Mac on the tailnet or LAN only"; fi
 fi
 
 echo "Tools"

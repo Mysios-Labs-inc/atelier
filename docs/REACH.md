@@ -24,7 +24,7 @@ takes:
 - `sudo pmset -c sleep 0 disksleep 0`, so it never sleeps on power. On battery it still sleeps, and the battery covers
   a power cut. Closing the lid sleeps it unless it runs closed with an external display (clamshell mode).
 - Keep the Orca app and Tailscale running.
-- Pair your phone over the tailnet (section 3), so it reaches the Mac away from your network too.
+- Pair your phone through Orca's relay or the tailnet (section 3), so it reaches the Mac away from your network too.
 
 The cost: when you take the Mac away or it sleeps, the hands stop, and long commissions share the machine with your
 own work. The app also has no `--refuse-public`, and a laptop answers paired devices on whatever network it joins,
@@ -70,8 +70,13 @@ laptop sleeps.
 
 ## 3. Your phone
 
-1. Install Tailscale on the phone and sign in to the same tailnet.
-2. On the host, run `orca pair --mobile --address <tailscale ip>` and scan the QR code with Orca Mobile.
+Two ways; pick one.
+
+- **Orca's relay:** no Tailscale on the phone. Sign the host in to your Orca account (`orca auth login`), run
+  `orca pair --mobile --relay` on the host, and scan the QR code with Orca Mobile. The host connects out to the
+  relay, so the phone reaches it from any network; the traffic passes through Orca's relay.
+- **Tailscale:** the traffic stays on your tailnet. Install Tailscale on the phone and sign in to the same tailnet,
+  then run `orca pair --mobile --address <tailscale ip>` on the host and scan the QR code.
 
 Orca Mobile then connects to the host. In a terminal on the host, `atelier board` shows what waits on you, the hands
 at work, the commissions and the measures. The browser board (`atelier board --browser`) listens on the host's own

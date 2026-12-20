@@ -39,7 +39,8 @@ export interface PresetCard {
   language: PromptLanguage | null;
   foreman: { agent: string; model: string | null; effort: string | null };
   hands: PresetHand[];
-  /** A stored entry this version of Atelier can't read: it can only be deleted (its problem says why). */
+  /** Nothing to show but its name and why: a stored entry this version of Atelier can't read (it can only be deleted),
+   *  or a project file that didn't parse (it can be opened). Its mode, foreman and hands are placeholders. */
   unreadable: boolean;
   /** Why it can't start as it is (checkTeam's errors, or why the file could not be read); empty when it can. */
   problems: string[];

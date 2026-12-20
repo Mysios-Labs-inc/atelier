@@ -1,20 +1,26 @@
 // The counter: what waits on you, answered where it shows (allow or deny a permission the worker recognized on the
 // agent's screen, confirm a brief, write to a foreman), then the open commissions by project and the week's measures.
-// The same component fills the Orca sidebar (narrow) and the full screen, in an Orca tab or a browser.
-import { useState, type CSSProperties, type ReactNode } from "react";
-import { DECIDE_NOW, cardKey, waitTitle, type BoardView, type LaneCommission, type WaitItem } from "../../shared/board";
+// The same component fills the Orca sidebar (narrow) and the full screen, in an Orca tab or a browser. Past the first
+// five waits, the rest are counted by kind, each kind opening in place; in a crowded shop, projects with nothing for
+// the master fold to one line (fold.ts).
+import { useContext, useState, type CSSProperties, type ReactNode } from "react";
+import { DECIDE_NOW, cardKey, waitTitle, type BoardView, type LaneCommission, type WaitItem, type WaitKind } from "../../shared/board";
 import { ExtLink } from "../ci";
 import { t } from "../i18n";
 import { Icon } from "../kit";
 import { call, isZh } from "../orca";
 import { agoText } from "../run/common";
+import { lanesInOrder, restByKind } from "./fold";
 import { QuestionAnswer } from "./question";
 import { routeOf } from "./route";
+import { Reachable } from "./states";
 
 /** Where the counter is shown: the sidebar opens a ticket in its Ticket tab; the full screen links to its ticket page. */
 export type Place = "panel" | "full";
 
-const KIND_ICON: Record<WaitItem["kind"], string> = { permission: "lock", question: "messages", brief: "clipboard", ci: "alert", merge: "merge" };
+const KIND_ICON: Record<WaitKind, string> = { permission: "lock", question: "messages", brief: "clipboard", ci: "alert", merge: "merge" };
+/** CI trouble is red; every other wait is the master's to answer: brass. */
+const kindTone = (kind: WaitKind) => (kind === "ci" ? "var(--s-fail)" : "var(--s-brass)");
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -77,16 +83,18 @@ function Composer({ placeholder, onSend, onCancel, busy }: { placeholder: string
 function WaitCard({ item, now, onDone }: { item: WaitItem; now: number; onDone(): void }) {
   const { busy, outcome, run } = useAction(onDone);
   const focus = useFocus();
+  const reachable = useContext(Reachable);
   const [writing, setWriting] = useState(false);
   const lang = isZh() ? "zh" : "en";
   const done = outcome !== null && "sent" in outcome;
-  const tone = item.kind === "ci" ? "var(--s-fail)" : "var(--s-brass)";
+  // Answers wait while the shop can't be reached: the card may be one the Mac has already moved past.
+  const off = busy || done || !reachable;
   const say = (text: string) => run(t("shop.sentMessage"), () => call("say", { terminalId: item.leadId, text })).then((sent) => {
     if (sent) setWriting(false);
     return sent;
   });
-  const openTerminal = <button type="button" className="s-btn" onClick={() => focus.open(item.terminalId)}>{t("shop.openTerminal")}</button>;
-  const tellForeman = <button type="button" className="s-btn" disabled={busy || done} onClick={() => setWriting(true)}>{t("shop.tellForeman")}</button>;
+  const openTerminal = <button type="button" className="s-btn" disabled={!reachable} onClick={() => focus.open(item.terminalId)}>{t("shop.openTerminal")}</button>;
+  const tellForeman = <button type="button" className="s-btn" disabled={off} onClick={() => setWriting(true)}>{t("shop.tellForeman")}</button>;
 
   let body: ReactNode = null;
   let actions: ReactNode;
@@ -103,14 +111,14 @@ function WaitCard({ item, now, onDone }: { item: WaitItem; now: number; onDone()
         );
         actions = (
           <>
-            {item.prompt.truncated ? null : <button type="button" className="s-btn go" disabled={busy || done} onClick={() => void run(t("shop.allowOnce"), () => call("answer", { terminalId: item.terminalId, choice: "allow", expect }))}>{t("shop.allowOnce")}</button>}
-            <button type="button" className="s-btn" disabled={busy || done} onClick={() => void run(t("shop.deny"), () => call("answer", { terminalId: item.terminalId, choice: "deny", expect }))}>{t("shop.deny")}</button>
+            {item.prompt.truncated ? null : <button type="button" className="s-btn go" disabled={off} onClick={() => void run(t("shop.allowOnce"), () => call("answer", { terminalId: item.terminalId, choice: "allow", expect }))}>{t("shop.allowOnce")}</button>}
+            <button type="button" className="s-btn" disabled={off} onClick={() => void run(t("shop.deny"), () => call("answer", { terminalId: item.terminalId, choice: "deny", expect }))}>{t("shop.deny")}</button>
             {openTerminal}
           </>
         );
       } else {
         body = <p className="s-note">{t("shop.answerInTerminal")}</p>;
-        actions = <button type="button" className="s-btn go" onClick={() => focus.open(item.terminalId)}>{t("shop.openTerminal")}</button>;
+        actions = <button type="button" className="s-btn go" disabled={!reachable} onClick={() => focus.open(item.terminalId)}>{t("shop.openTerminal")}</button>;
       }
       break;
     case "question":
@@ -121,8 +129,8 @@ function WaitCard({ item, now, onDone }: { item: WaitItem; now: number; onDone()
     case "brief":
       actions = (
         <>
-          <button type="button" className="s-btn go" disabled={busy || done} onClick={() => void run(t("shop.confirmed"), () => call("confirmBrief", { terminalId: item.leadId }))}>{t("shop.confirm")}</button>
-          <button type="button" className="s-btn" disabled={busy || done} onClick={() => setWriting(true)}>{t("shop.correct")}</button>
+          <button type="button" className="s-btn go" disabled={off} onClick={() => void run(t("shop.confirmed"), () => call("confirmBrief", { terminalId: item.leadId }))}>{t("shop.confirm")}</button>
+          <button type="button" className="s-btn" disabled={off} onClick={() => setWriting(true)}>{t("shop.correct")}</button>
           {openTerminal}
         </>
       );
@@ -148,7 +156,7 @@ function WaitCard({ item, now, onDone }: { item: WaitItem; now: number; onDone()
   }
 
   return (
-    <li className={`s-ask${done ? " done" : ""}`} style={{ "--k": tone } as CSSProperties}>
+    <li className={`s-ask${done ? " done" : ""}`} style={{ "--k": kindTone(item.kind) } as CSSProperties}>
       <div className="s-ask-top">
         <span className="s-ask-kind" aria-hidden="true"><Icon name={KIND_ICON[item.kind]} size={17} /></span>
         <div className="s-ask-text">
@@ -174,17 +182,39 @@ function WaitCard({ item, now, onDone }: { item: WaitItem; now: number; onDone()
   );
 }
 
+/** Adds or removes one key of a set held in state: what the master opened of what folds. */
+export function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
+  const next = new Set(set);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
 export function Waiting({ items, now, onDone }: { items: readonly WaitItem[]; now: number; onDone(): void }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, DECIDE_NOW);
+  const [opened, setOpened] = useState<ReadonlySet<WaitKind>>(new Set());
+  const rest = restByKind(items);
+  const card = (item: WaitItem) => <WaitCard key={cardKey(item)} item={item} now={now} onDone={onDone} />;
   return (
     <section className="s-section" aria-labelledby="s-waiting">
       <div className="s-title"><h2 id="s-waiting">{t("shop.waiting")}</h2><span>{items.length ? t("shop.waitingHint") : null}</span></div>
-      {items.length ? (
-        <ol className="s-asks">{shown.map((item) => <WaitCard key={cardKey(item)} item={item} now={now} onDone={onDone} />)}</ol>
-      ) : <p className="s-empty">{t("shop.nothingWaits")}</p>}
-      {items.length > DECIDE_NOW ? (
-        <button type="button" className="s-more" onClick={() => setAll(!all)}>{all ? t("shop.fewer") : t("shop.more", { count: items.length - DECIDE_NOW })}</button>
+      {items.length ? <ol className="s-asks">{items.slice(0, DECIDE_NOW).map(card)}</ol> : <p className="s-empty">{t("shop.nothingWaits")}</p>}
+      {rest.length ? (
+        <div className="s-rest">
+          <h3>{t("shop.alsoWaiting")}</h3>
+          <ul>
+            {rest.map(({ kind, items: group }) => (
+              <li key={kind}>
+                <button type="button" className="s-rest-row" aria-expanded={opened.has(kind)} style={{ "--k": kindTone(kind) } as CSSProperties} onClick={() => setOpened(toggled(opened, kind))}>
+                  <span className="s-ask-kind" aria-hidden="true"><Icon name={KIND_ICON[kind]} size={15} /></span>
+                  <b>{group.length}</b>
+                  <span className="s-rest-l">{t(`shop.rest.${kind}`, { count: group.length })}</span>
+                  <Icon name={opened.has(kind) ? "up" : "down"} size={14} />
+                </button>
+                {opened.has(kind) ? <ol className="s-asks">{group.map(card)}</ol> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
     </section>
   );
@@ -205,6 +235,7 @@ function CommissionRow({ commission, place, onDone, onOpenTicket }: { commission
   const [ending, setEnding] = useState(false);
   const { busy, outcome, run } = useAction(onDone);
   const focus = useFocus();
+  const reachable = useContext(Reachable);
   const total = commission.tasks.todo + commission.tasks.doing + commission.tasks.done;
   const parts = [commission.team, total ? t("shop.pieces", { done: commission.tasks.done, total }) : null, commission.hands.length ? t("shop.handsCount", { count: commission.hands.length }) : null].filter(Boolean);
   // The ticket's page sits next to the counter in the token's folder; built from it, so `/counter/` with a slash works too.
@@ -223,31 +254,53 @@ function CommissionRow({ commission, place, onDone, onOpenTicket }: { commission
         {ending ? (
           <div className="s-confirm" role="group" aria-label={t("shop.endAsk")}>
             <span>{t("shop.endAsk")}</span>
-            <button type="button" className="s-btn danger" disabled={busy} onClick={() => void run(t("shop.ended"), () => call("endSession", { terminalId: commission.leadId }))}>{t("shop.endIt")}</button>
+            <button type="button" className="s-btn danger" disabled={busy || !reachable} onClick={() => void run(t("shop.ended"), () => call("endSession", { terminalId: commission.leadId }))}>{t("shop.endIt")}</button>
             <button type="button" className="s-btn" disabled={busy} onClick={() => setEnding(false)}>{t("shop.keep")}</button>
           </div>
         ) : null}
         {outcome && "failed" in outcome ? <p className="s-failed" role="alert">{outcome.failed}</p> : null}
         {focus.problem ? <p className="s-failed" role="alert">{focus.problem}</p> : null}
       </div>
+      {/* Terminal and End stacked, End a button of its own: a thumb aiming at one does not land on the other. */}
       <div className="s-row-side">
-        <button type="button" className="s-link" onClick={() => focus.open(commission.leadId)}>{t("shop.terminal")}</button>
-        {!ending ? <button type="button" className="s-link quiet" onClick={() => setEnding(true)}>{t("shop.end")}</button> : null}
+        <button type="button" className="s-link" disabled={!reachable} onClick={() => focus.open(commission.leadId)}>{t("shop.terminal")}</button>
+        {!ending ? <button type="button" className="s-btn sm s-end" disabled={!reachable} onClick={() => setEnding(true)}>{t("shop.end")}</button> : null}
       </div>
     </li>
   );
 }
 
-export function Commissions({ lanes, place, onDone, onOpenTicket }: { lanes: BoardView["lanes"]; place: Place; onDone(): void; onOpenTicket?: OpenTicket }) {
+/** Opens the Start page: the sidebar switches to its Start tab, the full screen links to /start. */
+function StartLink({ place, onStart }: { place: Place; onStart?: () => void }) {
+  if (place === "panel" && onStart) return <button type="button" className="s-btn" onClick={onStart}>{t("shop.startOne")}</button>;
+  return <a className="s-btn" href={`${routeOf(location.pathname).base}start`}>{t("shop.startOne")}</a>;
+}
+
+export function Commissions({ lanes, place, onDone, onOpenTicket, onStart }: { lanes: BoardView["lanes"]; place: Place; onDone(): void; onOpenTicket?: OpenTicket; onStart?: () => void }) {
+  // Projects the master opened in a crowded shop; a folded one shows as one line until then.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   return (
     <section className="s-section" aria-labelledby="s-commissions">
       <div className="s-title"><h2 id="s-commissions">{t("shop.commissions")}</h2><span>{lanes.length ? t("shop.byProject") : null}</span></div>
-      {lanes.length ? lanes.map((lane) => (
-        <div key={lane.project} className="s-lane">
-          <div className="s-lane-name"><span>{lane.project}</span><span>{lane.commissions.length}</span></div>
-          <ul className="s-rows">{lane.commissions.map((commission) => <CommissionRow key={commission.leadId} commission={commission} place={place} onDone={onDone} onOpenTicket={onOpenTicket} />)}</ul>
+      {lanes.length ? lanesInOrder(lanes).map(({ lane, folds }) => {
+        const open = !folds || opened.has(lane.project);
+        return (
+          <div key={lane.project} className="s-lane">
+            {folds ? (
+              <button type="button" className="s-lane-name s-fold" aria-expanded={open} onClick={() => setOpened(toggled(opened, lane.project))}>
+                <span>{lane.project}</span>
+                <span>{t("shop.laneQuiet", { count: lane.commissions.length })}<Icon name={open ? "up" : "down"} size={12} /></span>
+              </button>
+            ) : <div className="s-lane-name"><span>{lane.project}</span><span>{lane.commissions.length}</span></div>}
+            {open ? <ul className="s-rows">{lane.commissions.map((commission) => <CommissionRow key={commission.leadId} commission={commission} place={place} onDone={onDone} onOpenTicket={onOpenTicket} />)}</ul> : null}
+          </div>
+        );
+      }) : (
+        <div className="s-empty-start">
+          <p className="s-empty">{t("shop.noCommissions")}</p>
+          <StartLink place={place} onStart={onStart} />
         </div>
-      )) : <p className="s-empty">{t("shop.noCommissions")}</p>}
+      )}
     </section>
   );
 }
@@ -278,12 +331,12 @@ export function Week({ metrics }: { metrics: BoardView["metrics"] }) {
 }
 
 /** The whole counter for one board read: waits, then commissions and the week, in one column or two. */
-export function Counter({ view, place, now, onDone, onOpenTicket }: { view: BoardView; place: Place; now: number; onDone(): void; onOpenTicket?: OpenTicket }) {
+export function Counter({ view, place, now, onDone, onOpenTicket, onStart }: { view: BoardView; place: Place; now: number; onDone(): void; onOpenTicket?: OpenTicket; onStart?: () => void }) {
   return (
     <div className={`s-counter ${place}`}>
       <div className="s-col"><Waiting items={view.waiting} now={now} onDone={onDone} /></div>
       <div className="s-col">
-        <Commissions lanes={view.lanes} place={place} onDone={onDone} onOpenTicket={onOpenTicket} />
+        <Commissions lanes={view.lanes} place={place} onDone={onDone} onOpenTicket={onOpenTicket} onStart={onStart} />
         <Week metrics={view.metrics} />
       </div>
     </div>

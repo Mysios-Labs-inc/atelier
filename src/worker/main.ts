@@ -215,7 +215,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
       const more = board.waiting.length - 1;
       const title = waitTitle(first, zh ? "zh" : "en");
       if (!current()) return;
-      await orca.host.call("statusBar.update", { id: "teams", text: zh ? `${board.waiting.length} 件事在等你` : `${board.waiting.length} waiting on you`, icon: "bot", tone: "warning", tooltip: more ? `${title} ${zh ? `（还有 ${more} 件）` : `(+${more} more)`}` : title, visible: true }).catch(() => undefined);
+      await orca.host.call("statusBar.update", { id: "teams", text: zh ? `${board.waiting.length} 件事在等你` : `${board.waiting.length} waiting on you`, icon: "hammer", tone: "warning", tooltip: more ? `${title} ${zh ? `（还有 ${more} 件）` : `(+${more} more)`}` : title, visible: true }).catch(() => undefined);
       return;
     }
     const active = store.activeRuns();
@@ -230,7 +230,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
       : briefs ? (zh ? `Atelier · ${briefs} 待确认` : `Atelier · ${briefs} to confirm`) : "Atelier";
     const tooltip = "failed" in board ? (zh ? "Atelier：无法读取柜台，打开面板查看" : "Atelier: the counter could not be read, open the panel") : zh ? "Atelier：打开面板" : "Atelier: open the panel";
     if (!current()) return;
-    await orca.host.call("statusBar.update", { id: "teams", text, icon: "bot", tone: attention ? "warning" : briefs ? "accent" : working ? "success" : "neutral", tooltip, visible: true }).catch(() => undefined);
+    await orca.host.call("statusBar.update", { id: "teams", text, icon: "hammer", tone: attention ? "warning" : briefs ? "accent" : working ? "success" : "neutral", tooltip, visible: true }).catch(() => undefined);
   }
   refreshStatusBar();
 

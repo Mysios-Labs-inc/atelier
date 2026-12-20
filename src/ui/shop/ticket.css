@@ -38,12 +38,12 @@
 .s-ticket.waits .s-punch.now b { border-color: var(--s-brass); background: color-mix(in srgb, var(--s-brass) 30%, transparent); }
 .s-punch.failed { color: var(--s-fail); font-weight: 600; }
 .s-punch.failed b { border: 1.5px solid var(--s-fail); background: color-mix(in srgb, var(--s-fail) 22%, transparent); }
-/* A phone (down to 320 px wide): smaller names. Too narrow even for those (a sidebar dragged to its narrowest): the
-   punches alone, each named on hover and for screen readers. */
+/* A phone (down to 320 px wide): smaller names. Too narrow for whole names (the sidebar): the punches alone, each
+   named on hover and for screen readers, and the line under them names the current step and where it falls. */
 @container (max-width: 360px) {
   .s-punch { font-size: 9.5px; gap: 4px; }
 }
-@container (max-width: 240px) {
+@container (max-width: 300px) {
   .s-punch > span:not(.s-sr) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 .s-punch-note { margin: 10px 0 0; font-size: 12px; color: var(--s-soft); overflow-wrap: anywhere; }

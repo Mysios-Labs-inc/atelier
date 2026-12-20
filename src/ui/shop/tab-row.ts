@@ -14,7 +14,8 @@ function markEnds(row: HTMLElement): void {
  *  or only when the tab is partly out of sight. */
 function showOpenTab(row: HTMLElement, center: boolean): void {
   const tab = row.querySelector<HTMLElement>(OPEN_TAB);
-  if (!tab) return;
+  // The open tab may sit outside the row (the Counter, pinned before it): the row's fades still need marking.
+  if (!tab) return markEnds(row);
   const left = tab.getBoundingClientRect().left - row.getBoundingClientRect().left;
   if (center || left < 0 || left + tab.offsetWidth > row.clientWidth) row.scrollLeft += left - (row.clientWidth - tab.offsetWidth) / 2;
   markEnds(row);

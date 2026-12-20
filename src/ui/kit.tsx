@@ -164,10 +164,6 @@ export function Field({ label, hint, children }: { label: ReactNode; hint?: Reac
   );
 }
 
-export function Spinner() {
-  return <span className="spinner" />;
-}
-
 export function Empty({ children, icon }: { children: ReactNode; icon?: string }) {
   return (
     <div className="empty stack" style={{ alignItems: "center" }}>

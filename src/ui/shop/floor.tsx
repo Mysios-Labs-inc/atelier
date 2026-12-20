@@ -1,14 +1,17 @@
 // The floor: one room per project, a bench per commission, a figure per foreman and hand. A figure's pose says where it
 // is (at the bench working; a hand raised: it waits on the master, in brass; stopped: failed; off the bench: idle) and
 // it carries its agent's mark with its model's on the corner. Picking a figure says who it is and opens its terminal or
-// its commission's ticket. Nothing moves: the poses change when the agents do.
-import { useState, type CSSProperties, type ReactNode } from "react";
+// its commission's ticket, under that bench. On a bench, the hands that wait on the master or failed stand first, and
+// two or more idle ones fold to a count (fold.ts). Nothing moves: the poses change when the agents do.
+import { useContext, useState, type CSSProperties, type ReactNode } from "react";
 import type { FloorAgent, FloorView, Pose } from "../../shared/floor";
 import { t } from "../i18n";
 import { ProviderMark } from "../kit";
 import { call } from "../orca";
-import { useFocus, type OpenTicket, type Place } from "./counter";
+import { toggled, useFocus, type OpenTicket, type Place } from "./counter";
+import { benchFigures } from "./fold";
 import { routeOf } from "./route";
+import { Reachable, Sketch } from "./states";
 import { useRead } from "./use-read";
 
 const POSE_TONE: Record<Pose, string> = { working: "var(--s-working)", waits: "var(--s-brass)", failed: "var(--s-fail)", idle: "var(--s-idle)" };
@@ -46,14 +49,50 @@ function TicketLink({ leadId, place, onOpenTicket, children }: { leadId: string;
   return <a className="s-link" href={`${routeOf(location.pathname).base}c/${encodeURIComponent(leadId)}`}>{children}</a>;
 }
 
+function FigureButton({ agent, picked, onPick }: { agent: FloorAgent; picked: boolean; onPick(): void }) {
+  return (
+    <button
+      type="button"
+      className={`s-fig${agent.role === "foreman" ? " foreman" : ""}${picked ? " picked" : ""}`}
+      aria-pressed={picked}
+      aria-label={`${agent.role === "foreman" ? t("floor.foreman") : agent.title}: ${t(`floor.pose.${agent.pose}`)}`}
+      title={`${[agent.agent, agent.model].filter(Boolean).join(" · ")}: ${t(`floor.pose.${agent.pose}`)}`}
+      onClick={onPick}
+    >
+      <span className="s-fig-body" style={{ "--k": POSE_TONE[agent.pose] } as CSSProperties}>
+        <Figure pose={agent.pose} foreman={agent.role === "foreman"} />
+        <ProviderMark agent={agent.agent} model={agent.model} className="s-fig-mark" />
+      </span>
+      <span className="s-fig-who">{agent.role === "foreman" ? t("floor.foreman") : agent.title}</span>
+    </button>
+  );
+}
+
+/** Who the picked figure is, under its bench: its terminal and its commission's ticket. */
+function Picked({ agent, place, onOpenTicket }: { agent: FloorAgent; place: Place; onOpenTicket?: OpenTicket }) {
+  const focus = useFocus();
+  const reachable = useContext(Reachable);
+  return (
+    <div className="s-floor-pick">
+      <span><b>{agent.role === "foreman" ? t("floor.foreman") : agent.title}</b> · {[agent.agent, agent.model].filter(Boolean).join(" ")} · {t(`floor.pose.${agent.pose}`)}</span>
+      <span className="s-acts">
+        <button type="button" className="s-btn sm" disabled={!reachable} onClick={() => focus.open(agent.terminalId)}>{t("shop.terminal")}</button>
+        <TicketLink leadId={agent.leadId} place={place} onOpenTicket={onOpenTicket}>{t("floor.ticket")}</TicketLink>
+      </span>
+      {focus.problem ? <p className="s-failed" role="alert">{focus.problem}</p> : null}
+    </div>
+  );
+}
+
 export function Floor({ place, onOpenTicket }: { place: Place; onOpenTicket?: OpenTicket }) {
   const { value: floor, error, load } = useRead<FloorView>(() => call("floor", {}), 5_000);
   const [picked, setPicked] = useState<FloorAgent | null>(null);
-  const focus = useFocus();
+  // Benches whose idle hands the master opened.
+  const [idleShown, setIdleShown] = useState<ReadonlySet<string>>(new Set());
   if (!floor) {
     return error ? (
       <div className="s-error" role="alert"><span>{t("shop.loadFailed", { error })}</span><button type="button" className="s-btn" onClick={load}>{t("shop.retry")}</button></div>
-    ) : <p className="s-empty">{t("shop.loading")}</p>;
+    ) : <Sketch />;
   }
   // The pick follows the figure as the floor refreshes; it goes when the figure leaves.
   const current = picked ? floor.rooms.flatMap((room) => room.agents).find((agent) => agent.terminalId === picked.terminalId) ?? null : null;
@@ -69,46 +108,36 @@ export function Floor({ place, onOpenTicket }: { place: Place; onOpenTicket?: Op
           {floor.rooms.map((room) => (
             <div key={room.project} className="s-room">
               <div className="s-room-head"><b>{room.project}</b><span>{t("floor.commissions", { count: room.commissions })}</span></div>
-              {room.agents.length ? benchesOf(room.agents).map((bench) => (
-                <div key={bench.leadId} className="s-bench">
-                  <div className="s-bench-t"><TicketLink leadId={bench.leadId} place={place} onOpenTicket={onOpenTicket}>{bench.commission}</TicketLink></div>
-                  <div className="s-figures">
-                    {bench.agents.map((agent) => (
-                      <button
-                        key={agent.terminalId}
-                        type="button"
-                        className={`s-fig${agent.role === "foreman" ? " foreman" : ""}${current?.terminalId === agent.terminalId ? " picked" : ""}`}
-                        aria-pressed={current?.terminalId === agent.terminalId}
-                        aria-label={`${agent.role === "foreman" ? t("floor.foreman") : agent.title}: ${t(`floor.pose.${agent.pose}`)}`}
-                        title={`${[agent.agent, agent.model].filter(Boolean).join(" · ")}: ${t(`floor.pose.${agent.pose}`)}`}
-                        onClick={() => setPicked(current?.terminalId === agent.terminalId ? null : agent)}
-                      >
-                        <span className="s-fig-body" style={{ "--k": POSE_TONE[agent.pose] } as CSSProperties}>
-                          <Figure pose={agent.pose} foreman={agent.role === "foreman"} />
-                          <ProviderMark agent={agent.agent} model={agent.model} className="s-fig-mark" />
-                        </span>
-                        <span className="s-fig-who">{agent.role === "foreman" ? t("floor.foreman") : agent.title}</span>
-                      </button>
-                    ))}
+              {room.agents.length ? benchesOf(room.agents).map((bench) => {
+                const { shown, idle } = benchFigures(bench.agents);
+                const idleOpen = idleShown.has(bench.leadId);
+                const figure = (agent: FloorAgent) => (
+                  <FigureButton key={agent.terminalId} agent={agent} picked={current?.terminalId === agent.terminalId} onPick={() => setPicked(current?.terminalId === agent.terminalId ? null : agent)} />
+                );
+                return (
+                  <div key={bench.leadId} className="s-bench">
+                    <div className="s-bench-t"><TicketLink leadId={bench.leadId} place={place} onOpenTicket={onOpenTicket}>{bench.commission}</TicketLink></div>
+                    <div className="s-figures">
+                      {shown.map(figure)}
+                      {idle.length ? (
+                        <>
+                          {idleOpen ? idle.map(figure) : null}
+                          <button type="button" className="s-fig s-fig-idle" aria-expanded={idleOpen} onClick={() => setIdleShown(toggled(idleShown, bench.leadId))}>
+                            <span className="s-fig-count">{idleOpen ? "−" : `+${idle.length}`}</span>
+                            <span className="s-fig-who">{t("floor.idle", { count: idle.length })}</span>
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
+                    {current?.leadId === bench.leadId ? <Picked key={current.terminalId} agent={current} place={place} onOpenTicket={onOpenTicket} /> : null}
                   </div>
-                </div>
-              )) : <p className="s-empty">{t("floor.emptyRoom")}</p>}
+                );
+              }) : <p className="s-empty">{t("floor.emptyRoom")}</p>}
             </div>
           ))}
         </div>
       ) : <p className="s-empty">{t("floor.empty")}</p>}
-      <div className="s-floor-pick" aria-live="polite">
-        {current ? (
-          <>
-            <span><b>{current.role === "foreman" ? t("floor.foreman") : current.title}</b> · {[current.agent, current.model].filter(Boolean).join(" ")} · {t(`floor.pose.${current.pose}`)} · {current.commission}</span>
-            <span className="s-acts">
-              <button type="button" className="s-btn sm" onClick={() => focus.open(current.terminalId)}>{t("shop.terminal")}</button>
-              <TicketLink leadId={current.leadId} place={place} onOpenTicket={onOpenTicket}>{t("floor.ticket")}</TicketLink>
-            </span>
-          </>
-        ) : <span className="s-note">{t("floor.pickHint")}</span>}
-        {focus.problem ? <p className="s-failed" role="alert">{focus.problem}</p> : null}
-      </div>
+      {current ? null : <p className="s-note s-floor-hint">{t("floor.pickHint")}</p>}
       <ul className="s-legend">
         {(["working", "waits", "failed", "idle"] as const).map((pose) => (
           <li key={pose}><svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill={pose === "idle" ? "none" : POSE_TONE[pose]} stroke={POSE_TONE[pose]} strokeWidth="1.5" /></svg>{t(`floor.pose.${pose}`)}</li>

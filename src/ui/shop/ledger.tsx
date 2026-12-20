@@ -6,6 +6,7 @@ import type { LedgerView, LedgerWeek } from "../../shared/ledger-view";
 import { t } from "../i18n";
 import { call } from "../orca";
 import { minutesText, type Place } from "./counter";
+import { Sketch } from "./states";
 import { useRead } from "./use-read";
 
 const H = 220;
@@ -62,7 +63,7 @@ export function Ledger({ place }: { place: Place }) {
   if (!ledger) {
     return error ? (
       <div className="s-error" role="alert"><span>{t("shop.loadFailed", { error })}</span><button type="button" className="s-btn" onClick={load}>{t("shop.retry")}</button></div>
-    ) : <p className="s-empty">{t("shop.loading")}</p>;
+    ) : <Sketch />;
   }
   const { totals } = ledger;
   const measures: { label: string; value: string; note: string }[] = [

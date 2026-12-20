@@ -7,7 +7,11 @@ import { useNow } from "../kit";
 import { call, isZh } from "../orca";
 import { agoText } from "../run/common";
 import { ChoiceList, type Choice } from "./choice-list";
+import { endedInView } from "./fold";
 import { Ticket } from "./ticket";
+
+/** The picker's "older" row: no commission has this id. */
+const OLDER = "\u0000older";
 
 const newestFirst = (a: LeadView, b: LeadView) => b.createdAt.localeCompare(a.createdAt);
 
@@ -50,6 +54,7 @@ export function TicketPick({ state, selected, onSelect, onStart }: { state: AppS
   const now = useNow(10_000);
   const labelId = useId();
   const [problem, setProblem] = useState<string | null>(null);
+  const [allEnded, setAllEnded] = useState(false);
   const choices = ticketChoices(state);
   const chosen = state.leads.find((lead) => lead.terminalId === selected) ?? choices.open[0] ?? choices.ended[0] ?? null;
   if (!chosen) {
@@ -64,10 +69,13 @@ export function TicketPick({ state, selected, onSelect, onStart }: { state: AppS
   const listed = [...choices.open, ...choices.ended].some((lead) => lead.terminalId === chosen.terminalId);
   const openOnes = listed || chosen.ended ? choices.open : [chosen, ...choices.open];
   const endedOnes = listed || !chosen.ended ? choices.ended : [chosen, ...choices.ended];
-  const rows = choiceRows([...openOnes, ...endedOnes], state.focused?.path ?? null, now);
+  // The newest ended ones, and an "older" row for the rest; the one in view stays listed however old.
+  const ended = endedInView(endedOnes, chosen.terminalId, allEnded);
+  const rows = choiceRows([...openOnes, ...ended.shown], state.focused?.path ?? null, now);
+  const older: Choice[] = ended.older ? [{ id: OLDER, name: t("ticket.older", { count: ended.older }), note: "", waits: false, reveal: true }] : [];
   const groups = [
     { label: t("ticket.openGroup"), choices: rows.slice(0, openOnes.length) },
-    { label: t("ticket.endedGroup"), choices: rows.slice(openOnes.length) },
+    { label: t("ticket.endedGroup"), choices: [...rows.slice(openOnes.length), ...older] },
   ];
   const open = () => {
     setProblem(null);
@@ -79,7 +87,7 @@ export function TicketPick({ state, selected, onSelect, onStart }: { state: AppS
         {/* Shown even for one commission: a refresh that leaves one must not remove the picker while it has focus. */}
         <div className="s-mode s-pick">
           <span id={labelId}>{t("ticket.pick")}</span>
-          <ChoiceList labelId={labelId} groups={groups} value={chosen.terminalId} waitsText={t("ticket.waitsOnYou")} onChange={onSelect} />
+          <ChoiceList labelId={labelId} groups={groups} value={chosen.terminalId} waitsText={t("ticket.waitsOnYou")} onChange={onSelect} onReveal={() => setAllEnded(true)} />
         </div>
         <button type="button" className="s-btn sm" onClick={open}>{t("shop.fullScreen")}</button>
       </div>

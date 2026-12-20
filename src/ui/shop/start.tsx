@@ -13,6 +13,7 @@ import { call } from "../orca";
 import type { Place } from "./counter";
 import { routeOf } from "./route";
 import { chooseStart } from "./start-choice";
+import { Sketch } from "./states";
 import { useRead } from "./use-read";
 
 export type SidebarStart = { state: AppState; onStarted(leadId: string): void };
@@ -76,7 +77,7 @@ export function Start({ place, preset, sidebar }: { place: Place; preset?: strin
   if (!view) {
     return readError ? (
       <div className="s-error" role="alert"><span>{t("shop.loadFailed", { error: readError })}</span><button type="button" className="s-btn" onClick={load}>{t("shop.retry")}</button></div>
-    ) : <p className="s-empty">{t("shop.loading")}</p>;
+    ) : <Sketch />;
   }
 
   const focus = focused ? { projectName: focused.projectName, path: focused.path } : null;

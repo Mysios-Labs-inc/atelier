@@ -125,7 +125,7 @@ Orca plugins can't give agents new tools, so the plugin puts a command, `atelier
 
 ### Requirements
 
-- **Orca 1.4.259 or later** (plugin host API 1.9). Older Orca can't load this plugin.
+- **Orca 1.4.274 or later** (plugin host API 1.9; 1.4.274 draws the plugin's own sidebar icon). Older Orca can't load this plugin.
 - Node.js on the PATH for the `atelier-team` command (Orca's bundled runtime is used as a fallback).
 - Agents in **terminal mode**. Orca's Chat UI sessions don't run launch hooks, so `@atelier` and `atelier-team` work only in terminal agents; the panel always starts terminal agents.
 - Local workspaces. SSH and remote Orca servers are not supported yet.
@@ -282,7 +282,7 @@ Orca 插件不能给 agent 加工具，所以插件通过 `agent.launch.before` 
 
 ### 要求
 
-- **Orca 1.4.259 或更新**（插件宿主 API 1.9）。旧版 Orca 无法加载。
+- **Orca 1.4.274 或更新**（插件宿主 API 1.9；1.4.274 起才能显示插件自己的侧栏图标）。旧版 Orca 无法加载。
 - `atelier-team` 命令需要 PATH 里有 Node.js（没有时用 Orca 自带的运行时）。
 - agent 使用**终端模式**。Orca 的 Chat UI 会话不经过启动钩子，`@atelier` 和 `atelier-team` 只在终端 agent 里可用；面板启动的总是终端 agent。
 - 仅本地工作区。暂不支持 SSH 和远程 Orca 服务器。

@@ -22,9 +22,9 @@ function showOpenTab(row: HTMLElement, center: boolean): void {
 
 /**
  * A ref for a row of tabs (`[aria-current="page"]` or `[aria-selected="true"]` marks the open one). The row brings the
- * open tab into view when `open` changes, when the row is resized and when its tabs change (a tab added, a count that
- * grew, another language), fades an end that has more, and takes a mouse wheel's vertical turns as sideways ones while
- * it can still move that way, since its scrollbar is hidden. At either end the wheel scrolls the page as usual.
+ * open tab into view when `open` changes and when the row is resized, fades an end that has more (also after its tabs
+ * change: a tab added, a count that grew, another language), and takes a mouse wheel's vertical turns as sideways ones
+ * while it can still move that way, since its scrollbar is hidden. At either end the wheel scrolls the page as usual.
  */
 export function useTabRow(open: unknown): (row: HTMLElement | null) => (() => void) | undefined {
   const current = useRef<HTMLElement | null>(null);
@@ -44,8 +44,9 @@ export function useTabRow(open: unknown): (row: HTMLElement | null) => (() => vo
     };
     const resized = new ResizeObserver(() => showOpenTab(row, false));
     resized.observe(row);
-    // The row keeps its width while its tabs change, so its size alone would leave the fades stale.
-    const changed = new MutationObserver(() => showOpenTab(row, false));
+    // The row keeps its width while its tabs change, so its size alone would leave the fades stale. Only the fades:
+    // counts change on every poll, and the row stays where the master scrolled it.
+    const changed = new MutationObserver(() => markEnds(row));
     changed.observe(row, { childList: true, subtree: true, characterData: true });
     row.addEventListener("scroll", scrolled, { passive: true });
     row.addEventListener("wheel", wheel, { passive: false });

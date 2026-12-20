@@ -2,7 +2,7 @@
 // agent's screen, confirm a brief, write to a foreman), then the open commissions by project and the week's measures.
 // The same component fills the Orca sidebar (narrow) and the full screen, in an Orca tab or a browser.
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { DECIDE_NOW, waitTitle, type BoardView, type LaneCommission, type WaitItem } from "../../shared/board";
+import { DECIDE_NOW, cardKey, waitTitle, type BoardView, type LaneCommission, type WaitItem } from "../../shared/board";
 import { ExtLink } from "../ci";
 import { t } from "../i18n";
 import { Icon } from "../kit";
@@ -172,12 +172,6 @@ function WaitCard({ item, now, onDone }: { item: WaitItem; now: number; onDone()
       {focus.problem ? <p className="s-failed" role="alert">{focus.problem}</p> : null}
     </li>
   );
-}
-
-/** One card per waiting thing: a new prompt, a revised brief or a new failure on the same PR is a new card, with no
- *  answer from the old one carried over. */
-export function cardKey(item: WaitItem): string {
-  return [item.kind, item.terminalId, item.pr ?? "", item.ci ?? "", item.who ?? "", item.since, item.prompt?.lines.join("\n") ?? "", item.question?.id ?? ""].join("\u0000");
 }
 
 export function Waiting({ items, now, onDone }: { items: readonly WaitItem[]; now: number; onDone(): void }) {

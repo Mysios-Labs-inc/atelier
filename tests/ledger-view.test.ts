@@ -82,6 +82,16 @@ describe("the ledger view", () => {
     expect(ledgerViewOf(entries, NOW, null, null).since).toBeNull();
   });
 
+  it("counts a head once, in the week of its last verdict, and a record stamped after now in the current week", () => {
+    const rerun: LedgerEntry[] = [ci(daysAgo(20), 1, "a", "fail", "Lint", "Checks"), ci(daysAgo(2), 1, "a", "pass"), merged(new Date(NOW + 60_000).toISOString(), 1)];
+    const view = ledgerViewOf(rerun, NOW, null, null);
+    expect(view.weeks.map((week) => week.ciFinished)).toEqual([0, 0, 0, 1]);
+    expect(view.weeks.map((week) => week.ciFailed)).toEqual([0, 0, 0, 0]);
+    expect(view.weeks.map((week) => week.accepted)).toEqual([0, 0, 0, 1]);
+    expect(view.totals.accepted).toBe(metricsOf(rerun, NOW, null, null).accepted.month);
+    expect(view.totals.ci).toEqual({ finished: 1, failed: 0, infra: 0 });
+  });
+
   it("is empty with no entries", () => {
     const view = ledgerViewOf([], NOW, null, []);
     expect(view.weeks.every((week) => week.accepted === 0 && week.ciFinished === 0)).toBe(true);

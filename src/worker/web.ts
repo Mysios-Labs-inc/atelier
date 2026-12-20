@@ -25,12 +25,13 @@ export type WebHandler = (input: unknown) => Promise<unknown>;
  *  board, tickets, runs, the floor, the dock and the ledger, focusing an agent, confirming a brief, changing a session's
  *  mode, answering a permission or a foreman's question, messaging the foreman, ending a commission, and the dock's two
  *  actions. The token, the server's Host check and JSON-only bodies keep other pages out. A commission starts from a
- *  browser only through `commissionIssue` (an open issue the dock listed, the `fix` preset, a request built from the
- *  issue alone); the general `start`, presets and team editing stay in Orca. */
+ *  browser only through `commission` (a project Orca knows by name, one of the master's preset cards, the request) or
+ *  `commissionIssue` (an open issue the dock listed, the `fix` preset); the general `start` (any path, any inline
+ *  team), adopting an agent and editing presets stay in Orca. */
 export const BROWSER_CALLS = {
-  board: true, ticket: true, runDetail: true, floor: true, dock: true, ledger: true,
+  board: true, ticket: true, runDetail: true, floor: true, dock: true, ledger: true, presetCards: true,
   focus: true, confirmBrief: true, setMode: true, say: true, answer: true, answerQuestion: true, endSession: true,
-  commissionIssue: true, rerunOnce: true,
+  commissionIssue: true, rerunOnce: true, commission: true,
 } as const satisfies Partial<Record<keyof Api, true>>;
 
 /** The pages served under the token besides a ticket (`c/<lead>`). */
@@ -104,6 +105,7 @@ export function frameShim(base: string): string {
   dark.addEventListener("change", scheme);
   window.orca = Object.freeze({
     api: { major: 1, minor: 9 },
+    inBrowser: true,
     locale: navigator.language,
     host: { call: () => Promise.reject(new Error("Not available in a browser tab.")), has: () => false },
     plugin: {

@@ -14,8 +14,6 @@ import { listenRetrying } from "../src/worker/listen";
 import { runtimeOf, RUNTIME_FILE } from "../src/worker/orca-models";
 import { Store } from "../src/worker/store";
 import { baseName, commandLineTooLong, dataDir, isWslPath, orcaCliName, rootKey, socketPath } from "../src/shared/paths";
-import type { AppState, ProjectView } from "../src/shared/views";
-import { projectOfFocus } from "../src/ui/team/project";
 
 const worker: OrcaWorker = {
   api: { major: 1, minor: 9 },
@@ -297,40 +295,6 @@ describe("starting a team from the panel on Windows", () => {
     await expect(api.start({ workspacePath: "\\\\wsl$\\Ubuntu\\repo", projectPath: "C:\\repo", team: { preset: "any" }, request: "go" } as never)).rejects.toThrow(/WSL/);
     // The planner checks the team file it writes with atelier-team.
     await expect(api.planTeam({ root: "\\\\wsl.localhost\\Ubuntu\\repo", goal: "a team", name: "team" })).rejects.toThrow(/WSL/);
-  });
-});
-
-describe("the project the start dialog picks", () => {
-  const project = (id: string, path: string): ProjectView => ({ id, name: id.toLowerCase(), path, kind: "git", hostId: "local", teams: [] });
-  const focus = (path: string, projectId: string | null): AppState["focused"] => ({ workspaceId: null, name: "feature", branch: "feature", path, projectId, projectPath: null, projectName: null, projectKind: "git", agents: [] });
-  const a = project("A", "C:\\src\\a");
-  const b = project("B", "C:\\src\\b");
-
-  it("is the focused workspace's own project, wherever its worktree is", () => {
-    expect(projectOfFocus([a, b], focus("D:\\worktrees\\feature", "B"))).toBe(b);
-    expect(projectOfFocus([a, b], focus("C:\\src\\a\\.worktrees\\feature", "B"))).toBe(b);
-  });
-
-  it("contains the focused worktree, in a Windows path with either separator", () => {
-    expect(projectOfFocus([a, b], focus("C:\\src\\b\\.worktrees\\feature", null))).toBe(b);
-    expect(projectOfFocus([a, b], focus("C:/src/b/.worktrees/feature", null))).toBe(b);
-    expect(projectOfFocus([project("A", "/src/a"), project("B", "/src/b")], focus("/src/b/.worktrees/feature", null))?.id).toBe("B");
-  });
-
-  it("compares Windows paths in any case, with or without a trailing separator", () => {
-    expect(projectOfFocus([a, project("B", "C:\\Src\\B")], focus("c:/src/b/.worktrees/feature", null))?.id).toBe("B");
-    expect(projectOfFocus([a, project("B", "C:\\src\\b\\")], focus("C:\\src\\b\\.worktrees\\feature", null))?.id).toBe("B");
-    expect(projectOfFocus([a, project("B", "C:\\src\\b\\")], focus("C:\\src\\b", null))?.id).toBe("B");
-    expect(projectOfFocus([a, project("D", "D:\\")], focus("D:\\feature", null))?.id).toBe("D");
-    // git on Windows prints a share's worktree with /.
-    expect(projectOfFocus([a, project("N", "\\\\NAS\\Code\\Repo")], focus("//NAS/Code/Repo/.worktrees/feature", null))?.id).toBe("N");
-  });
-
-  it("compares macOS and Linux paths as before: \\ and case are part of a name, and / holds only itself", () => {
-    const posixA = project("A", "/src/a");
-    expect(projectOfFocus([posixA, project("B", "/src/a\\b")], focus("/src/a\\b/feature", null))?.id).toBe("B");
-    expect(projectOfFocus([posixA, project("B", "/Src/B")], focus("/src/b/feature", null))?.id).toBe("A");
-    expect(projectOfFocus([project("R", "/"), project("B", "/src/b")], focus("/src/b/feature", null))?.id).toBe("B");
   });
 });
 

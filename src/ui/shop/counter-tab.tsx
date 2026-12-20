@@ -1,12 +1,12 @@
-// The panel's Counter tab: the shop in the sidebar's width, with the way to it full screen, in an Orca tab or the
+// The sidebar's Counter tab: the shop in the sidebar's width, with the way to it full screen, in an Orca tab or the
 // default browser.
 import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import { useNow } from "../kit";
 import { call, orca } from "../orca";
-import { Counter, type OpenTicket } from "../shop/counter";
-import { Strip } from "../shop/strip";
-import { useBoard } from "../shop/use-board";
+import { Counter, type OpenTicket } from "./counter";
+import { Strip } from "./strip";
+import { useBoard } from "./use-board";
 
 /** Where the phone opens the counter: the tailnet address when the setting is on, else why there is none. */
 function PhoneLink() {

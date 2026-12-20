@@ -1,9 +1,11 @@
-// The shop, full screen: the pages the engine serves at `/<token>/counter`, `/floor`, `/dock`, `/ledger` and
-// `/<token>/c/<leadId>` (a commission's ticket), in an Orca browser tab ("Atelier: Open full screen") or any browser on
-// this machine. One build of the same screens the sidebar shows, laid out for the width.
+// The shop: one build in three sizes. In Orca's sidebar panel it is the sidebar (shop/sidebar.tsx); in a browser tab
+// (an Orca tab from "Atelier: Open full screen", any browser on this machine, the phone) it is the full-screen pages the
+// engine serves at `/<token>/counter`, `/floor`, `/dock`, `/ledger`, `/start`, `/presets` and `/<token>/c/<leadId>` (a
+// commission's ticket).
 import { createRoot } from "react-dom/client";
 import { t } from "./i18n";
 import { useNow } from "./kit";
+import { inBrowser, orca } from "./orca";
 import { agoText } from "./run/common";
 import { Counter } from "./shop/counter";
 import { Dock } from "./shop/dock";
@@ -11,7 +13,10 @@ import { Floor } from "./shop/floor";
 import { Ledger } from "./shop/ledger";
 import { Mark } from "./shop/mark";
 import { SCREENS } from "../shared/pages";
+import { Presets } from "./shop/presets";
 import { routeOf } from "./shop/route";
+import { Sidebar } from "./shop/sidebar";
+import { Start } from "./shop/start";
 import { Strip } from "./shop/strip";
 import { Ticket } from "./shop/ticket";
 import { useBoard } from "./shop/use-board";
@@ -48,6 +53,8 @@ function App() {
           : route.screen === "floor" ? <Floor place="full" />
           : route.screen === "dock" ? <Dock place="full" />
           : route.screen === "ledger" ? <Ledger place="full" />
+          : route.screen === "start" ? <Start place="full" />
+          : route.screen === "presets" ? <Presets place="full" />
           : (
             <>
               {!view && !error ? <p className="s-empty">{t("shop.loading")}</p> : null}
@@ -59,4 +66,15 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+// In Orca's panel the theme comes from Orca; a browser tab follows the system's (the engine's frame stand-in).
+if (!inBrowser()) {
+  try {
+    orca().on("theme", ({ colorScheme }: { colorScheme: string }) => {
+      document.documentElement.classList.toggle("light", colorScheme === "light");
+      document.documentElement.classList.toggle("dark", colorScheme !== "light");
+    });
+  } catch {
+    // Older frames set the class themselves.
+  }
+}
+createRoot(document.getElementById("root")!).render(inBrowser() ? <App /> : <Sidebar />);

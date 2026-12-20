@@ -4,6 +4,8 @@ import type { Api } from "../worker/api";
 
 interface OrcaFrame {
   api: { major: number; minor: number };
+  /** Set by the engine's stand-in for a page in a browser tab (src/worker/web.ts frameShim); absent in Orca's panel. */
+  inBrowser?: boolean;
   locale: string;
   host: { call<T = unknown>(method: string, params?: unknown): Promise<T>; has(method: string): boolean };
   plugin: { request<T = unknown>(name: string, input?: unknown, options?: { timeoutMs?: number }): Promise<T>; on(name: string, handler: (data: any) => void): { dispose(): void } };
@@ -24,6 +26,8 @@ declare global {
 }
 
 export const orca = (): OrcaFrame => window.orca;
+/** The page runs in a browser tab (full screen, the phone), not in Orca's sidebar panel. */
+export const inBrowser = (): boolean => window.orca?.inBrowser === true;
 
 type Handlers = Api;
 type Input<K extends keyof Handlers> = Parameters<Handlers[K]> extends [infer I, ...unknown[]] ? I : Record<string, never>;

@@ -1,8 +1,10 @@
 // Stand-in for Orca's window.orca for the app harness (dev/app-harness.html). It answers the app's requests with
 // realistic invented data, so the app can be checked in a plain browser without Orca.
 // Use: `node build.mjs && npm run harness`, then open dev/app-harness.html.
-// Query flags: ?theme=light (default dark), ?lang=zh (default en), ?empty=1 (a board with nothing in it).
-// Routes: open dev/app-harness.html#c/<leadId> for a ticket (for example #c/lead-team-1), or #floor, #dock, #ledger.
+// Query flags: ?theme=light (default dark), ?lang=zh (default en), ?empty=1 (a board with nothing in it),
+// ?place=sidebar (the app as Orca's sidebar instead of a browser tab; view it about 360 px wide).
+// Routes: open dev/app-harness.html#c/<leadId> for a ticket (for example #c/lead-team-1), or #floor, #dock, #ledger,
+// #start, #presets.
 // The fake sets window.__ROUTE from the hash, which the app reads in place of the path (src/ui/shop/route.ts); reload
 // after changing it.
 // Ticket data comes from dev/tickets.js, which dev/build-app-harness.mjs injects before this file.
@@ -13,13 +15,18 @@
   const empty = params.get("empty") === "1";
   // The same tickets with the strip's notes in Chinese, for ?lang=zh (dev/make-fixtures.ts).
   const tickets = (locale === "zh-CN" ? window.__TICKETS_ZH : window.__TICKETS) ?? {};
-  const routed = /^#(c\/.+|floor|dock|ledger)$/.exec(location.hash);
+  const routed = /^#(c\/.+|floor|dock|ledger|start|presets)$/.exec(location.hash);
   window.__ROUTE = routed ? routed[1] : null;
 
   // The app's CSS keys off these classes, as in the plugin frame (frameShim in src/worker/web.ts).
   const root = document.documentElement;
   root.classList.toggle("dark", dark);
   root.classList.toggle("light", !dark);
+  // In Orca's panel the sidebar sits on Orca's own background (`--bg`); stand in for it, as Orca's themes draw it.
+  if (params.get("place") === "sidebar") {
+    root.style.setProperty("--bg", dark ? "#16171a" : "#ffffff");
+    root.style.background = "var(--bg)";
+  }
 
   const MINUTE = 60_000;
   // Times are relative to page load, so the board always looks fresh: "4 minutes ago" stays true on reload.
@@ -245,8 +252,52 @@
     };
   }
 
+  // The preset cards: four stored presets (one with a problem), and a project's own preset.
+  const presetHand = (name, agent, model, fixed = false) => ({ name, agent, model, effort: null, fixed });
+  const card = (name, over) => ({ key: `preset:p-${name}`, kind: "preset", project: null, file: null, id: `p-${name}`, name, goal: "", mode: "solo", language: "en", foreman: { agent: "omp", model: "@plan", effort: null }, hands: [], problems: [], ...over });
+  function presetCards() {
+    return {
+      presets: empty ? [] : [
+        card("fix", { goal: "Reproduce one defect, fix it where it starts, prove it with a test that fails without the fix.", hands: [presetHand("builder", "omp", "@task"), presetHand("investigator", "omp", "@task")] }),
+        card("feature", { goal: "Name the data shape, split into independent pieces, prove each with the checks that cover it.", mode: "shared", hands: [presetHand("api", "claude", "claude-sonnet-5-5", true), presetHand("web", "codex", "gpt-5.6", true), presetHand("builder", "omp", "@task")] }),
+        card("review", { goal: "A scout reads, reviewers try to break the change; only proven findings are kept.", foreman: { agent: "omp", model: "@plan", effort: "high" }, hands: [presetHand("scout", "omp", "@smol"), presetHand("lens", "gemini", "gemini-3-pro")] }),
+        card("debug", { goal: "Hypotheses written down and tested directly.", foreman: { agent: "omp", model: "@slow", effort: null }, hands: [presetHand("racer", "omp", "@task")], problems: ["roles[0].folders: the folder web/ is not in this project"] }),
+        { ...card("web team", { mode: "auto", hands: [presetHand("ui", "claude", "claude-opus-5-5", true)] }), key: "file:acme-web:.agents/teams/web.team.json", kind: "project", project: "acme-web", file: ".agents/teams/web.team.json", id: null },
+      ],
+      projects: [{ name: "acme-api", git: true }, { name: "acme-web", git: true }, { name: "notes", git: false }],
+      at: new Date().toISOString(),
+    };
+  }
+  // The sidebar's state: a focused workspace in acme-web with one agent not yet on a commission.
+  function appState() {
+    const lead = (terminalId, title) => ({ terminalId, teamTitle: title, workspaceName: "web", path: "/work/acme-web", ended: false, createdAt: new Date(Date.now() - 3_600_000).toISOString(), run: { title }, pendingBrief: null, questionWaits: false });
+    return {
+      focused: { workspaceId: "acme-web::/work/acme-web", name: "acme-web", branch: "main", path: "/work/acme-web", projectId: "acme-web", projectPath: "/work/acme-web", projectName: "acme-web", projectKind: "git", agents: [{ terminalId: "t-loose", title: "claude", agent: "claude", role: null, state: "done" }] },
+      leads: empty ? [] : [lead("lead-team-1", "Fix the checkout totals"), lead("lead-question-1", "Rate-limit the export endpoint")],
+      planners: [],
+      projects: [{ id: "acme-web", name: "acme-web", path: "/work/acme-web", kind: "git", hostId: "local", teams: [] }, { id: "acme-api", name: "acme-api", path: "/work/acme-api", kind: "git", hostId: "local", teams: [] }],
+      presets: [],
+      settings: { language: "auto", directive: true, defaultTeam: "", maxHands: 4 },
+      locale,
+      pluginReady: { cli: true, problems: [] },
+    };
+  }
+
   // Each answer the app can get from the plugin, keyed by the name without its "api." prefix.
   const api = {
+    presetCards,
+    // A request mentioning "fail" is refused, to show how the screen says why.
+    commission: ({ request }) => (String(request).includes("fail") ? { ok: false, error: "The preset debug can't start: roles[0].folders: the folder web/ is not in this project." } : { ok: true, leadId: "lead-team-1" }),
+    state: appState,
+    start: () => ({ terminalId: "lead-team-1", workspaceId: null, path: "/work/acme-web", team: "the preset \"fix\"" }),
+    adopt: () => ({ ok: true }),
+    phoneUrl: () => ({ url: null, reason: "off" }),
+    editPreset: () => ({ ok: false, error: "No Orca editor in the harness." }),
+    renamePreset: ({ name }) => (String(name).trim().toLowerCase() === "fix" ? { ok: false, error: "taken" } : { ok: true }),
+    deletePreset: () => undefined,
+    createTeam: () => ({ opened: true }),
+    planTeam: () => ({ ok: true }),
+    openTeamFile: () => ({ ok: false, error: "No Orca editor in the harness." }),
     board: () => (empty ? emptyBoard() : fullBoard()),
     floor: () => (empty ? emptyFloor() : fullFloor()),
     dock: () => (empty ? emptyDock() : fullDock()),
@@ -286,6 +337,8 @@
 
   window.orca = Object.freeze({
     api: { major: 1, minor: 9 },
+    // ?place=sidebar: the app lays itself out as Orca's sidebar; else as a browser tab (the engine's stand-in says so).
+    inBrowser: params.get("place") !== "sidebar",
     locale,
     // The host calls exist only in Orca; the harness refuses them with a plain message.
     host: { call: () => Promise.reject(new Error("Not available in the harness")), has: () => false },

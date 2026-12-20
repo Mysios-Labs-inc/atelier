@@ -1,11 +1,11 @@
-// The panel's Ticket tab: one commission's ticket in the sidebar's width. It shows the commission opened from the
+// The sidebar's Ticket tab: one commission's ticket in the sidebar's width. It shows the commission opened from the
 // counter, else the focused workspace's newest one, else the newest that still runs; a picker switches between them.
 import { useState } from "react";
 import type { AppState, LeadView } from "../../shared/views";
 import { t } from "../i18n";
 import { useNow } from "../kit";
 import { call } from "../orca";
-import { Ticket } from "../shop/ticket";
+import { Ticket } from "./ticket";
 
 const newestFirst = (a: LeadView, b: LeadView) => b.createdAt.localeCompare(a.createdAt);
 
@@ -17,7 +17,7 @@ export function ticketChoices(state: AppState): LeadView[] {
   return [...here, ...elsewhere];
 }
 
-export function TicketTab({ state, selected, onSelect, onStart }: { state: AppState; selected: string | null; onSelect(leadId: string): void; onStart(): void }) {
+export function TicketPick({ state, selected, onSelect, onStart }: { state: AppState; selected: string | null; onSelect(leadId: string): void; onStart(): void }) {
   const now = useNow(10_000);
   const [problem, setProblem] = useState<string | null>(null);
   const choices = ticketChoices(state);

@@ -9308,18 +9308,244 @@ function stampOf(input, punches) {
   return "working";
 }
 
+// src/worker/commission.ts
+import { createHash as createHash2 } from "node:crypto";
+
+// src/shared/presets-view.ts
+var TO_WORD = { auto: "auto", team: "shared", delegation: "solo", none: "none" };
+var TO_MODE = { auto: "auto", shared: "team", solo: "delegation", none: "none" };
+var modeWord = (mode) => TO_WORD[mode];
+var modeOfWord = (word) => typeof word === "string" && Object.hasOwn(TO_MODE, word) ? TO_MODE[word] : null;
+
+// src/worker/teams.ts
+import { existsSync as existsSync2 } from "node:fs";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { join as join3 } from "node:path";
+async function teamFiles(root) {
+  const dir = join3(root, TEAMS_DIR);
+  const names = await readdir(dir).catch(() => []);
+  const files = [];
+  for (const name2 of names.filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
+    const file = `${TEAMS_DIR}/${name2}`;
+    const parsed = parseTeam(await readFile(join3(dir, name2), "utf8").catch(() => ""));
+    files.push(parsed.ok ? { file, title: teamTitle(parsed.team, file), team: parsed.team, errors: [] } : { file, title: name2.slice(0, -TEAM_SUFFIX.length), team: null, errors: parsed.errors });
+  }
+  return files;
+}
+async function ensureIgnored(root) {
+  const ignore = join3(root, ".agents", ".gitignore");
+  if (!existsSync2(ignore)) await writeFile(ignore, "# Atelier plugin: preset edits are local; team files are shared.\nruns/\n").catch(() => void 0);
+}
+async function saveTeamFile(root, team, file) {
+  const checked = checkTeam(team);
+  if (!checked.ok) throw new Error(checked.errors.join("\n"));
+  await mkdir(join3(root, TEAMS_DIR), { recursive: true });
+  await ensureIgnored(root);
+  let relative = file;
+  if (!relative) {
+    const base = teamFileName(teamTitle(checked.team));
+    relative = `${TEAMS_DIR}/${base}`;
+    for (let index = 2; existsSync2(join3(root, relative)); index += 1) relative = `${TEAMS_DIR}/${base.slice(0, -TEAM_SUFFIX.length)}-${index}${TEAM_SUFFIX}`;
+  }
+  await writeFile(join3(root, relative), serializeTeam(checked.team));
+  return relative;
+}
+var PRESETS_KEY = "presets";
+async function readPresets(orca2) {
+  const value = await orca2.storage.get(PRESETS_KEY).catch(() => null);
+  const list = Array.isArray(value) ? value : [];
+  return list.flatMap((entry) => {
+    const parsed = PresetSchema.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+async function writePresets(orca2, presets) {
+  await orca2.storage.set(PRESETS_KEY, toJson(presets.map((preset) => PresetSchema.parse(preset))));
+}
+var presetQueue = Promise.resolve();
+function updatePresets(orca2, change) {
+  const next = presetQueue.catch(() => void 0).then(async () => {
+    const { presets, result } = change(await readPresets(orca2));
+    if (presets) await writePresets(orca2, presets);
+    return result;
+  });
+  presetQueue = next;
+  return next;
+}
+var SEEDED_KEY = "seededPresets";
+async function seedPresets(orca2, folder) {
+  const stored = await orca2.storage.get(SEEDED_KEY).catch(() => null);
+  const seeded = new Set(Array.isArray(stored) ? stored.filter((entry) => typeof entry === "string") : []);
+  const shipped = [];
+  for (const name2 of (await readdir(folder).catch(() => [])).filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
+    const parsed = parseTeam(await readFile(join3(folder, name2), "utf8").catch(() => ""));
+    if (parsed.ok && !seeded.has(teamTitle(parsed.team))) shipped.push(parsed.team);
+  }
+  if (!shipped.length) return { added: [], skipped: [] };
+  const outcome = await updatePresets(orca2, (list) => {
+    const taken = new Set(list.map((preset) => teamTitle(preset.team).toLowerCase()));
+    const added = shipped.filter((team) => !taken.has(teamTitle(team).toLowerCase()));
+    const skipped = shipped.filter((team) => taken.has(teamTitle(team).toLowerCase())).map((team) => teamTitle(team));
+    const now2 = (/* @__PURE__ */ new Date()).toISOString();
+    return {
+      presets: added.length ? [...list, ...added.map((team) => ({ id: newPresetId(), team, updatedAt: now2 }))] : null,
+      result: { added: added.map((team) => teamTitle(team)), skipped }
+    };
+  });
+  await orca2.storage.set(SEEDED_KEY, [...seeded, ...outcome.added, ...outcome.skipped]);
+  return outcome;
+}
+async function teamOfLead(orca2, lead) {
+  const source = lead.source;
+  if (source.kind === "file") {
+    const parsed = parseTeam(await readFile(join3(source.root ?? lead.path, source.file), "utf8").catch(() => ""));
+    if (parsed.ok) return { team: parsed.team, source: source.file };
+    return { team: lead.team, source: `${source.file} (unreadable now; using the copy taken when the session started)` };
+  }
+  if (source.kind === "preset") {
+    const preset = (await readPresets(orca2)).find((entry) => entry.id === source.presetId);
+    if (preset) return { team: { ...preset.team, preset: { id: preset.id, name: teamTitle(preset.team) } }, source: `the preset "${teamTitle(preset.team)}"` };
+    return { team: lead.team, source: "a preset that was deleted (using the copy taken when the session started)" };
+  }
+  return { team: lead.team, source: "the team chosen when the session started" };
+}
+async function resolveNamedTeam(orca2, root, name2, defaultTeam) {
+  const files = (await teamFiles(root)).filter((entry) => entry.team);
+  const presets = await readPresets(orca2);
+  const wanted = (name2 || defaultTeam).trim().toLowerCase();
+  const match = (title, file) => title.toLowerCase() === wanted || (file ?? "").toLowerCase().endsWith(`/${wanted}${TEAM_SUFFIX}`);
+  if (wanted) {
+    const file = files.find((entry) => match(entry.title, entry.file));
+    if (file) return { team: file.team, source: { kind: "file", file: file.file } };
+    const preset = presets.find((entry) => match(teamTitle(entry.team)) || entry.id === wanted);
+    if (preset) return { team: { ...preset.team, preset: { id: preset.id, name: teamTitle(preset.team) } }, source: { kind: "preset", presetId: preset.id } };
+    if (name2) return null;
+  }
+  if (files.length === 1) return { team: files[0].team, source: { kind: "file", file: files[0].file } };
+  if (!files.length && presets.length === 1) return { team: { ...presets[0].team, preset: { id: presets[0].id, name: teamTitle(presets[0].team) } }, source: { kind: "preset", presetId: presets[0].id } };
+  return null;
+}
+
+// src/worker/commission.ts
+var MAX_REQUEST_CHARS = 2e4;
+var MAX_WORKTREE_CHARS = 100;
+function handsOf(team) {
+  const hand = (entry, fixed) => ({ name: entry.name, agent: entry.agent, model: entry.model ?? null, effort: entry.effort ?? null, fixed });
+  return [...team.roles.map((role) => hand(role, true)), ...team.candidates.map((candidate) => hand(candidate, false))];
+}
+function cardOf(base, name2, team, problems) {
+  return {
+    ...base,
+    name: name2,
+    goal: team?.goal ?? "",
+    mode: modeWord(team?.mode ?? "auto"),
+    language: team?.language ?? null,
+    foreman: team ? { agent: team.lead.agent, model: team.lead.model ?? null, effort: team.lead.effort ?? null } : { agent: "", model: null, effort: null },
+    hands: team ? handsOf(team) : [],
+    problems
+  };
+}
+function startProjects(projects) {
+  const count = /* @__PURE__ */ new Map();
+  for (const project of projects) count.set(project.name, (count.get(project.name) ?? 0) + 1);
+  return projects.filter((project) => count.get(project.name) === 1).map((project) => ({ name: project.name, git: project.kind === "git" }));
+}
+function createCommission(deps) {
+  async function presetCards() {
+    const [presets, projects] = await Promise.all([deps.presets(), deps.projects()]);
+    const stored = presets.map((preset) => cardOf({ key: `preset:${preset.id}`, kind: "preset", project: null, file: null, id: preset.id }, teamTitle(preset.team), preset.team, [])).sort((a, b) => a.name.localeCompare(b.name));
+    const cards = [...stored];
+    for (const project of projects) {
+      for (const file of await teamFiles(project.path)) {
+        cards.push(cardOf({ key: `file:${project.name}:${file.file}`, kind: "project", project: project.name, file: file.file, id: null }, file.title, file.team, file.errors));
+      }
+    }
+    return { presets: cards, projects: startProjects(projects), at: (/* @__PURE__ */ new Date()).toISOString() };
+  }
+  const starting = /* @__PURE__ */ new Set();
+  async function commission(input) {
+    const fail3 = (error2) => ({ ok: false, error: error2 });
+    if (!input || typeof input !== "object") return fail3("Say which project, which preset and what to ask for.");
+    const { project: projectName, preset: presetKey, request: asked, worktree, mode: modeInput, language: languageInput } = input;
+    if (typeof projectName !== "string" || !projectName) return fail3("Say which project to start in.");
+    if (typeof presetKey !== "string" || !presetKey) return fail3("Say which preset to start with.");
+    const [view, projects] = await Promise.all([presetCards(), deps.projects()]);
+    const startable = view.projects.find((entry) => entry.name === projectName);
+    if (!startable) {
+      const named = projects.filter((entry) => entry.name === projectName).length;
+      return fail3(named > 1 ? `${named} projects are called "${projectName}", so Atelier can't tell which you mean. Rename one in Orca.` : `Orca has no local project called "${projectName}". Pick one from the list.`);
+    }
+    const project = projects.find((entry) => entry.name === projectName);
+    const card = view.presets.find((entry) => entry.key === presetKey && (entry.kind === "preset" || entry.project === projectName));
+    if (!card) return fail3(`There is no preset ${presetKey} for ${projectName}: it may have been renamed, deleted or moved.`);
+    if (card.problems.length) return fail3(`The preset "${card.name}" can't start as it is: ${card.problems.join("; ")}`);
+    if (typeof asked !== "string") return fail3("Write what you want done.");
+    const request = asked.trim();
+    if (!request) return fail3("Write what you want done: the request is empty.");
+    if (request.length > MAX_REQUEST_CHARS) return fail3(`The request is ${request.length} characters; the most a commission takes is ${MAX_REQUEST_CHARS}. Put the long part in a file in the project and point to it.`);
+    let wantedWorktree = null;
+    if (worktree !== void 0 && worktree !== null) {
+      if (typeof worktree !== "string") return fail3("The worktree name must be text.");
+      const bad = worktreeNameProblem(worktree);
+      if (bad) return fail3(bad);
+      if (!startable.git) return fail3(`${projectName} is not a git project, so it can't start in a new worktree. Start in its own folder instead.`);
+      wantedWorktree = worktree;
+    }
+    let mode;
+    if (modeInput !== void 0 && modeInput !== null) {
+      const stored = modeOfWord(modeInput);
+      if (!stored) return fail3(`There is no mode "${String(modeInput)}": use auto, shared, solo or none.`);
+      mode = stored;
+    }
+    let language;
+    if (languageInput !== void 0 && languageInput !== null) {
+      if (!isPromptLanguage(languageInput)) return fail3(`There is no language "${String(languageInput)}": use en or zh.`);
+      language = languageInput;
+    }
+    const team = card.kind === "preset" ? { kind: "preset", presetId: card.id } : { kind: "file", file: card.file, root: project.path };
+    const lock = createHash2("sha256").update(`${projectName}\0${card.key}\0${request}`).digest("hex");
+    if (starting.has(lock)) return fail3("This commission is already starting. Wait for it to appear on the floor before sending it again.");
+    starting.add(lock);
+    try {
+      const started = await deps.start({
+        team,
+        request,
+        ...wantedWorktree ? { projectPath: project.path, newWorkspace: { name: wantedWorktree } } : { workspacePath: project.path },
+        ...mode ? { mode } : {},
+        ...language ? { language } : {}
+      });
+      deps.log(`commission: started in ${projectName} with ${card.key}${wantedWorktree ? ` in worktree ${wantedWorktree}` : ""}, foreman ${started.terminalId}`);
+      return { ok: true, leadId: started.terminalId };
+    } catch (error2) {
+      const why = error2 instanceof Error ? error2.message : String(error2);
+      deps.log(`commission: could not start in ${projectName} with ${card.key}: ${why}`);
+      return fail3(`The commission could not start: ${why} If a foreman did open, it shows on the floor: check there before trying again.`);
+    } finally {
+      starting.delete(lock);
+    }
+  }
+  return { presetCards, commission };
+}
+function worktreeNameProblem(name2) {
+  if (!name2.trim()) return "Name the worktree, or leave it out to start in the project's own folder.";
+  if (name2.length > MAX_WORKTREE_CHARS) return `The worktree name is ${name2.length} characters; the most is ${MAX_WORKTREE_CHARS}.`;
+  if (!/^[A-Za-z0-9._/-]+$/.test(name2)) return `The worktree name "${name2}" has a character a branch name can't: use letters, digits, dots, dashes, underscores and slashes.`;
+  if (name2.includes("..") || name2.includes("//") || name2.includes("/.") || /^[-/]|[/.]$|\.lock(\/|$)/.test(name2)) return `"${name2}" is not a valid branch name: no "..", no leading dash or slash, no trailing dot or slash, no ".lock".`;
+  return null;
+}
+
 // src/worker/dock.ts
 import { mkdirSync as mkdirSync2 } from "node:fs";
-import { readFile, rename, writeFile } from "node:fs/promises";
-import { join as join5 } from "node:path";
+import { readFile as readFile2, rename, writeFile as writeFile2 } from "node:fs/promises";
+import { join as join6 } from "node:path";
 
 // src/worker/gh.ts
 import { execFile as execFile2 } from "node:child_process";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
-import { delimiter, join as join3 } from "node:path";
-var lookup = { extraDirs: ["/opt/homebrew/bin", "/usr/local/bin", join3(homedir3(), ".local", "bin")] };
+import { delimiter, join as join4 } from "node:path";
+var lookup = { extraDirs: ["/opt/homebrew/bin", "/usr/local/bin", join4(homedir3(), ".local", "bin")] };
 async function isExecutable(file) {
   try {
     if (!(await stat(file)).isFile()) return false;
@@ -9335,7 +9561,7 @@ async function findCli(name2) {
   if (known) return known;
   const dirs = [...(process.env.PATH ?? "").split(delimiter).filter(Boolean), ...lookup.extraDirs];
   for (const dir of dirs) {
-    const file = join3(dir, name2);
+    const file = join4(dir, name2);
     if (await isExecutable(file)) {
       found.set(name2, file);
       return file;
@@ -9664,7 +9890,7 @@ async function queueStatus(repo, sha, jobs, names = []) {
 // src/worker/tailnet.ts
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { join as join4 } from "node:path";
+import { join as join5 } from "node:path";
 var DEFAULT_TAILNET_PORT = 47700;
 function tailnetPortOf(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 1024 && value <= 65535 ? value : DEFAULT_TAILNET_PORT;
@@ -9696,7 +9922,7 @@ function errorCode(error2) {
   return error2 instanceof Error && "code" in error2 && typeof error2.code === "string" ? error2.code : void 0;
 }
 function loadTailnetToken(dir, log = () => void 0) {
-  const path = join4(dir, "tailnet-token");
+  const path = join5(dir, "tailnet-token");
   let text2 = null;
   try {
     text2 = readFileSync(path, "utf8").trim();
@@ -9719,11 +9945,11 @@ function loadTailnetToken(dir, log = () => void 0) {
 }
 function writePrivate(dir, name2, text2) {
   mkdirSync(dir, { recursive: true });
-  const temp = join4(dir, `.${name2}.${process.pid}.tmp`);
+  const temp = join5(dir, `.${name2}.${process.pid}.tmp`);
   try {
     writeFileSync(temp, text2, { mode: 384 });
     chmodSync(temp, 384);
-    renameSync(temp, join4(dir, name2));
+    renameSync(temp, join5(dir, name2));
   } catch (error2) {
     try {
       unlinkSync(temp);
@@ -9888,7 +10114,7 @@ function createDock(deps) {
     if (reruns) return reruns;
     let text2;
     try {
-      text2 = await readFile(join5(deps.dir, RERUNS_FILE), "utf8");
+      text2 = await readFile2(join6(deps.dir, RERUNS_FILE), "utf8");
     } catch (error2) {
       if (errorCode(error2) !== "ENOENT") throw new Error(`could not read ${RERUNS_FILE}: ${message(error2)}`);
       return reruns = /* @__PURE__ */ new Set();
@@ -9910,9 +10136,9 @@ function createDock(deps) {
       if (keep) shas.add(sha);
       else shas.delete(sha);
       mkdirSync2(deps.dir, { recursive: true });
-      const file = join5(deps.dir, RERUNS_FILE);
+      const file = join6(deps.dir, RERUNS_FILE);
       const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-      await writeFile(temp, JSON.stringify({ shas: [...shas] }));
+      await writeFile2(temp, JSON.stringify({ shas: [...shas] }));
       await rename(temp, file);
       reruns = shas;
     });
@@ -10130,7 +10356,7 @@ ${issue2.url}`, issue: key2 });
 }
 
 // src/shared/pages.ts
-var SCREENS = ["counter", "floor", "dock", "ledger"];
+var SCREENS = ["counter", "floor", "dock", "ledger", "start", "presets"];
 var screenOf = (value) => SCREENS.find((screen) => screen === value) ?? null;
 
 // src/shared/floor.ts
@@ -10146,7 +10372,7 @@ function floorOf(leads, maxHands, now2) {
     if (!isOpenLead(view)) continue;
     const room = rooms.get(project) ?? { agents: [], commissions: 0 };
     room.commissions += 1;
-    room.agents.push(foremanOf(view), ...handsOf(view));
+    room.agents.push(foremanOf(view), ...handsOf2(view));
     rooms.set(project, room);
   }
   const floor = [...rooms].map(([project, room]) => ({
@@ -10175,7 +10401,7 @@ function foremanOf(view) {
     commission: commissionOf(view)
   };
 }
-function handsOf(view) {
+function handsOf2(view) {
   const runMembers = new Map((view.run?.members ?? []).map((member) => [member.agentId, member]));
   const commission = commissionOf(view);
   return view.members.flatMap((member) => {
@@ -10187,11 +10413,11 @@ function handsOf(view) {
 }
 
 // src/worker/ledger.ts
-import { appendFile, readFile as readFile2, writeFile as writeFile2 } from "node:fs/promises";
-import { join as join6 } from "node:path";
+import { appendFile, readFile as readFile3, writeFile as writeFile3 } from "node:fs/promises";
+import { join as join7 } from "node:path";
 var FILE = "ledger.jsonl";
 async function appendLedger(dir, entry) {
-  await appendFile(join6(dir, FILE), `${JSON.stringify(entry)}
+  await appendFile(join7(dir, FILE), `${JSON.stringify(entry)}
 `);
 }
 function ledgerFromRuns(runs, projectOf) {
@@ -10225,12 +10451,12 @@ function ledgerFromRuns(runs, projectOf) {
 async function seedLedger(dir, entries) {
   const text2 = entries.map((entry) => `${JSON.stringify(entry)}
 `).join("");
-  await writeFile2(join6(dir, FILE), text2, { flag: "wx" }).catch((error2) => {
+  await writeFile3(join7(dir, FILE), text2, { flag: "wx" }).catch((error2) => {
     if (error2.code !== "EEXIST") throw error2;
   });
 }
 async function readLedger(dir) {
-  const raw = await readFile2(join6(dir, FILE), "utf8").catch(() => "");
+  const raw = await readFile3(join7(dir, FILE), "utf8").catch(() => "");
   const entries = [];
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
@@ -10244,13 +10470,13 @@ async function readLedger(dir) {
 }
 
 // src/worker/transcripts.ts
-import { readdir, readFile as readFile3, stat as stat2 } from "node:fs/promises";
+import { readdir as readdir2, readFile as readFile4, stat as stat2 } from "node:fs/promises";
 import { homedir as homedir4 } from "node:os";
-import { join as join7 } from "node:path";
+import { join as join8 } from "node:path";
 function claudeProjectDirs(cwd) {
-  const base = process.env.CLAUDE_CONFIG_DIR || join7(homedir4(), ".claude");
+  const base = process.env.CLAUDE_CONFIG_DIR || join8(homedir4(), ".claude");
   const variants = /* @__PURE__ */ new Set([cwd, cwd.replace(/^\/private\//, "/"), cwd.startsWith("/tmp/") ? `/private${cwd}` : cwd]);
-  return [...variants].map((dir) => join7(base, "projects", dir.replace(/[^A-Za-z0-9]/g, "-")));
+  return [...variants].map((dir) => join8(base, "projects", dir.replace(/[^A-Za-z0-9]/g, "-")));
 }
 function textOf(content) {
   if (typeof content === "string") return content;
@@ -10262,7 +10488,7 @@ async function claudeTranscript(cwd, sessionId) {
   for (const dir of claudeProjectDirs(cwd)) {
     let raw;
     try {
-      raw = await readFile3(join7(dir, `${sessionId}.jsonl`), "utf8");
+      raw = await readFile4(join8(dir, `${sessionId}.jsonl`), "utf8");
     } catch {
       continue;
     }
@@ -10287,7 +10513,7 @@ async function claudeTurn(cwd, sessionId) {
   for (const dir of claudeProjectDirs(cwd)) {
     let raw;
     try {
-      raw = await readFile3(join7(dir, `${sessionId}.jsonl`), "utf8");
+      raw = await readFile4(join8(dir, `${sessionId}.jsonl`), "utf8");
     } catch {
       continue;
     }
@@ -10310,7 +10536,7 @@ async function claudeTurn(cwd, sessionId) {
   return { found: false, ended: false, endedAt: 0, text: "" };
 }
 function ompSessionsRoot() {
-  return join7(process.env.PI_CODING_AGENT_DIR || join7(homedir4(), ".omp", "agent"), "sessions");
+  return join8(process.env.PI_CODING_AGENT_DIR || join8(homedir4(), ".omp", "agent"), "sessions");
 }
 function ompSessionDirs(root, cwd) {
   const home2 = homedir4();
@@ -10321,7 +10547,7 @@ function ompSessionDirs(root, cwd) {
     else if (path.startsWith(`${home2}/`)) names.add(`-${dash(path.slice(home2.length))}`);
     names.add(`--${dash(path)}--`);
   }
-  return [...names].map((name2) => join7(root, name2));
+  return [...names].map((name2) => join8(root, name2));
 }
 var ompFiles = /* @__PURE__ */ new Map();
 var ompMisses = /* @__PURE__ */ new Map();
@@ -10331,14 +10557,14 @@ async function ompSessionFile(cwd, sessionId) {
   if (known) return known;
   const root = ompSessionsRoot();
   const suffix = `_${sessionId}.jsonl`;
-  const findIn = async (dir) => (await readdir(dir).catch(() => [])).find((name2) => name2.endsWith(suffix));
+  const findIn = async (dir) => (await readdir2(dir).catch(() => [])).find((name2) => name2.endsWith(suffix));
   const likely = ompSessionDirs(root, cwd);
   const scanAll = Date.now() - (ompMisses.get(sessionId) ?? 0) >= OMP_MISS_MS;
-  const others = scanAll ? (await readdir(root).catch(() => [])).map((name2) => join7(root, name2)).filter((dir) => !likely.includes(dir)) : [];
+  const others = scanAll ? (await readdir2(root).catch(() => [])).map((name2) => join8(root, name2)).filter((dir) => !likely.includes(dir)) : [];
   for (const dir of [...likely, ...others]) {
     const name2 = await findIn(dir);
     if (!name2) continue;
-    const file = join7(dir, name2);
+    const file = join8(dir, name2);
     ompFiles.set(sessionId, file);
     ompMisses.delete(sessionId);
     return file;
@@ -10353,7 +10579,7 @@ async function ompTurn(cwd, sessionId) {
   if (!file) return missing;
   let raw;
   try {
-    raw = await readFile3(file, "utf8");
+    raw = await readFile4(file, "utf8");
   } catch {
     ompFiles.delete(sessionId);
     return missing;
@@ -10385,7 +10611,7 @@ async function ompUsage(cwd, sessionId, sinceMs) {
   let read = usageReads.get(file);
   if (!read || read.mtimeMs !== mtimeMs) {
     const entries = [];
-    const text2 = await readFile3(file, "utf8").catch(() => null);
+    const text2 = await readFile4(file, "utf8").catch(() => null);
     if (text2 === null) return null;
     for (const line of text2.split("\n")) {
       if (!line.includes('"usage"')) continue;
@@ -10654,8 +10880,8 @@ function traceTask(was, task, actor, emit, delegation = false) {
 
 // src/worker/collab.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { readFile as readFile5 } from "node:fs/promises";
-import { isAbsolute, join as join9 } from "node:path";
+import { readFile as readFile6 } from "node:fs/promises";
+import { isAbsolute, join as join10 } from "node:path";
 
 // src/worker/orchestra.ts
 var supported = null;
@@ -10889,19 +11115,19 @@ var prLine = (title, pr, zh) => `${title}: ${prText(pr, zh)}`;
 // src/worker/store.ts
 import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
 import { mkdirSync as mkdirSync3 } from "node:fs";
-import { readdir as readdir2, readFile as readFile4, rename as rename2, unlink, writeFile as writeFile3 } from "node:fs/promises";
-import { join as join8 } from "node:path";
+import { readdir as readdir3, readFile as readFile5, rename as rename2, unlink, writeFile as writeFile4 } from "node:fs/promises";
+import { join as join9 } from "node:path";
 var actors = new AsyncLocalStorage2();
 var asActor = (actor, work) => actors.run(actor, work);
 async function writeAtomic(file, text2) {
   const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile3(temp, text2);
+  await writeFile4(temp, text2);
   await rename2(temp, file);
 }
 var Store = class {
   constructor(dir) {
     this.dir = dir;
-    mkdirSync3(join8(dir, "runs"), { recursive: true });
+    mkdirSync3(join9(dir, "runs"), { recursive: true });
   }
   runs = /* @__PURE__ */ new Map();
   queues = /* @__PURE__ */ new Map();
@@ -10913,13 +11139,13 @@ var Store = class {
   load() {
     this.loaded ??= (async () => {
       try {
-        this.index = { leads: {}, members: {}, launches: {}, planners: {}, ...JSON.parse(await readFile4(join8(this.dir, "index.json"), "utf8")) };
+        this.index = { leads: {}, members: {}, launches: {}, planners: {}, ...JSON.parse(await readFile5(join9(this.dir, "index.json"), "utf8")) };
       } catch {
       }
-      for (const name2 of await readdir2(join8(this.dir, "runs")).catch(() => [])) {
+      for (const name2 of await readdir3(join9(this.dir, "runs")).catch(() => [])) {
         if (!name2.endsWith(".json")) continue;
         try {
-          const run2 = normalizeRun(JSON.parse(await readFile4(join8(this.dir, "runs", name2), "utf8")));
+          const run2 = normalizeRun(JSON.parse(await readFile5(join9(this.dir, "runs", name2), "utf8")));
           this.runs.set(run2.id, run2);
         } catch {
         }
@@ -10982,7 +11208,7 @@ var Store = class {
   async save(id) {
     const run2 = this.runs.get(id);
     if (!run2) return;
-    await writeAtomic(join8(this.dir, "runs", `${id}.json`), JSON.stringify(run2, null, 2) + "\n");
+    await writeAtomic(join9(this.dir, "runs", `${id}.json`), JSON.stringify(run2, null, 2) + "\n");
     this.onChange(id);
   }
   /** Forgets closed runs past the newest `keep`. */
@@ -10990,7 +11216,7 @@ var Store = class {
     const closed = [...this.runs.values()].filter((run2) => run2.status === "closed").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     for (const run2 of closed.slice(keep)) {
       this.runs.delete(run2.id);
-      await unlink(join8(this.dir, "runs", `${run2.id}.json`)).catch(() => void 0);
+      await unlink(join9(this.dir, "runs", `${run2.id}.json`)).catch(() => void 0);
     }
   }
   // ----- Sessions
@@ -11013,7 +11239,7 @@ var Store = class {
   updateIndex(change) {
     const next = this.indexQueue.catch(() => void 0).then(async () => {
       if (change(this.index) === false) return;
-      await writeAtomic(join8(this.dir, "index.json"), JSON.stringify(this.index, null, 2) + "\n");
+      await writeAtomic(join9(this.dir, "index.json"), JSON.stringify(this.index, null, 2) + "\n");
       this.onChange(null);
     });
     this.indexQueue = next;
@@ -11831,7 +12057,7 @@ async function finishPlanner(terminalId) {
     if (delay) await sleep(delay);
     const turn = await claudeTurn(job.root, orca().agents.get(terminalId)?.sessionId ?? null);
     if (turn.found && !(turn.ended && turn.endedAt >= since)) continue;
-    const parsed = parseTeam(await readFile5(join9(job.root, job.file), "utf8").catch(() => ""));
+    const parsed = parseTeam(await readFile6(join10(job.root, job.file), "utf8").catch(() => ""));
     await store.setPlanner({ ...job, status: parsed.ok ? "done" : "failed", errors: parsed.ok ? [] : parsed.errors, endedAt: now() });
     if (parsed.ok) {
       const workspaces = await orca().listWorkspaces().catch(() => []);
@@ -13420,8 +13646,8 @@ async function handleShim(request, caller = null) {
   if (request.command.trim().toLowerCase() === "check-team") {
     const given = String(request.input?.file ?? request.input?.text ?? "").trim();
     if (!given) return { isError: true, text: "Usage: atelier-team check-team <path to a .team.json file>" };
-    const path = isAbsolute(given) ? given : join9(request.cwd, given);
-    const parsed2 = parseTeam(await readFile5(path, "utf8").catch(() => ""));
+    const path = isAbsolute(given) ? given : join10(request.cwd, given);
+    const parsed2 = parseTeam(await readFile6(path, "utf8").catch(() => ""));
     return parsed2.ok ? { isError: false, text: `OK: ${given} is a valid team (${parsed2.team.roles.length} roles, ${parsed2.team.candidates.length} candidates, mode ${parsed2.team.mode}).` } : { isError: true, text: `${given} has problems:
 ${parsed2.errors.map((error2) => `- ${error2}`).join("\n")}` };
   }
@@ -13468,115 +13694,6 @@ ${text2}`;
   } catch (error2) {
     return { isError: true, text: error2 instanceof Error ? error2.message : String(error2) };
   }
-}
-
-// src/worker/teams.ts
-import { existsSync as existsSync2 } from "node:fs";
-import { mkdir, readdir as readdir3, readFile as readFile6, writeFile as writeFile4 } from "node:fs/promises";
-import { join as join10 } from "node:path";
-async function teamFiles(root) {
-  const dir = join10(root, TEAMS_DIR);
-  const names = await readdir3(dir).catch(() => []);
-  const files = [];
-  for (const name2 of names.filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
-    const file = `${TEAMS_DIR}/${name2}`;
-    const parsed = parseTeam(await readFile6(join10(dir, name2), "utf8").catch(() => ""));
-    files.push(parsed.ok ? { file, title: teamTitle(parsed.team, file), team: parsed.team, errors: [] } : { file, title: name2.slice(0, -TEAM_SUFFIX.length), team: null, errors: parsed.errors });
-  }
-  return files;
-}
-async function ensureIgnored(root) {
-  const ignore = join10(root, ".agents", ".gitignore");
-  if (!existsSync2(ignore)) await writeFile4(ignore, "# Atelier plugin: preset edits are local; team files are shared.\nruns/\n").catch(() => void 0);
-}
-async function saveTeamFile(root, team, file) {
-  const checked = checkTeam(team);
-  if (!checked.ok) throw new Error(checked.errors.join("\n"));
-  await mkdir(join10(root, TEAMS_DIR), { recursive: true });
-  await ensureIgnored(root);
-  let relative = file;
-  if (!relative) {
-    const base = teamFileName(teamTitle(checked.team));
-    relative = `${TEAMS_DIR}/${base}`;
-    for (let index = 2; existsSync2(join10(root, relative)); index += 1) relative = `${TEAMS_DIR}/${base.slice(0, -TEAM_SUFFIX.length)}-${index}${TEAM_SUFFIX}`;
-  }
-  await writeFile4(join10(root, relative), serializeTeam(checked.team));
-  return relative;
-}
-var PRESETS_KEY = "presets";
-async function readPresets(orca2) {
-  const value = await orca2.storage.get(PRESETS_KEY).catch(() => null);
-  const list = Array.isArray(value) ? value : [];
-  return list.flatMap((entry) => {
-    const parsed = PresetSchema.safeParse(entry);
-    return parsed.success ? [parsed.data] : [];
-  });
-}
-async function writePresets(orca2, presets) {
-  await orca2.storage.set(PRESETS_KEY, toJson(presets.map((preset) => PresetSchema.parse(preset))));
-}
-var presetQueue = Promise.resolve();
-function updatePresets(orca2, change) {
-  const next = presetQueue.catch(() => void 0).then(async () => {
-    const { presets, result } = change(await readPresets(orca2));
-    if (presets) await writePresets(orca2, presets);
-    return result;
-  });
-  presetQueue = next;
-  return next;
-}
-var SEEDED_KEY = "seededPresets";
-async function seedPresets(orca2, folder) {
-  const stored = await orca2.storage.get(SEEDED_KEY).catch(() => null);
-  const seeded = new Set(Array.isArray(stored) ? stored.filter((entry) => typeof entry === "string") : []);
-  const shipped = [];
-  for (const name2 of (await readdir3(folder).catch(() => [])).filter((entry) => entry.endsWith(TEAM_SUFFIX)).sort()) {
-    const parsed = parseTeam(await readFile6(join10(folder, name2), "utf8").catch(() => ""));
-    if (parsed.ok && !seeded.has(teamTitle(parsed.team))) shipped.push(parsed.team);
-  }
-  if (!shipped.length) return { added: [], skipped: [] };
-  const outcome = await updatePresets(orca2, (list) => {
-    const taken = new Set(list.map((preset) => teamTitle(preset.team).toLowerCase()));
-    const added = shipped.filter((team) => !taken.has(teamTitle(team).toLowerCase()));
-    const skipped = shipped.filter((team) => taken.has(teamTitle(team).toLowerCase())).map((team) => teamTitle(team));
-    const now2 = (/* @__PURE__ */ new Date()).toISOString();
-    return {
-      presets: added.length ? [...list, ...added.map((team) => ({ id: newPresetId(), team, updatedAt: now2 }))] : null,
-      result: { added: added.map((team) => teamTitle(team)), skipped }
-    };
-  });
-  await orca2.storage.set(SEEDED_KEY, [...seeded, ...outcome.added, ...outcome.skipped]);
-  return outcome;
-}
-async function teamOfLead(orca2, lead) {
-  const source = lead.source;
-  if (source.kind === "file") {
-    const parsed = parseTeam(await readFile6(join10(source.root ?? lead.path, source.file), "utf8").catch(() => ""));
-    if (parsed.ok) return { team: parsed.team, source: source.file };
-    return { team: lead.team, source: `${source.file} (unreadable now; using the copy taken when the session started)` };
-  }
-  if (source.kind === "preset") {
-    const preset = (await readPresets(orca2)).find((entry) => entry.id === source.presetId);
-    if (preset) return { team: { ...preset.team, preset: { id: preset.id, name: teamTitle(preset.team) } }, source: `the preset "${teamTitle(preset.team)}"` };
-    return { team: lead.team, source: "a preset that was deleted (using the copy taken when the session started)" };
-  }
-  return { team: lead.team, source: "the team chosen when the session started" };
-}
-async function resolveNamedTeam(orca2, root, name2, defaultTeam) {
-  const files = (await teamFiles(root)).filter((entry) => entry.team);
-  const presets = await readPresets(orca2);
-  const wanted = (name2 || defaultTeam).trim().toLowerCase();
-  const match = (title, file) => title.toLowerCase() === wanted || (file ?? "").toLowerCase().endsWith(`/${wanted}${TEAM_SUFFIX}`);
-  if (wanted) {
-    const file = files.find((entry) => match(entry.title, entry.file));
-    if (file) return { team: file.team, source: { kind: "file", file: file.file } };
-    const preset = presets.find((entry) => match(teamTitle(entry.team)) || entry.id === wanted);
-    if (preset) return { team: { ...preset.team, preset: { id: preset.id, name: teamTitle(preset.team) } }, source: { kind: "preset", presetId: preset.id } };
-    if (name2) return null;
-  }
-  if (files.length === 1) return { team: files[0].team, source: { kind: "file", file: files[0].file } };
-  if (!files.length && presets.length === 1) return { team: { ...presets[0].team, preset: { id: presets[0].id, name: teamTitle(presets[0].team) } }, source: { kind: "preset", presetId: presets[0].id } };
-  return null;
 }
 
 // src/worker/model-choices.ts
@@ -13720,7 +13837,7 @@ var OrcaModels = class {
 };
 
 // src/worker/preset-edits.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 import { watch } from "node:fs";
 import { mkdir as mkdir2, readdir as readdir4, readFile as readFile7, rm, writeFile as writeFile5 } from "node:fs/promises";
 import { join as join12 } from "node:path";
@@ -13731,7 +13848,7 @@ function editable(team) {
   const { preset: _origin, ...plain } = team;
   return plain;
 }
-var digest = (text2) => createHash2("sha256").update(text2).digest("hex");
+var digest = (text2) => createHash3("sha256").update(text2).digest("hex");
 var PresetEdits = class {
   /** `changed` tells the panels when a save updated a preset. */
   constructor(orca2, changed = () => void 0) {
@@ -14573,10 +14690,11 @@ ${prompt}` };
   const dock = createDock({ gh: deps.dockGh ?? liveGh, store: store2, get dir() {
     return store2.dir;
   }, projects, presets: () => readPresets(orca2), start, log: (message2) => deps.log?.(message2) });
+  const commissions = createCommission({ projects, presets: () => readPresets(orca2), start, log: (message2) => deps.log?.(message2) });
   return {
     state,
     openTeamFile: async ({ root, file }) => openFileAt(root, file),
-    /** Starts a planner agent that reads the project and writes a team file, opened in the team editor when done. */
+    /** Starts a planner agent that reads the project and writes a team file, opened in Orca's editor when done. */
     planTeam: async ({ root, goal, name: name2, language, agent, model }) => {
       notInWsl(root);
       const settings = await deps.settings();
@@ -14624,6 +14742,10 @@ ${prompt}`, focus: false });
     /** Reads the dock again (the worker's timer calls it once a minute); one read at a time. */
     refreshDock: dock.refresh,
     commissionIssue: dock.commissionIssue,
+    /** The preset cards and the projects a commission can start in (Presets and Start). */
+    presetCards: commissions.presetCards,
+    /** The browser's and the phone's way to start a commission; see commission.ts. */
+    commission: commissions.commission,
     rerunOnce: dock.rerunOnce,
     answer,
     say: say2,
@@ -14644,7 +14766,7 @@ ${prompt}`, focus: false });
       await advance(runId);
       return { ok: true };
     },
-    // An agent's models for the team editor: Orca's own list, else its CLI's, else suggestions. `wait`: when Orca has no
+    // An agent's models for the preset forms: Orca's own list, else its CLI's, else suggestions. `wait`: when Orca has no
     // list yet, have it list them (as its model picker does when opened), which runs the agent's CLI.
     agentModels: async ({ agent, wait }) => modelChoices(agent, wait === true, { orca: (name2, waiting) => orcaModels.list(name2, waiting), cli: (name2) => adapter.agentModels(name2) }),
     validateTeam: async ({ team }) => {
@@ -14672,7 +14794,7 @@ ${prompt}`, focus: false });
         return { presets: list.map((item) => item.id === id ? { ...item, team: { ...item.team, name: title }, updatedAt: (/* @__PURE__ */ new Date()).toISOString() } : item), result: { ok: true } };
       });
     },
-    /** Opens a preset in the team editor, through a file in the checkout at `root`; saving it updates the preset. */
+    /** Opens a preset as a file in the checkout at `root`, in Orca's editor; saving the file updates the preset. */
     editPreset: async ({ id, root }) => {
       const preset = (await readPresets(orca2)).find((item) => item.id === id);
       if (!preset) return { ok: false, error: "The preset was not found." };
@@ -14727,8 +14849,8 @@ var CLIENT_HELP = `${CLIENT_BIN}: run tasks with an Atelier agent team in Orca, 
   ${CLIENT_BIN} projects                         Orca's projects, their team files, and the presets
   ${CLIENT_BIN} presets                          The preset teams: lead, roles, candidates, mode
   ${CLIENT_BIN} presets save <team file> [--name <name>] [--no-roles]
-                                                 Save a .team.json as a preset, checked as the team editor checks
-                                                 it; a preset of that name is updated. --no-roles leaves out the
+                                                 Save a .team.json as a preset, checked like a
+                                                 preset edit; a preset of that name is updated. --no-roles leaves out the
                                                  fixed roles (their folders belong to one project)
   ${CLIENT_BIN} presets rm <name|id>             Delete a preset, named in full or by id
   ${CLIENT_BIN} start <path> [options] <request> Start a team session on the request; prints the lead's id
@@ -14769,7 +14891,7 @@ function pickPreset(presets, given) {
   if (exact) return exact;
   const starts = presets.filter((entry) => teamTitle(entry.team).toLowerCase().startsWith(key2));
   if (starts.length === 1) return starts[0];
-  const names = presets.map((entry) => `"${teamTitle(entry.team)}"`).join(", ") || `none yet (save one from the team editor, or with \`${CLIENT_BIN} presets save\`)`;
+  const names = presets.map((entry) => `"${teamTitle(entry.team)}"`).join(", ") || `none yet (save one with \`${CLIENT_BIN} presets save\`)`;
   return starts.length ? `"${given}" matches ${starts.length} presets: ${starts.map((entry) => `"${teamTitle(entry.team)}"`).join(", ")}.` : `No preset "${given}". Presets: ${names}.`;
 }
 var presetLine = (preset) => {
@@ -14991,7 +15113,7 @@ async function handleClient(request, deps) {
       if (action === "rm") return removePreset(rest.join(" ").trim());
       if (action) return fail2(`Unknown presets command "${action}": use \`${CLIENT_BIN} presets\`, \`presets save <team file>\` or \`presets rm <name|id>\`.`);
       const { presets } = await api.state();
-      return ok2(presets.length ? presets.map(presetLine) : [`No presets yet. Save a team as a preset from the team editor, or with \`${CLIENT_BIN} presets save <team file>\`.`], {
+      return ok2(presets.length ? presets.map(presetLine) : [`No presets yet. Save a team as a preset with \`${CLIENT_BIN} presets save <team file>\`.`], {
         presets: presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: preset.team.mode, lead: preset.team.lead, roles: preset.team.roles.map((role) => ({ name: role.name, agent: role.agent, model: role.model })), candidates: preset.team.candidates.map((entry) => ({ name: entry.name, agent: entry.agent, model: entry.model })) }))
       });
     }
@@ -15394,7 +15516,7 @@ function listenRetrying(server, path, log, attempts = 20, delayMs = 500) {
 }
 
 // src/worker/signals.ts
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 import { readFile as readFile9, writeFile as writeFile6 } from "node:fs/promises";
 import { join as join15 } from "node:path";
 var FILE2 = "seen-waits.json";
@@ -15405,7 +15527,7 @@ function waitKey(item) {
   const dated = item.kind === "merge" || item.ci === "rerun-failed";
   return [item.kind, item.terminalId, item.pr ?? "", item.ci ?? "", item.who ?? "", item.brief ?? "", item.question?.id ?? "", dated ? item.since : ""].join("\0");
 }
-var keyOf = (item) => createHash3("sha1").update(waitKey(item)).digest("hex");
+var keyOf = (item) => createHash4("sha1").update(waitKey(item)).digest("hex");
 async function load(deps) {
   let text2;
   try {
@@ -15542,6 +15664,7 @@ var BROWSER_CALLS = {
   floor: true,
   dock: true,
   ledger: true,
+  presetCards: true,
   focus: true,
   confirmBrief: true,
   setMode: true,
@@ -15550,7 +15673,8 @@ var BROWSER_CALLS = {
   answerQuestion: true,
   endSession: true,
   commissionIssue: true,
-  rerunOnce: true
+  rerunOnce: true,
+  commission: true
 };
 var PAGES = new Set(SCREENS);
 function browserHandler(api, name2) {
@@ -15586,6 +15710,7 @@ function frameShim(base) {
   dark.addEventListener("change", scheme);
   window.orca = Object.freeze({
     api: { major: 1, minor: 9 },
+    inBrowser: true,
     locale: navigator.language,
     host: { call: () => Promise.reject(new Error("Not available in a browser tab.")), has: () => false },
     plugin: {

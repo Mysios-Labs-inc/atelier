@@ -31,11 +31,8 @@ const targets = [
   { ...common, entryPoints: ["src/cli/atelier-team.ts"], outfile: "dist/atelier-team.cjs", platform: "node", format: "cjs", target: "node18" },
   { ...common, entryPoints: ["src/cli/atelier.ts"], outfile: "dist/atelier.cjs", platform: "node", format: "cjs", target: "node18" },
 ];
-const frames = [
-  { name: "panel", entry: "src/ui/panel.tsx", title: "Atelier" },
-  { name: "team-editor", entry: "src/ui/team-editor.tsx", title: "Team" },
-  { name: "app", entry: "src/ui/app.tsx", title: "Atelier" },
-];
+// One frame: Orca's sidebar panel and every browser page load the same app (src/ui/app.tsx picks the layout).
+const frames = [{ name: "app", entry: "src/ui/app.tsx", title: "Atelier" }];
 for (const frame of frames) {
   targets.push({ ...common, entryPoints: [frame.entry], outfile: `build/frames/${frame.name}.js`, platform: "browser", format: "iife", target: "es2022", jsx: "automatic", minify: !watch, define: { "process.env.NODE_ENV": watch ? '"development"' : '"production"' } });
 }

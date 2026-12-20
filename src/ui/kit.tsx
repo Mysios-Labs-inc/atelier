@@ -95,10 +95,12 @@ function MarkSvg({ mark, className }: { mark: Mark; className?: string }) {
   return <span className={className} dangerouslySetInnerHTML={{ __html: svg ?? "" }} />;
 }
 
-/** The mark of the provider behind an agent: its model's maker (Anthropic, OpenAI, Google…), else its client's. One mark,
- *  no badge, so it still reads at the floor's figure size. */
+/** The mark of the provider behind an agent: its model's maker (Anthropic, OpenAI, Google…), else its client's (a model
+ *  named by a role alias such as omp's `@task` has no known maker; its initial would say nothing). One mark, no badge, so
+ *  it still reads at the floor's figure size. */
 export function ProviderMark({ agent, model, className }: { agent: string; model?: string | null; className?: string }) {
-  return <MarkSvg mark={modelMark(model, agent) ?? clientMark(agent)} className={className} />;
+  const maker = modelMark(model, agent);
+  return <MarkSvg mark={maker?.kind === "svg" ? maker : clientMark(agent)} className={className} />;
 }
 
 /**

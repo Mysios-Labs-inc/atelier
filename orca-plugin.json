@@ -22,16 +22,8 @@
       "alt": "A commission's ticket: the eight lifecycle punches, the foreman's question with its options, and the pieces by stage"
     },
     {
-      "path": "docs/images/team-editor.png",
-      "alt": "Team editor: collaboration mode cards, agent language, the lead's agent and model, and fixed roles"
-    },
-    {
       "path": "docs/images/ticket-zh.png",
       "alt": "A commission's ticket in Chinese"
-    },
-    {
-      "path": "docs/images/team-editor-zh.png",
-      "alt": "Team editor in Chinese"
     }
   ],
   "engines": {
@@ -45,7 +37,7 @@
         "id": "dashboard",
         "title": "Atelier",
         "icon": "bot",
-        "entry": "dist/panel.html"
+        "entry": "dist/app.html"
       }
     ],
     "commands": [

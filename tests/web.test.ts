@@ -116,7 +116,7 @@ describe("the browser report server", () => {
     const server = start();
     await server.ready;
     const origin = new URL(server.url()!).origin;
-    for (const page of ["floor", "dock", "ledger"]) expect((await hit(`${origin}/${TOKEN}/${page}`)).status).toBe(200);
+    for (const page of ["floor", "dock", "ledger", "start", "presets"]) expect((await hit(`${origin}/${TOKEN}/${page}`)).status).toBe(200);
     expect((await hit(`${origin}/${TOKEN}/ticket`)).status).toBe(404);
     expect((await hit(`${origin}/${TOKEN}/floor/extra`)).status).toBe(404);
   });
@@ -215,10 +215,12 @@ describe("the browser report server", () => {
     const called: string[] = [];
     // phoneUrl hands out the tailnet link's token: a page holding one server's token must never learn the other's.
     // refreshDock is the worker's timer: a page calling it in a loop would spend the GitHub rate limit.
-    const names = ["board", "ticket", "runDetail", "floor", "dock", "ledger", "focus", "state", "start", "confirmBrief", "endSession", "say", "answer", "answerQuestion", "saveTeam", "setMode", "openTicket", "openInBrowser", "openFullScreen", "phoneUrl", "refreshDock", "commissionIssue", "rerunOnce", "constructor", "toString"];
+    // A browser starts a commission only through `commission` and `commissionIssue`: never the general start, adopt,
+    // or the preset edits.
+    const names = ["board", "ticket", "runDetail", "floor", "dock", "ledger", "presetCards", "focus", "state", "start", "adopt", "confirmBrief", "endSession", "say", "answer", "answerQuestion", "saveTeam", "savePreset", "editPreset", "renamePreset", "deletePreset", "createTeam", "planTeam", "setMode", "openTicket", "openInBrowser", "openFullScreen", "phoneUrl", "refreshDock", "commissionIssue", "rerunOnce", "commission", "constructor", "toString"];
     const api = Object.fromEntries(names.map((name) => [name, (input: unknown) => (called.push(name), input)]));
     const served = names.filter((name) => browserHandler(api, name));
-    expect(served).toEqual(["board", "ticket", "runDetail", "floor", "dock", "ledger", "focus", "confirmBrief", "endSession", "say", "answer", "answerQuestion", "setMode", "commissionIssue", "rerunOnce"]);
+    expect(served).toEqual(["board", "ticket", "runDetail", "floor", "dock", "ledger", "presetCards", "focus", "confirmBrief", "endSession", "say", "answer", "answerQuestion", "setMode", "commissionIssue", "rerunOnce", "commission"]);
     await browserHandler(api, "focus")!({ terminalId: "t1" });
     expect(called).toEqual(["focus"]);
   });

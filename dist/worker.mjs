@@ -9753,7 +9753,7 @@ function createCommission(deps) {
     });
     for (const project of projects) {
       for (const file of await teamFiles(project.path)) {
-        cards.push(cardOf({ key: `file:${project.name}:${file.file}`, kind: "project", project: project.name, file: file.file, id: null }, file.title, file.team, file.errors));
+        cards.push(cardOf({ key: `file:${project.name}:${file.file}`, kind: "project", project: project.name, file: file.file, id: null }, file.title, file.team, file.errors, file.team === null));
       }
     }
     return { view: { presets: cards, projects: startProjects(projects), at: (/* @__PURE__ */ new Date()).toISOString() }, projects };

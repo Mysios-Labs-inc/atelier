@@ -170,7 +170,7 @@ function CardActions({ card, sidebar, onChanged }: { card: PresetCard; sidebar: 
 }
 
 function Card({ card, place, sidebar, onStart, onChanged }: { card: PresetCard; place: Place; sidebar?: SidebarPresets; onStart(key: string): void; onChanged(): void }) {
-  // An entry this version can't read has no mode, foreman or hands to show: its name, why, and delete.
+  // An entry with nothing read has no mode, foreman or hands to show: its name, why, and delete or open the file.
   if (card.unreadable) {
     return (
       <article className="s-preset" aria-label={card.name}>

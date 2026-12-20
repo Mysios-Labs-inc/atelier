@@ -95,7 +95,9 @@ describe("the preset cards", () => {
     const cards = (await build().presetCards()).presets;
     const broken = cards.find((card) => card.file?.endsWith("broken.team.json"));
     expect(broken!.problems.length).toBeGreaterThan(0);
-    expect(broken!.hands).toEqual([]);
+    // Nothing was read from it: the card must not pass off the defaults ("auto", no hands) as its own.
+    expect(broken!.unreadable).toBe(true);
+    expect(cards.filter((card) => card.kind === "project" && card !== broken).every((card) => !card.unreadable)).toBe(true);
     expect((await build().presetCards()).projects.map((entry) => entry.name)).toEqual(["notes"]);
   });
 });

@@ -68,7 +68,8 @@ export function createCommission(deps: CommissionDeps) {
     });
     for (const project of projects) {
       for (const file of await teamFiles(project.path)) {
-        cards.push(cardOf({ key: `file:${project.name}:${file.file}`, kind: "project", project: project.name, file: file.file, id: null }, file.title, file.team, file.errors));
+        // A file that didn't parse has no mode, foreman or hands: the card shows its name, why, and the file to open.
+        cards.push(cardOf({ key: `file:${project.name}:${file.file}`, kind: "project", project: project.name, file: file.file, id: null }, file.title, file.team, file.errors, file.team === null));
       }
     }
     return { view: { presets: cards, projects: startProjects(projects), at: new Date().toISOString() }, projects };

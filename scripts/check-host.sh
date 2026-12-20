@@ -8,7 +8,13 @@ bad() { printf '  FAIL  %s\n        %s\n' "$1" "$2"; fails=$((fails + 1)); }
 
 echo "Power"
 ac=$(pmset -g custom 2>/dev/null | awk '/^AC Power:/{on=1; next} /^[A-Za-z].*Power:/{on=0} on && $1=="sleep"{print $2}')
-if [ "$ac" = "0" ]; then ok "never sleeps on power"; else bad "sleeps on power after ${ac:-?} min" "sudo pmset -c sleep 0 disksleep 0"; fi
+if [ "$ac" = "0" ]; then
+  ok "never sleeps on power"
+elif pmset -g assertions 2>/dev/null | grep -Eq '^ *PreventSystemSleep +1'; then
+  ok "kept awake by $(pmset -g assertions 2>/dev/null | sed -n 's/.*pid [0-9]*(\([^)]*\)).*PreventSystemSleep .*/\1/p' | head -n 1) (only while it runs: after a reboot, sudo pmset -c sleep 0 keeps it awake for good)"
+else
+  bad "sleeps on power after ${ac:-?} min" "sudo pmset -c sleep 0 disksleep 0"
+fi
 if pmset -g batt 2>/dev/null | grep -q 'InternalBattery'; then
   ok "has a battery for power cuts"
   if pmset -g batt 2>/dev/null | grep -q "AC Power"; then ok "plugged in"; else bad "running on battery" "plug it in: on battery it sleeps"; fi

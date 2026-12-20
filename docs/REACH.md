@@ -21,7 +21,8 @@ on it, and the Orca app serves other devices while it is open: after the first p
 accepts localhost, LAN and tailnet clients (public ones only once a paired device has connected from one). What it
 takes:
 
-- `sudo pmset -c sleep 0 disksleep 0`, so it never sleeps on power. On battery it still sleeps, and the battery covers
+- `sudo pmset -c sleep 0 disksleep 0`, so it never sleeps on power, or an app that keeps it awake (`caffeinate -s`
+  does too, while it runs; after a reboot it has to start again). On battery it still sleeps, and the battery covers
   a power cut. Closing the lid sleeps it unless it runs closed with an external display (clamshell mode).
 - Keep the Orca app and Tailscale running.
 - Pair your phone through Orca's relay or the tailnet (section 3), so it reaches the Mac away from your network too.

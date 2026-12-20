@@ -53,6 +53,18 @@ Orca shows what the plugin is granted and the command to approve it. The engine 
   measures. In the panel's Counter tab, full screen in an Orca tab ("Atelier: Open full screen") or any
   browser on this machine (`atelier board --browser`), and as text (`atelier board`). See
   [`docs/DESIGN.md`](docs/DESIGN.md#the-counter).
+- **The floor:** a room per project, a figure per foreman and hand (working, waiting on you, failed,
+  idle) with its provider's mark, and the hands against the cap; pick one to open its terminal or
+  ticket. The panel's Floor tab, or `/floor` full screen.
+- **The dock:** each git project's open issues, open pull requests and latest CI run per branch, the
+  shop's and everyone else's, read through `gh` once a minute. "Commission it" starts the `fix` preset
+  on an open issue (from the panel, a browser or the phone, after a confirm; one commission per issue);
+  "Rerun once" reruns a red run's failed jobs once per commit. The panel's Dock tab, or `/dock`.
+- **The ledger:** the last four weeks drawn week by week (changes accepted, CI heads failed), from
+  green to merged, cost per accepted change, and the CI steps that failed most. `/ledger`, or the
+  Ledger button on the Counter tab.
+- **Tells you what waits:** the status bar counts what waits on you, and each new wait sends one
+  desktop notification (setting "Notify me when something waits on me", on by default).
 - **Reads omp's session files:** an omp agent's last reply and turn end come from its session file
   (omp draws in the alternate screen, so its terminal shows only the status bar).
 - **Prove and review:** hands prove their work with the checks that cover it, integration tests

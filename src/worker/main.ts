@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toJson } from "../shared/json";
 import { PLUGIN_MESSAGE_PREFIX } from "../shared/modes";
-import { maxHandsOf } from "../shared/board";
+import { maxHandsOf, waitTitle, type WaitItem } from "../shared/board";
 import { dataDir, socketPath } from "../shared/paths";
 import type { ShimExec, ShimExecResult, ShimRequest } from "../shared/ipc";
 import type { Caller } from "./caller";
@@ -20,6 +20,7 @@ import { onAgentLaunch, onAgentPrompt, type HookDeps } from "./hooks";
 import { listenRetrying, privateSocketFolder } from "./listen";
 import { PresetEdits } from "./preset-edits";
 import { ledgerFromRuns, seedLedger } from "./ledger";
+import { createWaitNotifier } from "./signals";
 import { Store } from "./store";
 import { seedPresets, teamOfLead } from "./teams";
 import { adoptVersionData, versionSockets } from "./versions";
@@ -159,8 +160,33 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     }, 400);
   };
 
-  // ----- Status bar: what the teams are doing.
+  // ----- Status bar: what the teams are doing, and what waits on the master.
+  const notifier = createWaitNotifier({
+    dir: store.dir,
+    enabled: async () => {
+      const read = (await orca.host.call<{ settings: Record<string, unknown> }>("settings.get", {}).catch(() => ({ settings: {} as Record<string, unknown> }))).settings;
+      return read.notifyWaits !== false;
+    },
+    language: () => (locale.toLowerCase().startsWith("zh") ? "zh" : "en"),
+    notify: (title, body) => adapter.notify(title, body),
+    now: () => Date.now(),
+    log: (message) => orca.log(`${PLUGIN_MESSAGE_PREFIX} ${message}`),
+  });
   async function updateStatusBar(): Promise<void> {
+    const zh = locale.toLowerCase().startsWith("zh");
+    // The board is what counts what waits; when it can't be read the bar says so in its tooltip instead of showing nothing.
+    const board = await api.board().then((view) => ({ waiting: view.waiting }), (error: unknown) => {
+      orca.log(`${PLUGIN_MESSAGE_PREFIX} status bar: the board could not be read: ${String(error)}`);
+      return { waiting: [] as WaitItem[], failed: true };
+    });
+    if (!("failed" in board)) await notifier.read(board.waiting).catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} notifications: ${String(error)}`));
+    const first = board.waiting[0];
+    if (first) {
+      const more = board.waiting.length - 1;
+      const title = waitTitle(first, zh ? "zh" : "en");
+      await orca.host.call("statusBar.update", { id: "teams", text: zh ? `${board.waiting.length} 件事在等你` : `${board.waiting.length} waiting on you`, icon: "bot", tone: "warning", tooltip: more ? `${title} ${zh ? `（还有 ${more} 件）` : `(+${more} more)`}` : title, visible: true }).catch(() => undefined);
+      return;
+    }
     const active = store.activeRuns();
     const working = active.reduce((sum, run) => sum + run.members.filter((member) => member.state === "working").length, 0);
     // A red PR of a live session needs the user as much as a member that waits for them: its lead was told, and may not be able to act.
@@ -168,11 +194,11 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     const redPr = store.members().some((member) => live.has(member.leadTerminalId) && member.pr?.state === "open" && (member.pr.verdict === "fail" || member.pr.verdict === "infra"));
     const attention = redPr || active.some((run) => run.members.some((member) => member.state === "attention"));
     const briefs = store.leads().filter((lead) => lead.brief && !lead.endedAt).length;
-    const zh = locale.toLowerCase().startsWith("zh");
     const text = active.length
       ? zh ? `团队 ${active.length} · ${working} 工作中${briefs ? ` · ${briefs} 待确认` : ""}` : `Teams ${active.length} · ${working} working${briefs ? ` · ${briefs} to confirm` : ""}`
       : briefs ? (zh ? `团队 · ${briefs} 待确认` : `Teams · ${briefs} to confirm`) : zh ? "团队" : "Teams";
-    await orca.host.call("statusBar.update", { id: "teams", text, icon: "bot", tone: attention ? "warning" : briefs ? "accent" : working ? "success" : "neutral", tooltip: zh ? "智能体团队：打开面板" : "Atelier: open the panel", visible: true }).catch(() => undefined);
+    const tooltip = "failed" in board ? (zh ? "智能体团队：无法读取看板，打开面板查看" : "Atelier: the board could not be read, open the panel") : zh ? "智能体团队：打开面板" : "Atelier: open the panel";
+    await orca.host.call("statusBar.update", { id: "teams", text, icon: "bot", tone: attention ? "warning" : briefs ? "accent" : working ? "success" : "neutral", tooltip, visible: true }).catch(() => undefined);
   }
   void updateStatusBar();
 
@@ -270,6 +296,8 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
 
   // Leads whose terminal is gone end; checked now and then, not on every view.
   const liveness = setInterval(() => {
+    // What waits can change without a change in the store (a permission prompt, a PR going green on GitHub).
+    void updateStatusBar();
     void (async () => {
       for (const lead of store.leads().filter((entry) => !entry.endedAt)) {
         const seen = adapter.agents.get(lead.terminalId);

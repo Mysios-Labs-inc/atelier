@@ -113,6 +113,13 @@
         "maximum": 32
       },
       {
+        "key": "notifyWaits",
+        "title": "Notify me when something waits on me",
+        "description": "A desktop notification for each new thing that waits on you: a permission, a question, a brief to confirm, CI the plugin can't settle, a PR ready to merge. At most three per check, then one line for the rest.",
+        "type": "boolean",
+        "default": true
+      },
+      {
         "key": "tailnetCounter",
         "title": "Counter on your tailnet",
         "description": "The counter also listens on this Mac's Tailscale address, so a phone on the same tailnet can open it in Safari. Anyone on your tailnet who has the link can act as you do on this Mac: confirm, answer, message and end commissions. Takes effect right away; if it does not, restart the plugin.",

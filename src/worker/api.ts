@@ -8,7 +8,8 @@ import { plannerPrompt } from "../shared/planner";
 import { teamFileName, TEAMS_DIR } from "../shared/team";
 import { blankTeam, checkTeam, newPresetId, teamTitle, type Preset, type Team } from "../shared/team";
 import type { AppState, LeadView, MemberWorktreeView, PendingBriefView, ProjectView, RunDetail, RunView, StartInput } from "../shared/views";
-import { handsAtWork, lanesOf, metricsOf, readySinceOf, redactPaths, revertedBy, waitingItems, type BoardLead, type BoardMetrics, type BoardView, type LedgerEntry } from "../shared/board";
+import { ledgerViewOf, handsAtWork, lanesOf, metricsOf, readySinceOf, redactPaths, revertedBy, waitingItems, type BoardLead, type BoardMetrics, type BoardView, type LedgerEntry } from "../shared/board";
+import type { LedgerView } from "../shared/ledger-view";
 import { prCiView } from "../shared/ci";
 import { lifecycleOf, stampOf } from "../shared/lifecycle";
 import type { TicketHand, TicketView } from "../shared/ticket";
@@ -669,21 +670,38 @@ export function createApi(deps: ApiDeps) {
     };
   }
 
-  let metricsRead: { at: number; metrics: Promise<BoardMetrics> } | null = null;
-  function metrics(ledger: readonly LedgerEntry[]): Promise<BoardMetrics> {
-    if (metricsRead && Date.now() - metricsRead.at < METRICS_REUSE_MS) return metricsRead.metrics;
+  /** What the measures and the ledger screen need beyond the ledger: the month's usage and the reverts, read at `nowMs`. */
+  interface MeasureInputs {
+    nowMs: number;
+    usage: { cost: number; tokens: number } | null;
+    reverted: string[] | null;
+  }
+  let inputsRead: { at: number; inputs: Promise<MeasureInputs> } | null = null;
+  function measureInputs(ledger: readonly LedgerEntry[]): Promise<MeasureInputs> {
+    if (inputsRead && Date.now() - inputsRead.at < METRICS_REUSE_MS) return inputsRead.inputs;
     const nowMs = Date.now();
     const next = (async () => {
       const repos = [...new Set(ledger.filter((entry) => entry.kind === "merged" && Date.parse(entry.at) >= nowMs - MONTH_MS).map((entry) => entry.repo))];
       const reverts = await Promise.all(repos.map(revertsOf));
       const reverted = reverts.some((keys) => keys === null) ? null : reverts.flatMap((keys) => keys ?? []);
-      return metricsOf(ledger, nowMs, await usageOfMonth(nowMs), reverted);
+      return { nowMs, usage: await usageOfMonth(nowMs), reverted };
     })();
-    metricsRead = { at: nowMs, metrics: next };
+    inputsRead = { at: nowMs, inputs: next };
     next.catch(() => {
-      if (metricsRead?.metrics === next) metricsRead = null;
+      if (inputsRead?.inputs === next) inputsRead = null;
     });
     return next;
+  }
+  async function metrics(ledger: readonly LedgerEntry[]): Promise<BoardMetrics> {
+    const { nowMs, usage, reverted } = await measureInputs(ledger);
+    return metricsOf(ledger, nowMs, usage, reverted);
+  }
+
+  /** The ledger screen: the last 28 days week by week, with the same numbers as the board's measures. */
+  async function ledgerScreen(): Promise<LedgerView> {
+    const entries = await readLedger(store.dir);
+    const { nowMs, usage, reverted } = await measureInputs(entries);
+    return ledgerViewOf(entries, nowMs, usage, reverted);
   }
 
   /** The agent a terminal runs, as Orca's events report it, else as the commission launched it. */
@@ -957,6 +975,7 @@ export function createApi(deps: ApiDeps) {
     /** The counter's address for a phone on the tailnet. The panel's only: it is not in BROWSER_CALLS. */
     phoneUrl: async (): Promise<PhoneUrl> => (deps.phone ? deps.phone() : { url: null, reason: "off" }),
     board,
+    ledger: ledgerScreen,
     answer,
     say,
     answerQuestion,

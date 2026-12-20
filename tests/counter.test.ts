@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { WaitItem } from "../src/shared/board";
-import { cardKey } from "../src/ui/shop/counter";
+import { cardKey, type WaitItem } from "../src/shared/board";
 
 const item = (patch: Partial<WaitItem>): WaitItem => ({
   kind: "permission",

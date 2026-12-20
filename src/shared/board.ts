@@ -2,6 +2,7 @@
 // work against the cap, and the measures of docs/ATELIER.md. The worker builds it (api.ts board()); the counter (the
 // panel's Counter tab and the browser counter) and `atelier board` show it. Everything here is pure, so it is tested on its own.
 import type { PromptLanguage } from "./modes";
+import type { LedgerView, LedgerWeek } from "./ledger-view";
 import type { Question } from "./ticket";
 import type { LeadView } from "./views";
 
@@ -170,6 +171,12 @@ export function waitingItems(leads: readonly BoardLead[], readySince: ReadonlyMa
   return items.sort((a, b) => WAIT_ORDER[a.kind] - WAIT_ORDER[b.kind] || a.since.localeCompare(b.since));
 }
 
+/** One card per waiting thing: a new prompt, a revised brief or a new failure on the same PR is a new card, with no
+ *  answer from the old one carried over. The worker keys its desktop notifications the same way. */
+export function cardKey(item: WaitItem): string {
+  return [item.kind, item.terminalId, item.pr ?? "", item.ci ?? "", item.who ?? "", item.since, item.prompt?.lines.join("\n") ?? "", item.question?.id ?? ""].join("\u0000");
+}
+
 /** The one line that says what an item asks of the master. */
 export function waitTitle(item: WaitItem, lang: PromptLanguage): string {
   const zh = lang === "zh";
@@ -259,6 +266,39 @@ export function readySinceOf(ledger: readonly LedgerEntry[]): Map<string, string
   return ready;
 }
 
+/** The merged PRs, each once (a ledger read twice or a repeated record counts a PR once), keyed `repo#number`. */
+export function mergedOnce(ledger: readonly LedgerEntry[]): Map<string, LedgerEntry & { kind: "merged" }> {
+  const merged = new Map<string, LedgerEntry & { kind: "merged" }>();
+  for (const entry of ledger) if (entry.kind === "merged" && !merged.has(`${entry.repo}#${entry.pr}`)) merged.set(`${entry.repo}#${entry.pr}`, entry);
+  return merged;
+}
+
+/** One verdict per PR head recorded since `sinceMs`: the last one recorded for it. */
+export function headVerdicts(ledger: readonly LedgerEntry[], sinceMs: number): (LedgerEntry & { kind: "ci" })[] {
+  const heads = new Map<string, LedgerEntry & { kind: "ci" }>();
+  for (const entry of ledger) if (entry.kind === "ci" && Date.parse(entry.at) >= sinceMs) heads.set(`${entry.repo}#${entry.pr}@${entry.sha}`, entry);
+  return [...heads.values()];
+}
+
+/** The failing steps (`job · step`) of failed verdicts, most frequent first; the caller cuts the list. */
+export function failedSteps(verdicts: readonly (LedgerEntry & { kind: "ci" })[]): { step: string; count: number }[] {
+  const steps = new Map<string, number>();
+  for (const entry of verdicts) {
+    if (entry.verdict !== "fail") continue;
+    const step = [entry.job, entry.step].filter(Boolean).join(" · ") || "unknown step";
+    steps.set(step, (steps.get(step) ?? 0) + 1);
+  }
+  return [...steps.entries()].map(([step, count]) => ({ step, count })).sort((a, b) => b.count - a.count || a.step.localeCompare(b.step));
+}
+
+/** Minutes from each merged PR's first green to its merge, for the PRs that have one before the merge. */
+export function readyMinutesOf(merged: readonly (LedgerEntry & { kind: "merged" })[], ready: ReadonlyMap<string, string>): number[] {
+  return merged.flatMap((entry) => {
+    const from = ready.get(`${entry.repo}#${entry.pr}`);
+    return from && from <= entry.at ? [(Date.parse(entry.at) - Date.parse(from)) / 60_000] : [];
+  });
+}
+
 /**
  * The measures of docs/ATELIER.md from the ledger. `usage` is the omp usage of the last 28 days' commissions; `reverted`
  * the merged PRs (`repo#number`) a later PR reverted, or null when GitHub could not be asked.
@@ -266,26 +306,10 @@ export function readySinceOf(ledger: readonly LedgerEntry[]): Map<string, string
 export function metricsOf(ledger: readonly LedgerEntry[], nowMs: number, usage: { cost: number; tokens: number } | null, reverted: readonly string[] | null): BoardMetrics {
   const since = (days: number) => nowMs - days * DAY_MS;
   const inWindow = (entry: LedgerEntry, days: number) => Date.parse(entry.at) >= since(days);
-  // A PR is merged once; a ledger read twice or a repeated record counts it once.
-  const merged = new Map<string, LedgerEntry & { kind: "merged" }>();
-  for (const entry of ledger) if (entry.kind === "merged" && !merged.has(`${entry.repo}#${entry.pr}`)) merged.set(`${entry.repo}#${entry.pr}`, entry);
-  const mergedMonth = [...merged.values()].filter((entry) => inWindow(entry, 28));
+  const mergedMonth = [...mergedOnce(ledger).values()].filter((entry) => inWindow(entry, 28));
   const week = mergedMonth.filter((entry) => inWindow(entry, 7)).length;
-  const ready = readySinceOf(ledger);
-  const waits = mergedMonth.flatMap((entry) => {
-    const from = ready.get(`${entry.repo}#${entry.pr}`);
-    return from && from <= entry.at ? [(Date.parse(entry.at) - Date.parse(from)) / 60_000] : [];
-  });
-  // One verdict per PR head: the last one recorded for it.
-  const heads = new Map<string, LedgerEntry & { kind: "ci" }>();
-  for (const entry of ledger) if (entry.kind === "ci" && inWindow(entry, 28)) heads.set(`${entry.repo}#${entry.pr}@${entry.sha}`, entry);
-  const verdicts = [...heads.values()];
-  const steps = new Map<string, number>();
-  for (const entry of verdicts) {
-    if (entry.verdict !== "fail") continue;
-    const step = [entry.job, entry.step].filter(Boolean).join(" · ") || "unknown step";
-    steps.set(step, (steps.get(step) ?? 0) + 1);
-  }
+  const waits = readyMinutesOf(mergedMonth, readySinceOf(ledger));
+  const verdicts = headVerdicts(ledger, since(28));
   const accepted = mergedMonth.length;
   const mergedKeys = new Set(mergedMonth.map((entry) => `${entry.repo}#${entry.pr}`));
   const first = ledger.reduce<string | null>((oldest, entry) => (oldest === null || entry.at < oldest ? entry.at : oldest), null);
@@ -299,10 +323,42 @@ export function metricsOf(ledger: readonly LedgerEntry[], nowMs: number, usage: 
       finished: verdicts.length,
       failed: verdicts.filter((entry) => entry.verdict === "fail").length,
       infra: verdicts.filter((entry) => entry.verdict === "infra").length,
-      topSteps: [...steps.entries()].map(([step, count]) => ({ step, count })).sort((a, b) => b.count - a.count || a.step.localeCompare(b.step)).slice(0, 3),
+      topSteps: failedSteps(verdicts).slice(0, 3),
     },
     reverts: reverts === null ? null : { count: reverts.length, prs: reverts },
     since: first && Date.parse(first) > since(28) ? first : null,
+  };
+}
+
+/**
+ * The ledger screen's numbers: four 7-day windows ending now (the last one is the current week so far), and the totals
+ * over the 28 days, counted by the same rules as metricsOf: the totals equal the board's own.
+ */
+export function ledgerViewOf(ledger: readonly LedgerEntry[], nowMs: number, usage: { cost: number; tokens: number } | null, reverted: readonly string[] | null): LedgerView {
+  const metrics = metricsOf(ledger, nowMs, usage, reverted);
+  const from = nowMs - 28 * DAY_MS;
+  const mergedMonth = [...mergedOnce(ledger).values()].filter((entry) => Date.parse(entry.at) >= from);
+  const verdicts = headVerdicts(ledger, from);
+  const weeks: LedgerWeek[] = [0, 1, 2, 3].map((index) => {
+    const start = from + index * 7 * DAY_MS;
+    // The last window has no end: a record stamped after now still counts, as metricsOf counts it.
+    const inWeek = (entry: LedgerEntry) => Date.parse(entry.at) >= start && (index === 3 || Date.parse(entry.at) < start + 7 * DAY_MS);
+    const finished = verdicts.filter(inWeek);
+    return { start: new Date(start).toISOString().slice(0, 10), accepted: mergedMonth.filter(inWeek).length, ciFinished: finished.length, ciFailed: finished.filter((entry) => entry.verdict === "fail").length };
+  });
+  return {
+    weeks,
+    totals: {
+      accepted: metrics.accepted.month,
+      readyMedianMinutes: metrics.readyToMerge.medianMinutes,
+      ci: { finished: metrics.ci.finished, failed: metrics.ci.failed, infra: metrics.ci.infra },
+      reverts: metrics.reverts?.count ?? null,
+      tokensPerAccepted: metrics.tokensPerAccepted,
+      costPerAccepted: metrics.costPerAccepted,
+    },
+    topSteps: failedSteps(verdicts).slice(0, 5),
+    since: metrics.since,
+    at: new Date(nowMs).toISOString(),
   };
 }
 

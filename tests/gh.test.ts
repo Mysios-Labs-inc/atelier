@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noGhPath } from "./no-gh-path";
-import { failureOf, branchHints, findCli, findPr, ghStatus, GhError, instaboxJobs, lookup, parseGithubRemote, prChecks, prFiles, prView, queueStatus, repoOfRemote, requiredChecks, rerunFailed, resetCliCache, runIdOf } from "../src/worker/gh";
+import { failureOf, branchHints, findCli, findPr, ghStatus, GhError, instaboxJobs, lookup, openIssues, parseGithubRemote, prChecks, prFiles, prView, queueStatus, repoOfRemote, requiredChecks, rerunFailed, resetCliCache, runIdOf } from "../src/worker/gh";
 
 const FAKE_BIN = join(__dirname, "fake-gh");
 const NO_GH = noGhPath();
@@ -35,6 +35,15 @@ afterEach(() => {
   process.env.PATH = savedPath;
   lookup.extraDirs = savedExtra;
   resetCliCache();
+});
+
+describe("openIssues", () => {
+  it("lists a repository with issues turned off as having none, and still fails on other errors", async () => {
+    say("issue_list", "", 1, "the 'o/r' repository has disabled issues");
+    expect(await openIssues("o/r")).toEqual([]);
+    say("issue_list", "", 1, "HTTP 502: Bad Gateway");
+    await expect(openIssues("o/r")).rejects.toThrow(/gh issue list/);
+  });
 });
 
 describe("findPr", () => {

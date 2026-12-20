@@ -9443,6 +9443,7 @@ async function mergedReverts(repo) {
 }
 async function openIssues(repo) {
   const r = await gh(["issue", "list", "-R", repo, "--state", "open", "--json", "number,title,url,labels,createdAt", "--limit", "50"]);
+  if (r.code !== 0 && /has disabled issues/i.test(r.stderr)) return [];
   const rows = r.code === 0 ? parseJson(r.stdout) : void 0;
   if (!Array.isArray(rows)) throw failed("gh issue list", r);
   return rows.map((row) => ({

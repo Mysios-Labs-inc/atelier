@@ -4,7 +4,7 @@
   "execution": "trusted-worker",
   "id": "atelier",
   "name": "Atelier",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Run a commission with a foreman and a few hands: intake and a brief you confirm, hands in their own worktrees on the model role their preset names, review, CI watch, a ticket per commission, and a counter of what waits on you across every commission, answered from the sidebar, an Orca tab or the browser. Built on Ensemble by DueGin. Start from the panel, the atelier command, or @atelier in any new agent.",
   "author": {
     "name": "Mysios Labs inc"

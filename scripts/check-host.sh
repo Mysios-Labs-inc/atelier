@@ -9,7 +9,10 @@ bad() { printf '  FAIL  %s\n        %s\n' "$1" "$2"; fails=$((fails + 1)); }
 echo "Power"
 ac=$(pmset -g custom 2>/dev/null | awk '/^AC Power:/{on=1; next} /^[A-Za-z].*Power:/{on=0} on && $1=="sleep"{print $2}')
 if [ "$ac" = "0" ]; then ok "never sleeps on power"; else bad "sleeps on power after ${ac:-?} min" "sudo pmset -c sleep 0 disksleep 0"; fi
-if pmset -g 2>/dev/null | grep -Eq '^ *autorestart +1'; then ok "starts again after a power cut"; else bad "doesn't start again after a power cut" "sudo pmset -a autorestart 1"; fi
+if pmset -g batt 2>/dev/null | grep -q 'InternalBattery'; then
+  ok "has a battery for power cuts"
+  if pmset -g batt 2>/dev/null | grep -q "AC Power"; then ok "plugged in"; else bad "running on battery" "plug it in: on battery it sleeps"; fi
+elif pmset -g 2>/dev/null | grep -Eq '^ *autorestart +1'; then ok "starts again after a power cut"; else bad "doesn't start again after a power cut" "sudo pmset -a autorestart 1"; fi
 
 echo "Network"
 if command -v tailscale >/dev/null 2>&1 && ip=$(tailscale ip -4 2>/dev/null) && [ -n "$ip" ]; then
@@ -27,8 +30,10 @@ else
   status=$(orca serve service status --json 2>/dev/null)
   if printf '%s' "$status" | grep -q '"installed": true' && printf '%s' "$status" | grep -q '"verdict": "running"'; then
     ok "orca serve runs as a service"
+  elif orca status --json 2>/dev/null | grep -q '"reachable": true' && lsof -nP -iTCP:6768 -sTCP:LISTEN 2>/dev/null | grep -q '\*:6768'; then
+    ok "the Orca app serves on every address (keep it open, or install the service: $install)"
   else
-    bad "orca serve isn't running as a service" "$install"
+    bad "nothing serves Orca to other devices" "$install, or keep the Orca app open and pair once with orca pair --mobile --address ${ip:-<tailscale ip>}"
   fi
   unit="$HOME/Library/LaunchAgents/com.stablyai.orca.serve.plist"
   if [ -f "$unit" ]; then

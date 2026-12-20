@@ -14,7 +14,21 @@ connecting to it.
 
 Nothing here starts work by itself (house rule 1). The host keeps the shop open; you still start every commission.
 
-## 1. The host
+## The simplest host: the Mac you work on
+
+If your Mac stays plugged in at a desk most of the time, it can be the host. Everything a commission needs is already
+on it, and the Orca app serves other devices while it is open (after the first pairing it listens on every address,
+and still refuses public ones). What it takes:
+
+- `sudo pmset -c sleep 0 disksleep 0`, so it never sleeps on power. On battery it still sleeps, and the battery covers
+  a power cut. Closing the lid sleeps it unless it runs closed with an external display (clamshell mode).
+- Keep the Orca app and Tailscale running.
+- Pair your phone over the tailnet (section 3), so it reaches the Mac away from your network too.
+
+The cost: when you take the Mac away or it sleeps, the hands stop, and long commissions share the machine with your
+own work. When that matters, move to a dedicated host (section 1). `scripts/check-host.sh` checks either setup.
+
+## 1. A dedicated host
 
 Any Mac that can stay plugged in works (a Linux machine works too, with systemd in place of launchd). On it:
 

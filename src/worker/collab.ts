@@ -943,7 +943,7 @@ export async function onAgentStatus(payload: { terminalId?: string; state: strin
   }
 }
 
-/** A planner's turn ended: check the team file it wrote, and open it in the team editor. */
+/** A planner's turn ended: check the team file it wrote, and open it in Orca's editor. */
 async function finishPlanner(terminalId: string): Promise<void> {
   const job = store.planner(terminalId);
   if (!job || job.status !== "planning") return;

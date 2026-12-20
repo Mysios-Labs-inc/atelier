@@ -1,4 +1,4 @@
-// What the panel, the team editor and the ticket ask the worker for (`plugin.request`).
+// What the panel and the ticket ask the worker for (`plugin.request`).
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { excerpt, runFinished, taskOf, type Run } from "../shared/collab";
@@ -13,6 +13,7 @@ import type { LedgerView } from "../shared/ledger-view";
 import { prCiView } from "../shared/ci";
 import { lifecycleOf, stampOf } from "../shared/lifecycle";
 import type { TicketHand, TicketView } from "../shared/ticket";
+import { createCommission } from "./commission";
 import { createDock, liveGh, type DockGh } from "./dock";
 import { screenOf, type Screen } from "../shared/pages";
 import { mergedReverts } from "./gh";
@@ -52,7 +53,7 @@ export interface ApiDeps {
   browser?: { url(route?: string): string | null; open(url: string): Promise<void>; /** True once the server failed to listen. */ failed?(): boolean };
   /** The counter's address on the master's tailnet (the worker's own, which starts or stops that server by the settings). */
   phone?: () => Promise<PhoneUrl>;
-  /** Presets opened in the team editor (the worker's own, which follows saves after a restart; tests pass theirs). */
+  /** Presets opened as files (the worker's own, which follows saves after a restart; tests pass theirs). */
   presetEdits?: PresetEdits;
   /** The worker's log, for what the counter hides from the master (a screen it could not read). */
   log?: (message: string) => void;
@@ -953,7 +954,7 @@ export function createApi(deps: ApiDeps) {
     return floorOf(leads, settings.maxHands, new Date().toISOString());
   }
 
-  /** Opens a file of the checkout at `root` in Orca (a team file opens in the team editor). */
+  /** Opens a file of the checkout at `root` in Orca's editor. */
   async function openFileAt(root: string, file: string): Promise<{ ok: boolean; error?: string }> {
     const workspaces = await adapter.listWorkspaces().catch(() => []);
     const row = workspaces.find((entry) => entry.path === root);
@@ -967,11 +968,12 @@ export function createApi(deps: ApiDeps) {
   }
 
   const dock = createDock({ gh: deps.dockGh ?? liveGh, store, get dir() { return store.dir; }, projects, presets: () => readPresets(orca), start, log: (message) => deps.log?.(message) });
+  const commissions = createCommission({ projects, presets: () => readPresets(orca), start, log: (message) => deps.log?.(message) });
 
   return {
     state,
     openTeamFile: async ({ root, file }: { root: string; file: string }) => openFileAt(root, file),
-    /** Starts a planner agent that reads the project and writes a team file, opened in the team editor when done. */
+    /** Starts a planner agent that reads the project and writes a team file, opened in Orca's editor when done. */
     planTeam: async ({ root, goal, name, language, agent, model }: { root: string; goal: string; name: string; language?: PromptLanguage; agent?: string; model?: string }) => {
       notInWsl(root);
       const settings = await deps.settings();
@@ -1018,6 +1020,10 @@ export function createApi(deps: ApiDeps) {
     /** Reads the dock again (the worker's timer calls it once a minute); one read at a time. */
     refreshDock: dock.refresh,
     commissionIssue: dock.commissionIssue,
+    /** The preset cards and the projects a commission can start in (Presets and Start). */
+    presetCards: commissions.presetCards,
+    /** The browser's and the phone's way to start a commission; see commission.ts. */
+    commission: commissions.commission,
     rerunOnce: dock.rerunOnce,
     answer,
     say,
@@ -1039,7 +1045,7 @@ export function createApi(deps: ApiDeps) {
       await advance(runId);
       return { ok: true };
     },
-    // An agent's models for the team editor: Orca's own list, else its CLI's, else suggestions. `wait`: when Orca has no
+    // An agent's models for the preset forms: Orca's own list, else its CLI's, else suggestions. `wait`: when Orca has no
     // list yet, have it list them (as its model picker does when opened), which runs the agent's CLI.
     agentModels: async ({ agent, wait }: { agent: string; wait?: boolean }) =>
       modelChoices(agent, wait === true, { orca: (name, waiting) => orcaModels.list(name, waiting), cli: (name) => adapter.agentModels(name) }),
@@ -1069,7 +1075,7 @@ export function createApi(deps: ApiDeps) {
         return { presets: list.map((item) => (item.id === id ? { ...item, team: { ...item.team, name: title }, updatedAt: new Date().toISOString() } : item)), result: { ok: true as const } };
       });
     },
-    /** Opens a preset in the team editor, through a file in the checkout at `root`; saving it updates the preset. */
+    /** Opens a preset as a file in the checkout at `root`, in Orca's editor; saving the file updates the preset. */
     editPreset: async ({ id, root }: { id: string; root: string }) => {
       const preset = (await readPresets(orca)).find((item) => item.id === id);
       if (!preset) return { ok: false as const, error: "The preset was not found." };

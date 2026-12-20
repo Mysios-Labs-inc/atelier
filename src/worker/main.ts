@@ -95,7 +95,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
   }, () => undefined);
 
   // ----- Panels: one request handler per API method; changes are pushed so panels refresh.
-  // A preset saved in the team editor reaches the panels as a change too.
+  // A preset saved from its edit file reaches the panels as a change too.
   const presetEdits = new PresetEdits(orca, () => store.onChange(null));
   void presetEdits.restore().catch(() => undefined);
   // ----- The counter on the tailnet (opt-in): the same server on this Mac's Tailscale address, under a token kept in a file.

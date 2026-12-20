@@ -1,4 +1,4 @@
-// The models the team editor offers for an agent: Orca's own list for it first (what Orca's model picker shows), else
+// The models the preset forms offer for an agent: Orca's own list for it first (what Orca's model picker shows), else
 // the list its CLI prints (pi and omp), else the plugin's built-in suggestions.
 import { MODEL_SUGGESTIONS } from "../shared/team";
 import type { OrcaModelList } from "./orca-models";

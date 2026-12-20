@@ -33,7 +33,7 @@ afterEach(() => {
   edits = [];
 });
 
-describe("editing a preset in the team editor", () => {
+describe("editing a preset as a file", () => {
   const setup = async () => {
     const { orca, notices } = orcaWith();
     const root = mkdtempSync(join(tmpdir(), "ens-preset-edit-"));

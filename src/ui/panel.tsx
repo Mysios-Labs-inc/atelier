@@ -1,5 +1,6 @@
-// The Atelier panel in Orca's right sidebar: the focused workspace's team session (mode, brief to confirm, members,
-// the run's data flow and its components), starting a session, and the project's teams and presets.
+// The Atelier panel in Orca's right sidebar: the counter, one commission's ticket (its lifecycle, what waits on the
+// master, the foreman's controls, its pieces, flow, messages and brief), starting a commission, and the project's
+// teams and presets.
 import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppState } from "../shared/views";
@@ -8,12 +9,12 @@ import { Button, Spinner } from "./kit";
 import { call, onChanged, orca } from "./orca";
 import { CounterTab } from "./panel/counter";
 import { Mark } from "./shop/mark";
-import { SessionTab } from "./panel/session";
 import { StartTab } from "./panel/start";
 import { TeamsTab } from "./panel/teams";
 import { reloadTeamFiles } from "./panel/team-files";
+import { TicketTab } from "./panel/ticket-tab";
 
-type Tab = "counter" | "session" | "start" | "teams";
+type Tab = "counter" | "ticket" | "start" | "teams";
 
 /** The app state from the worker, refreshed on its change posts, on focus moves and every few seconds. */
 function useAppState(): { state: AppState | null; error: string | null; refresh(): void } {
@@ -63,7 +64,7 @@ function useAppState(): { state: AppState | null; error: string | null; refresh(
 
 function App() {
   const { state, error, refresh } = useAppState();
-  const [tab, setTab] = useState<Tab>("session");
+  const [tab, setTab] = useState<Tab>("ticket");
   const [selected, setSelected] = useState<string | null>(null);
   const focusedPath = state?.focused?.path ?? null;
   const here = useMemo(() => (state?.leads ?? []).filter((lead) => lead.path === focusedPath), [state, focusedPath]);
@@ -94,9 +95,13 @@ function App() {
   }
 
   const briefWaits = state.leads.some((lead) => lead.pendingBrief && !lead.pendingBrief.confirmed && !lead.ended);
+  const openTicket = (leadId: string) => {
+    setSelected(leadId);
+    setTab("ticket");
+  };
   const tabs: { value: Tab; label: string; waits?: boolean }[] = [
     { value: "counter", label: t("app.tabs.counter") },
-    { value: "session", label: t("app.tabs.session"), waits: briefWaits },
+    { value: "ticket", label: t("app.tabs.ticket"), waits: briefWaits },
     { value: "start", label: t("app.tabs.start") },
     { value: "teams", label: t("app.tabs.teams") },
   ];
@@ -130,9 +135,9 @@ function App() {
         ) : null}
       </div>
       <div className="pad">
-        {tab === "counter" ? <CounterTab /> : null}
-        {tab === "session" ? <SessionTab state={state} selected={selected} onSelect={setSelected} onStart={() => setTab("start")} refresh={refresh} /> : null}
-        {tab === "start" ? <StartTab state={state} onStarted={(terminalId) => { setSelected(terminalId); setTab("session"); refresh(); }} /> : null}
+        {tab === "counter" ? <CounterTab onOpenTicket={openTicket} /> : null}
+        {tab === "ticket" ? <TicketTab state={state} selected={selected} onSelect={setSelected} onStart={() => setTab("start")} /> : null}
+        {tab === "start" ? <StartTab state={state} onStarted={(terminalId) => { openTicket(terminalId); refresh(); }} /> : null}
         {tab === "teams" ? <TeamsTab state={state} refresh={refresh} /> : null}
       </div>
     </div>

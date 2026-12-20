@@ -1,0 +1,95 @@
+/* The ticket (src/ui/shop/ticket.tsx) and a foreman's question (question.tsx). Every rule sits under .shop: build.mjs
+   puts every stylesheet in every frame. The punch in progress is steel; brass marks it only when the ticket waits on
+   the master (a brief, a question, a PR ready to merge). Nothing pulses. */
+.shop .s-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.s-ticket-page { display: grid; gap: 22px; }
+.s-ticket-page.full { grid-template-columns: minmax(0, 1fr) 280px; align-items: start; }
+@media (max-width: 860px) { .s-ticket-page.full { grid-template-columns: minmax(0, 1fr); } }
+.s-ticket-main { display: grid; gap: 14px; min-width: 0; align-content: start; }
+
+/* The stub: a ticket with a notch on each side and a perforation above the punches. */
+.s-ticket {
+  --notch: 9px;
+  position: relative; padding: 18px 20px 14px; border-radius: 12px; background: var(--s-sheet);
+  -webkit-mask: radial-gradient(circle var(--notch) at 0 62%, #0000 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% 62%, #0000 98%, #000) right / 51% 100% no-repeat;
+          mask: radial-gradient(circle var(--notch) at 0 62%, #0000 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle var(--notch) at 100% 62%, #0000 98%, #000) right / 51% 100% no-repeat;
+}
+.shop.narrow .s-ticket { padding: 14px 14px 12px; }
+.s-ticket-top { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
+.s-ticket-head { min-width: 0; }
+.s-ticket-no { font: 11.5px var(--s-mono); color: var(--s-muted); overflow-wrap: anywhere; }
+.s-ticket-title { margin: 3px 0 4px; font: 500 22px/1.2 var(--s-display); overflow-wrap: anywhere; }
+.shop.narrow .s-ticket-title { font-size: 18px; }
+.s-ticket-crew { font-size: 12px; color: var(--s-muted); }
+.s-stamp { flex: none; font: 600 10.5px var(--s-mono); letter-spacing: .04em; text-transform: uppercase; color: var(--k); border: 1.5px solid var(--k); padding: 3px 7px; border-radius: 4px; transform: rotate(-3deg); white-space: nowrap; }
+.s-perf { border: 0; border-top: 2px dotted var(--s-line-strong); margin: 14px calc(var(--notch) * .6) 12px; }
+.s-punches { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.s-punch { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--s-muted); text-align: center; min-width: 0; }
+.s-punch > span:not(.s-sr) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop.narrow .s-punch { font-size: 9.5px; gap: 4px; }
+.s-punch b { width: 16px; height: 16px; border-radius: 50%; border: 1.5px dashed var(--s-line-strong); display: block; }
+.shop.narrow .s-punch b { width: 13px; height: 13px; }
+.s-punch.passed { color: var(--s-soft); }
+.s-punch.passed b { border: 0; background: var(--s-sunk); box-shadow: inset 0 1.5px 2px rgba(0, 0, 0, .5), 0 1px 0 color-mix(in srgb, var(--s-fg) 8%, transparent); }
+.s-punch.now { color: var(--s-fg); font-weight: 600; }
+.s-punch.now b { border: 1.5px solid var(--s-working); background: color-mix(in srgb, var(--s-working) 28%, transparent); }
+.s-ticket.waits .s-punch.now b { border-color: var(--s-brass); background: color-mix(in srgb, var(--s-brass) 30%, transparent); }
+.s-punch.failed { color: var(--s-fail); font-weight: 600; }
+.s-punch.failed b { border: 1.5px solid var(--s-fail); background: color-mix(in srgb, var(--s-fail) 22%, transparent); }
+.s-punch-note { margin: 10px 0 0; font-size: 12px; color: var(--s-soft); overflow-wrap: anywhere; }
+.s-punch-note.failed { color: var(--s-fail); }
+
+/* What waits on the master on this ticket: the same sheet as a counter card. */
+.s-wait-box { padding: 14px; border-radius: 10px; background: var(--s-sheet); display: grid; gap: 10px; }
+.s-wait-box h2 { margin: 0; font: 600 14px/1.35 var(--s-body); }
+.s-controls { display: grid; gap: 8px; }
+.s-mode { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--s-muted); }
+.s-mode select { font: inherit; font-size: 12.5px; color: var(--s-fg); background: var(--s-sunk); border: 1px solid var(--s-line); border-radius: 6px; padding: 4px 6px; }
+.s-left ul { margin: 4px 0 0; padding-left: 18px; font: 11.5px var(--s-mono); color: var(--s-muted); }
+.s-pick { flex: 1; min-width: 0; }
+.s-pick select { flex: 1; min-width: 0; max-width: 100%; }
+
+/* A foreman's question. */
+.s-question { display: grid; gap: 8px; }
+.s-question-q { margin: 0; font-size: 13.5px; color: var(--s-fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.s-options { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.s-option { width: 100%; display: grid; gap: 2px; text-align: left; border: 0; border-radius: 8px; padding: 8px 11px; background: var(--s-sunk); cursor: pointer; }
+.s-option:hover { background: var(--s-line); }
+.s-option.go { background: var(--s-brass); color: var(--s-brass-ink); }
+.s-option.go:hover { background: color-mix(in srgb, var(--s-brass) 88%, var(--s-fg)); }
+.s-option:disabled { opacity: .55; cursor: default; }
+.s-option-l { font-weight: 600; font-size: 13px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.s-option-rec { font: 500 10.5px var(--s-mono); letter-spacing: .03em; text-transform: uppercase; opacity: .8; }
+.s-option-d { font-size: 12px; opacity: .82; overflow-wrap: anywhere; }
+
+/* Tabs and pieces. The selected tab is underlined in ink: brass is kept for what waits. */
+.s-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--s-line); margin: 4px 0 12px; overflow-x: auto; }
+.s-tabs button { border: 0; background: none; padding: 8px 10px; font-size: 13px; color: var(--s-muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.s-tabs button:hover { color: var(--s-fg); }
+.s-tabs button[aria-selected="true"] { color: var(--s-fg); border-bottom-color: var(--s-fg); }
+.s-pieces { display: grid; gap: 10px; }
+.s-pieces.full { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 860px) { .s-pieces.full { grid-template-columns: minmax(0, 1fr); } }
+.s-pcol h3 { margin: 0 0 8px; display: flex; justify-content: space-between; font: 600 12px var(--s-body); color: var(--s-muted); }
+.s-pcol h3 span { font: 11px var(--s-mono); }
+.s-piece { background: var(--s-sheet); border-radius: 8px; padding: 9px 10px; margin-bottom: 6px; font-size: 12.5px; }
+.s-piece-id { font: 11px var(--s-mono); color: var(--s-muted); overflow-wrap: anywhere; }
+.s-piece-t { margin: 3px 0 6px; line-height: 1.35; overflow-wrap: anywhere; }
+.s-piece-m { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--s-muted); }
+
+/* Ensemble's pages inside the ticket keep their own layout; the panel skin gives them the shop's colours. */
+.s-legacy { background: transparent; }
+
+/* The side column. */
+.s-side { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.s-side-card { background: var(--s-sheet); border-radius: 10px; padding: 12px 14px; }
+.s-side-card h2 { margin: 0 0 8px; font: 600 12px var(--s-body); color: var(--s-muted); }
+.s-hands { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.s-hands li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 4px 0; }
+.s-hands li.retired { opacity: .6; }
+.s-hands .s-dot { margin-top: 6px; }
+.s-hand { display: grid; min-width: 0; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font-size: 13px; }
+.s-hand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-hand small { font-size: 11px; color: var(--s-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-hand:hover span { text-decoration: underline; text-underline-offset: 3px; }

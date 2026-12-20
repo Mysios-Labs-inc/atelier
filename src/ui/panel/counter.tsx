@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import { useNow } from "../kit";
 import { call, orca } from "../orca";
-import { Counter } from "../shop/counter";
+import { Counter, type OpenTicket } from "../shop/counter";
 import { Strip } from "../shop/strip";
 import { useBoard } from "../shop/use-board";
 
@@ -42,7 +42,7 @@ function PhoneLink() {
   );
 }
 
-export function CounterTab() {
+export function CounterTab({ onOpenTicket }: { onOpenTicket: OpenTicket }) {
   const { view, error, load } = useBoard();
   const now = useNow(10_000);
   const [problem, setProblem] = useState<string | null>(null);
@@ -60,7 +60,7 @@ export function CounterTab() {
         </div>
       ) : null}
       {!view && !error ? <p className="s-empty">{t("shop.loading")}</p> : null}
-      {view ? <Counter view={view} place="panel" now={now} onDone={load} /> : null}
+      {view ? <Counter view={view} place="panel" now={now} onDone={load} onOpenTicket={onOpenTicket} /> : null}
       <div className="s-acts s-open">
         <button type="button" className="s-btn" onClick={() => open("openFullScreen")}>{t("shop.fullScreen")}</button>
         <button type="button" className="s-btn" onClick={() => open("openInBrowser")}>{t("shop.inBrowser")}</button>

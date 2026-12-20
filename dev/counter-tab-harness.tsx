@@ -2,4 +2,4 @@
 import { createRoot } from "react-dom/client";
 import { CounterTab } from "../src/ui/panel/counter";
 
-createRoot(document.getElementById("root")!).render(<CounterTab />);
+createRoot(document.getElementById("root")!).render(<CounterTab onOpenTicket={(leadId) => console.log("open ticket", leadId)} />);

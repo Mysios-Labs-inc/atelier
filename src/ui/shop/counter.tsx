@@ -8,11 +8,12 @@ import { t } from "../i18n";
 import { Icon } from "../kit";
 import { call, isZh } from "../orca";
 import { agoText } from "../run/common";
+import { QuestionAnswer } from "./question";
 
-/** Where the counter is shown: the sidebar opens reports in Orca; the full screen links to its own report pages. */
+/** Where the counter is shown: the sidebar opens a ticket in its Ticket tab; the full screen links to its ticket page. */
 export type Place = "panel" | "full";
 
-const KIND_ICON: Record<WaitItem["kind"], string> = { permission: "lock", brief: "clipboard", ci: "alert", merge: "merge" };
+const KIND_ICON: Record<WaitItem["kind"], string> = { permission: "lock", question: "messages", brief: "clipboard", ci: "alert", merge: "merge" };
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -111,6 +112,11 @@ function WaitCard({ item, now, onDone }: { item: WaitItem; now: number; onDone()
         actions = <button type="button" className="s-btn go" onClick={() => focus.open(item.terminalId)}>{t("shop.openTerminal")}</button>;
       }
       break;
+    case "question":
+      // The options are the answers: no "tell the foreman" here, a free-text reply would leave the question open.
+      body = item.question ? <QuestionAnswer question={item.question} leadId={item.leadId} onDone={onDone} /> : null;
+      actions = openTerminal;
+      break;
     case "brief":
       actions = (
         <>
@@ -170,7 +176,7 @@ function WaitCard({ item, now, onDone }: { item: WaitItem; now: number; onDone()
 /** One card per waiting thing: a new prompt, a revised brief or a new failure on the same PR is a new card, with no
  *  answer from the old one carried over. */
 export function cardKey(item: WaitItem): string {
-  return [item.kind, item.terminalId, item.pr ?? "", item.ci ?? "", item.who ?? "", item.since, item.prompt?.lines.join("\n") ?? ""].join("\u0000");
+  return [item.kind, item.terminalId, item.pr ?? "", item.ci ?? "", item.who ?? "", item.since, item.prompt?.lines.join("\n") ?? "", item.question?.id ?? ""].join("\u0000");
 }
 
 export function Waiting({ items, now, onDone }: { items: readonly WaitItem[]; now: number; onDone(): void }) {
@@ -197,24 +203,24 @@ function prTone(pr: LaneCommission["prs"][number]): string {
   return "working";
 }
 
-function CommissionRow({ commission, place, onDone }: { commission: LaneCommission; place: Place; onDone(): void }) {
+/** Opens a commission's ticket: the full screen links to its page, the sidebar shows it in the Ticket tab. */
+export type OpenTicket = (leadId: string) => void;
+
+function CommissionRow({ commission, place, onDone, onOpenTicket }: { commission: LaneCommission; place: Place; onDone(): void; onOpenTicket?: OpenTicket }) {
   const [ending, setEnding] = useState(false);
   const { busy, outcome, run } = useAction(onDone);
-  const report = useAction(() => undefined);
   const focus = useFocus();
   const total = commission.tasks.todo + commission.tasks.doing + commission.tasks.done;
   const parts = [commission.team, total ? t("shop.pieces", { done: commission.tasks.done, total }) : null, commission.hands.length ? t("shop.handsCount", { count: commission.hands.length }) : null].filter(Boolean);
-  const runId = commission.runId;
-  const reportLink = runId
-    ? place === "full"
-      ? <a className="s-link" href={`report/${encodeURIComponent(runId)}`}>{t("shop.report")}</a>
-      : <button type="button" className="s-link" onClick={() => void report.run(t("shop.opened"), () => call("openReport", { runId }))}>{t("shop.report")}</button>
-    : null;
+  // The counter lives at /<token>/counter, so `c/<leadId>` is the ticket's page next to it.
+  const title = place === "full" || !onOpenTicket
+    ? <a className="s-row-t" title={commission.title} href={`c/${encodeURIComponent(commission.leadId)}`}>{commission.title}</a>
+    : <button type="button" className="s-row-t" title={commission.title} onClick={() => onOpenTicket(commission.leadId)}>{commission.title}</button>;
   return (
     <li className="s-row">
       <span className="s-dot" style={{ "--c": commission.waiting ? "var(--s-brass)" : STATE_TONE[commission.state] ?? "var(--s-idle)" } as CSSProperties} />
       <div className="s-row-main">
-        <button type="button" className="s-row-t" title={commission.title} onClick={() => focus.open(commission.leadId)}>{commission.title}</button>
+        {title}
         <div className="s-row-s">{parts.join(" · ")}{commission.waiting ? <span className="brass"> · {t("shop.forYou", { count: commission.waiting })}</span> : null}</div>
         {commission.prs.length ? (
           <div className="s-chips">{commission.prs.map((pr) => <ExtLink key={pr.url} url={pr.url} className={`s-chip ${prTone(pr)}`}>#{pr.number} {pr.state === "open" ? t(`shop.verdict.${pr.verdict}`) : t(`shop.prState.${pr.state}`)}</ExtLink>)}</div>
@@ -226,25 +232,25 @@ function CommissionRow({ commission, place, onDone }: { commission: LaneCommissi
             <button type="button" className="s-btn" disabled={busy} onClick={() => setEnding(false)}>{t("shop.keep")}</button>
           </div>
         ) : null}
-        {[outcome, report.outcome].map((result, index) => (result && "failed" in result ? <p key={index} className="s-failed" role="alert">{result.failed}</p> : null))}
+        {outcome && "failed" in outcome ? <p className="s-failed" role="alert">{outcome.failed}</p> : null}
         {focus.problem ? <p className="s-failed" role="alert">{focus.problem}</p> : null}
       </div>
       <div className="s-row-side">
-        {reportLink}
+        <button type="button" className="s-link" onClick={() => focus.open(commission.leadId)}>{t("shop.terminal")}</button>
         {!ending ? <button type="button" className="s-link quiet" onClick={() => setEnding(true)}>{t("shop.end")}</button> : null}
       </div>
     </li>
   );
 }
 
-export function Commissions({ lanes, place, onDone }: { lanes: BoardView["lanes"]; place: Place; onDone(): void }) {
+export function Commissions({ lanes, place, onDone, onOpenTicket }: { lanes: BoardView["lanes"]; place: Place; onDone(): void; onOpenTicket?: OpenTicket }) {
   return (
     <section className="s-section" aria-labelledby="s-commissions">
       <div className="s-title"><h2 id="s-commissions">{t("shop.commissions")}</h2><span>{lanes.length ? t("shop.byProject") : null}</span></div>
       {lanes.length ? lanes.map((lane) => (
         <div key={lane.project} className="s-lane">
           <div className="s-lane-name"><span>{lane.project}</span><span>{lane.commissions.length}</span></div>
-          <ul className="s-rows">{lane.commissions.map((commission) => <CommissionRow key={commission.leadId} commission={commission} place={place} onDone={onDone} />)}</ul>
+          <ul className="s-rows">{lane.commissions.map((commission) => <CommissionRow key={commission.leadId} commission={commission} place={place} onDone={onDone} onOpenTicket={onOpenTicket} />)}</ul>
         </div>
       )) : <p className="s-empty">{t("shop.noCommissions")}</p>}
     </section>
@@ -277,12 +283,12 @@ export function Week({ metrics }: { metrics: BoardView["metrics"] }) {
 }
 
 /** The whole counter for one board read: waits, then commissions and the week, in one column or two. */
-export function Counter({ view, place, now, onDone }: { view: BoardView; place: Place; now: number; onDone(): void }) {
+export function Counter({ view, place, now, onDone, onOpenTicket }: { view: BoardView; place: Place; now: number; onDone(): void; onOpenTicket?: OpenTicket }) {
   return (
     <div className={`s-counter ${place}`}>
       <div className="s-col"><Waiting items={view.waiting} now={now} onDone={onDone} /></div>
       <div className="s-col">
-        <Commissions lanes={view.lanes} place={place} onDone={onDone} />
+        <Commissions lanes={view.lanes} place={place} onDone={onDone} onOpenTicket={onOpenTicket} />
         <Week metrics={view.metrics} />
       </div>
     </div>

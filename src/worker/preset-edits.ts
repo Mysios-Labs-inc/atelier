@@ -1,4 +1,4 @@
-// Editing a preset in the team editor. Orca's editors open files of a workspace, and presets live in the plugin's
+// Editing a preset as a file. Orca's editors open files of a workspace, and presets live in the plugin's
 // storage, so "Edit" writes the preset to `.agents/runs/presets/<id>.team.json` in the focused checkout (under the
 // folder the plugin keeps out of git, see teams.ts) and opens it there; saving that file in the editor
 // updates the preset. The plugin's storage stays the owner: the file is a view of one preset, matched by its id.

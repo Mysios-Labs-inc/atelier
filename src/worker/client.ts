@@ -68,8 +68,8 @@ export const CLIENT_HELP = `${CLIENT_BIN}: run tasks with an Atelier agent team 
   ${CLIENT_BIN} projects                         Orca's projects, their team files, and the presets
   ${CLIENT_BIN} presets                          The preset teams: lead, roles, candidates, mode
   ${CLIENT_BIN} presets save <team file> [--name <name>] [--no-roles]
-                                                 Save a .team.json as a preset, checked as the team editor checks
-                                                 it; a preset of that name is updated. --no-roles leaves out the
+                                                 Save a .team.json as a preset, checked like a
+                                                 preset edit; a preset of that name is updated. --no-roles leaves out the
                                                  fixed roles (their folders belong to one project)
   ${CLIENT_BIN} presets rm <name|id>             Delete a preset, named in full or by id
   ${CLIENT_BIN} start <path> [options] <request> Start a team session on the request; prints the lead's id
@@ -114,7 +114,7 @@ function pickPreset<P extends PresetEntry>(presets: P[], given: string): P | str
   if (exact) return exact;
   const starts = presets.filter((entry) => teamTitle(entry.team as never).toLowerCase().startsWith(key));
   if (starts.length === 1) return starts[0]!;
-  const names = presets.map((entry) => `"${teamTitle(entry.team as never)}"`).join(", ") || `none yet (save one from the team editor, or with \`${CLIENT_BIN} presets save\`)`;
+  const names = presets.map((entry) => `"${teamTitle(entry.team as never)}"`).join(", ") || `none yet (save one with \`${CLIENT_BIN} presets save\`)`;
   return starts.length ? `"${given}" matches ${starts.length} presets: ${starts.map((entry) => `"${teamTitle(entry.team as never)}"`).join(", ")}.` : `No preset "${given}". Presets: ${names}.`;
 }
 
@@ -311,7 +311,7 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
     }
   };
 
-  /** `presets save`: a team file, checked as the team editor checks it, kept as a preset; the preset of its name is updated. */
+  /** `presets save`: a team file, checked like a preset edit, kept as a preset; the preset of its name is updated. */
   const savePresetFile = async (given: string) => {
     if (!given) return fail(`Usage: ${CLIENT_BIN} presets save <team file> [--name <name>] [--no-roles]`);
     if (flags.name !== undefined && !text(flags.name)) return fail("--name takes the preset's name.");
@@ -378,7 +378,7 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       if (action === "rm") return removePreset(rest.join(" ").trim());
       if (action) return fail(`Unknown presets command "${action}": use \`${CLIENT_BIN} presets\`, \`presets save <team file>\` or \`presets rm <name|id>\`.`);
       const { presets } = await api.state();
-      return ok(presets.length ? presets.map(presetLine) : [`No presets yet. Save a team as a preset from the team editor, or with \`${CLIENT_BIN} presets save <team file>\`.`], {
+      return ok(presets.length ? presets.map(presetLine) : [`No presets yet. Save a team as a preset with \`${CLIENT_BIN} presets save <team file>\`.`], {
         presets: presets.map((preset) => ({ id: preset.id, name: teamTitle(preset.team), mode: preset.team.mode, lead: preset.team.lead, roles: preset.team.roles.map((role) => ({ name: role.name, agent: role.agent, model: role.model })), candidates: preset.team.candidates.map((entry) => ({ name: entry.name, agent: entry.agent, model: entry.model })) })),
       });
     }

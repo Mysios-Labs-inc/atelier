@@ -48,17 +48,6 @@
         "entry": "dist/panel.html"
       }
     ],
-    "customEditors": [
-      {
-        "id": "team",
-        "title": "Team",
-        "extensions": [
-          ".team.json"
-        ],
-        "entry": "dist/team-editor.html",
-        "priority": "default"
-      }
-    ],
     "commands": [
       {
         "id": "atelier.openLatestReport",

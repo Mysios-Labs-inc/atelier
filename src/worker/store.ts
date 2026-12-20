@@ -262,6 +262,20 @@ export class Store {
     return Object.values(this.index.members);
   }
 
+  /** The members of the same foreman on `member`'s worktree, `member` included: a shared bench's hands all share one. */
+  benchmates(member: MemberSession): MemberSession[] {
+    const id = member.worktree?.id;
+    if (!id) return [member];
+    return this.members().filter((entry) => entry.leadTerminalId === member.leadTerminalId && entry.worktree?.id === id);
+  }
+
+  /** Whether `member` holds its worktree: the earliest member on it, leaving out `skip` (retired hands). Only the holder's
+   *  PR is followed and owed, so a shared bench's one PR is followed once. */
+  holdsBench(member: MemberSession, skip: ReadonlySet<string> = new Set()): boolean {
+    const first = this.benchmates(member).filter((entry) => !skip.has(entry.terminalId)).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.terminalId.localeCompare(b.terminalId))[0];
+    return first?.terminalId === member.terminalId;
+  }
+
   launch(id: string): PendingLaunch | undefined {
     return this.index.launches[id];
   }

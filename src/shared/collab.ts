@@ -191,6 +191,20 @@ export interface Run {
   eventSeq: number;
   /** Delegation runs: each split of a request into packets, and its summary. */
   batches: DelegationBatch[];
+  /** A shared bench's worktree, made at kickoff in a git project: every hand works there, on one branch. Kept on the run
+   *  so a hand started later joins it even when none started at kickoff. `removedAt`: released; `told`: the lead was
+   *  told a piece waits for a hand it can't have. */
+  bench?: RunBench;
+}
+
+export interface RunBench {
+  id: string;
+  path: string;
+  name: string;
+  branch: string;
+  base: string;
+  removedAt?: string;
+  told?: true;
 }
 
 /** Wake-ups a member can get for posts addressed to it, per round. */
@@ -231,7 +245,7 @@ export function memberTitle(role: string, taken: readonly string[] = []): string
   return `${name} ${n}`;
 }
 
-export function createRun(input: { id: string; leadAgentId: string; workspaceId: string; mode: CollabMode; title: string; reason?: string; rounds?: number; brief?: Brief | null; planApproval?: boolean; language?: PromptLanguage; now: string }): Run {
+export function createRun(input: { id: string; leadAgentId: string; workspaceId: string; mode: CollabMode; title: string; reason?: string; rounds?: number; brief?: Brief | null; planApproval?: boolean; language?: PromptLanguage; bench?: RunBench; now: string }): Run {
   const rounds = input.mode === "team" ? Math.min(MAX_ROUNDS, Math.max(1, input.rounds ?? DEFAULT_TEAM_ROUNDS)) : 1;
   return {
     version: 1,
@@ -260,6 +274,7 @@ export function createRun(input: { id: string; leadAgentId: string; workspaceId:
     events: [],
     eventSeq: 0,
     batches: [],
+    ...(input.bench ? { bench: input.bench } : {}),
   };
 }
 

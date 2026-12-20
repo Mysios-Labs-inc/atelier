@@ -81,6 +81,7 @@ function cases(): Array<[string, string, string]> {
     both("roleHeader", (m) => m.roleHeader, role),
     both("delegationTaskPrompt", (m) => m.delegationTaskPrompt, delegation, "Write the schema for users."),
     both("worktreeHeader", (m) => m.worktreeHeader, { path: "/work/auth-token", branch: "member/auth-token", issue: 12 }),
+    both("sharedBenchHeader", (m) => m.sharedBenchHeader, { path: "/work/todo-a1b2", branch: "me/todo-a1b2" }),
     both("teamKickoffPrompt", (m) => m.teamKickoffPrompt, plain, brief, [role, freeRole], role, "Your role in this commission: api."),
     both("teamKickoffPrompt (plan approval, nothing ready)", (m) => m.teamKickoffPrompt, gated, brief, [role, freeRole], freeRole),
     both("assignmentPrompt", (m) => m.assignmentPrompt, plain, { ...task, feedback: "Missing tests" }, "header"),
@@ -116,6 +117,11 @@ function cases(): Array<[string, string, string]> {
     both("ciNoPrPrompt", (m) => m.ciNoPrPrompt, [{ title: "auth", branch: "member/auth", repos: ["MRCORD/app", "me/app-fork"] }]),
     both("ciNoticePrompt (closed)", (m) => m.ciNoticePrompt, item({ state: "closed", verdict: "pending" })),
     both("ciNoticePrompt (rerun refused)", (m) => m.ciNoticePrompt, item({ verdict: "infra", failure, rerunError: "run 555 cannot be rerun" })),
+    both("ciNoticePrompt (shared bench, red)", (m) => m.ciNoticePrompt, [{ ...item({ verdict: "fail", failure })[0]!, shared: true }]),
+    both("ciNoticePrompt (shared bench, merged)", (m) => m.ciNoticePrompt, [{ ...item({ state: "merged", verdict: "pass" })[0]!, shared: true }]),
+    both("ciNoticePrompt (shared bench, closed)", (m) => m.ciNoticePrompt, [{ ...item({ state: "closed", verdict: "pending" })[0]!, shared: true }]),
+    both("ciBlockedPrompt (shared bench)", (m) => m.ciBlockedPrompt, [{ title: "auth", branch: "member/auth", message: "gh is not signed in", shared: true }]),
+    both("ciNoPrPrompt (shared bench)", (m) => m.ciNoPrPrompt, [{ title: "auth", branch: "member/auth", repos: ["MRCORD/app"], shared: true }]),
     both("chatNote", (m) => m.chatNote, "/plugins/atelier/bin/atelier-team"),
   ];
 }

@@ -25,7 +25,7 @@ import { isAbsolute, join } from "node:path";
 import { isChatHandle, resolvePiModel, surfaceOf, type Surface } from "../shared/agents";
 import { LaunchRefused, type OrcaAdapter, type WorktreePush } from "./adapter";
 import { asCaller, type Caller as ShellCaller } from "./caller";
-import { branchHints, failureOf, findPr, ghStatus, GhError, instaboxJobs, prChecks, prFiles, prView, queueStatus, repoOfRemote, requiredChecks, rerunFailed, runIdOf, type BranchHints, type InstaboxJob, type PrRef } from "./gh";
+import { branchHints, defaultBase, failureOf, findPr, ghStatus, hasRemote, isGitRepo, GhError, instaboxJobs, prChecks, prFiles, prView, queueStatus, repoOfRemote, requiredChecks, rerunFailed, runIdOf, type BranchHints, type InstaboxJob, type PrRef } from "./gh";
 import { detectOrchestration, Orchestra, resetOrchestrationSupport } from "./orchestra";
 import { prLine } from "./pr-lines";
 import { maxHandsOf } from "../shared/board";
@@ -169,6 +169,21 @@ function roleSpec(ctx: LeadContext, name: string): MemberSpec | null {
 }
 
 const headerFor = (spec: MemberSpec, lang: PromptLanguage) => (spec.formed ? promptsFor(lang).roleHeader(spec) : "");
+
+/** A shared bench's worktree while it stands (none in a folder Orca has no worktree record for). */
+function benchOf(run: Run): MemberSession["worktree"] {
+  const bench = run.bench;
+  return bench && !bench.removedAt ? { id: bench.id, path: bench.path, name: bench.name, branch: bench.branch, base: bench.base } : undefined;
+}
+
+/** The name of a shared bench's worktree: the brief's title as a slug, and the commission's id so two never clash. */
+function benchName(title: string, runId: string): string {
+  const words = title.toLowerCase().normalize("NFKD").replace(/\p{M}+/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
+  return `${words || "bench"}-${runId.slice(-4).toLowerCase()}`;
+}
+
+/** What a shared bench's hand is told before its piece: the shared worktree, and its role's own notes. */
+const teamHeader = (spec: MemberSpec, lang: PromptLanguage, bench: MemberSession["worktree"]) => [bench ? promptsFor(lang).sharedBenchHeader(bench) : "", headerFor(spec, lang)].filter(Boolean).join("\n\n");
 
 /** The roles of a run as prompts list them: its active members' roles, plus `extra`. */
 function rosterOf(ctx: LeadContext, run: Run, extra: readonly MemberSpec[] = []): RoleNote[] {
@@ -483,17 +498,25 @@ async function memberTurnEnded(terminalId: string, member: RunMember): Promise<{
   return { ended: agent !== "claude" && worked && Date.now() - since > 15_000, text: null };
 }
 
+/** Runs whose foreman is being told that their worktree is gone: one message at a time. */
+const benchTelling = new Set<string>();
+
+/** Why a new commission can't start yet: the active one still works. Null when it can (nothing is changed here). */
+function activeBlocker(leadId: string, lang: PromptLanguage): string | null {
+  const active = store.leadRun(leadId, true);
+  if (!active || roundComplete(active) || !active.members.length) return null;
+  const working = workingMembers(active).map((member) => member.title).join(", ");
+  return lang === "zh"
+    ? `委托 ${active.id}（${active.mode === "team" ? "共享工作台" : "独立"}模式）还在进行（${working}）。先结束你的回合等它完成（插件会通知你），或用 ${LEAD_TOOLS.send} 调整。`
+    : `Commission ${active.id} (${modeWord(active.mode)} mode) is still working (${working}). End your turn until it finishes (the plugin tells you), or use ${LEAD_TOOLS.send} to adjust it.`;
+}
+
 /** Closes the lead's active run so a new one can start; refuses while its members still work. */
 async function closeActive(leadId: string, lang: PromptLanguage): Promise<string | null> {
+  const blocked = activeBlocker(leadId, lang);
+  if (blocked) return blocked;
   const active = store.leadRun(leadId, true);
-  if (!active) return null;
-  if (!roundComplete(active) && active.members.length) {
-    const working = workingMembers(active).map((member) => member.title).join(", ");
-    return lang === "zh"
-      ? `委托 ${active.id}（${active.mode === "team" ? "共享工作台" : "独立"}模式）还在进行（${working}）。先结束你的回合等它完成（插件会通知你），或用 ${LEAD_TOOLS.send} 调整。`
-      : `Commission ${active.id} (${modeWord(active.mode)} mode) is still working (${working}). End your turn until it finishes (the plugin tells you), or use ${LEAD_TOOLS.send} to adjust it.`;
-  }
-  await store.mutate(active.id, (run) => ({ ...run, status: "closed", claims: [], updatedAt: now() }));
+  if (active) await store.mutate(active.id, (run) => ({ ...run, status: "closed", claims: [], updatedAt: now() }));
   return null;
 }
 
@@ -537,6 +560,25 @@ async function staff(runId: string): Promise<void> {
   if (!run || run.mode !== "team" || run.status !== "active" || !run.brief) return;
   const roles = unstaffedRoles(run).filter((role) => !staffing.has(`${runId}:${key(role)}`));
   if (!roles.length) return;
+  // The commission's worktree was released: no hand may start in the foreman's checkout instead. The foreman is told
+  // once, when idle: marked told only once sent, so a later pass (the sweep) tries again while it is busy.
+  if (run.bench?.removedAt) {
+    if (run.bench.told || benchTelling.has(runId)) return;
+    const text = run.language === "zh"
+      ? `${PLUGIN_MESSAGE_PREFIX} 委托 ${run.id} 有工件在等帮手，但它的工作树已经释放，所以不会再启动帮手（也不会在你的检出目录里启动）：取消这些工件（${LEAD_TOOLS.pieces}），或关闭委托（${LEAD_TOOLS.close}）后重新开始一个。`
+      : `${PLUGIN_MESSAGE_PREFIX} Commission ${run.id} has pieces waiting for a hand, but its worktree was released, so no hand starts (and none in your checkout): drop them (${LEAD_TOOLS.pieces}), or close the commission (${LEAD_TOOLS.close}) and start a new one.`;
+    benchTelling.add(runId);
+    try {
+      const sent = await sendIfIdle(run.leadAgentId, text).catch((error) => {
+        console.error(`[atelier] telling ${run.leadAgentId} that ${runId}'s worktree is gone failed`, error);
+        return false;
+      });
+      if (sent) await store.mutate(runId, (current) => (current.bench ? { ...current, bench: { ...current.bench, told: true } } : current));
+    } finally {
+      benchTelling.delete(runId);
+    }
+    return;
+  }
   const ctx = await leadContext({ id: run.leadAgentId, workspaceId: run.workspaceId });
   for (const role of roles) {
     const current = store.get(runId)!;
@@ -547,7 +589,9 @@ async function staff(runId: string): Promise<void> {
     if (staffing.has(lock)) continue;
     staffing.add(lock);
     try {
-      const started = await dispatch(ctx, run.leadAgentId, spec, promptsFor(current.language).teamKickoffPrompt(current, current.brief!, rosterOf(ctx, current, [spec]), spec, headerFor(spec, current.language)), current.language);
+      // A hand that joins later works in the commission's worktree too.
+      const bench = benchOf(current);
+      const started = await dispatch(ctx, run.leadAgentId, spec, promptsFor(current.language).teamKickoffPrompt(current, current.brief!, rosterOf(ctx, current, [spec]), spec, teamHeader(spec, current.language, bench)), current.language, bench);
       await store.mutate(runId, (latest) => {
         // New work after the lead was told the run finished opens a new round, so the lead hears back again.
         const reopened = roundComplete(latest) && latest.notifiedRound >= latest.round ? { ...latest, round: latest.round + 1, rounds: Math.max(latest.rounds, latest.round + 1) } : latest;
@@ -1151,10 +1195,11 @@ async function failedState(pr: PrCi, member: MemberSession, required: string[] |
   return { ...pr, verdict: "infra", queue: null, failure: (items.find((item) => !done.has(item.failure.runId)) ?? items[0]!).failure, rerunError: refused[0] ?? null };
 }
 
-/** A member that reported and has no PR yet: remembered since when, so the lead is told when none shows up. */
+/** A member that reported and has no PR yet: remembered since when, so the lead is told when none shows up. A shared
+ *  bench owes its one PR only once the commission has finished, not when its first hand is done. */
 async function trackNoPr(member: MemberSession, repos: string[]): Promise<void> {
   const run = runOfMember(member);
-  const reported = !!run && memberOf(run, member.terminalId)?.state === "done";
+  const reported = !!run && (run.mode === "team" ? runFinished(run) : memberOf(run, member.terminalId)?.state === "done");
   await store.updateMember(member.terminalId, "noPr", (current) => (reported ? current ?? { since: now(), repos } : undefined));
 }
 
@@ -1280,10 +1325,12 @@ export async function tellLeadCi(leadId: string): Promise<void> {
   try {
     const P = promptsFor(lead.language);
     const branch = (member: MemberSession) => member.worktree?.branch ?? "";
+    // A shared bench's PR is the commission's, not the hand's that happens to hold the worktree.
+    const shared = (member: MemberSession) => runOfMember(member)?.mode === "team";
     const text = [
-      due.length ? P.ciNoticePrompt(due.map(({ member, pr }) => ({ title: member.title, branch: branch(member), pr }))) : "",
-      blocked.length ? P.ciBlockedPrompt(blocked.map(({ member, error }) => ({ title: member.title, branch: branch(member), message: error.message }))) : "",
-      missing.length ? P.ciNoPrPrompt(missing.map(({ member, noPr }) => ({ title: member.title, branch: branch(member), repos: noPr.repos }))) : "",
+      due.length ? P.ciNoticePrompt(due.map(({ member, pr }) => ({ title: member.title, branch: branch(member), pr, shared: shared(member) }))) : "",
+      blocked.length ? P.ciBlockedPrompt(blocked.map(({ member, error }) => ({ title: member.title, branch: branch(member), message: error.message, shared: shared(member) }))) : "",
+      missing.length ? P.ciNoPrPrompt(missing.map(({ member, noPr }) => ({ title: member.title, branch: branch(member), repos: noPr.repos, shared: shared(member) }))) : "",
     ].filter(Boolean).join("\n\n");
     const sent = await sendWhenIdle(leadId, text, 2).catch((error) => {
       logOnce(`notice:${leadId}`, `CI notice to ${leadId} could not be sent: ${error instanceof Error ? error.message : String(error)}`);
@@ -1320,7 +1367,8 @@ export async function followPrs(): Promise<void> {
   followingPrs = true;
   try {
     const live = new Set(store.leads().filter((lead) => !lead.endedAt).map((lead) => lead.terminalId));
-    const members = store.members().filter((member) => live.has(member.leadTerminalId) && member.worktree && member.pr?.state !== "merged");
+    // A shared bench's hands share one worktree and its one PR: only its holder follows it, so it is read and told once.
+    const members = store.members().filter((member) => live.has(member.leadTerminalId) && member.worktree && member.pr?.state !== "merged" && store.holdsBench(member));
     if (members.length) {
       const status = await ghStatus();
       if (!status.ok) {
@@ -1989,11 +2037,51 @@ function buildTools(lang: PromptLanguage): { lead: ToolDef[]; member: ToolDef[] 
       const tasks = pending.tasks ?? [];
       const specs = teamSpecs(ctx, pending.roles, tasks);
       if (typeof specs === "string") return fail(`${specs} ${tr(`Record the brief again with ${L.brief}.`, `请用 ${L.brief} 重新记录简报。`)}`);
-      const blocked = await closeActive(agent.id, lang);
+      const blocked = activeBlocker(agent.id, lang);
       if (blocked) return fail(blocked);
+      // One worktree for the whole commission in a git project Orca knows: every hand works there on one branch, nothing
+      // lands in the foreman's checkout, and the PR from that branch is followed. It is kept on the run, so a hand
+      // started later (over the cap now, or for new work) joins it too.
+      const runId = store.newId();
+      let bench: MemberSession["worktree"];
+      let benchNote: string;
+      const isGit = await isGitRepo(ctx.lead.path);
+      let known: boolean;
+      try {
+        known = isGit && (await orca().knowsWorktree(ctx.lead.path));
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error);
+        return fail(tr(`Could not ask Orca about your folder's worktree: ${why}. Nothing started and the brief is kept: run ${L.kickoff} again, or tell the user.`, `无法向 Orca 查询你所在文件夹的工作树：${why}。没有启动任何东西，简报保留：再次运行 ${L.kickoff}，或告诉用户。`));
+      }
+      if (!isGit) {
+        benchNote = tr("This folder is not a git repository, so the hands work in your checkout and no PR is followed.", "这个文件夹不是 git 仓库，所以帮手在你的检出目录里工作，也不会跟进 PR。");
+      } else if (!known) {
+        benchNote = tr("Orca reports no worktree for your folder, so the commission can't have one of its own: the hands work in your checkout, and no PR is followed.", "Orca 没有报告你所在文件夹的工作树，所以委托无法有自己的工作树：帮手在你的检出目录里工作，也不会跟进 PR。");
+      } else {
+        const base = await defaultBase(ctx.lead.path);
+        if (!base) return fail(tr(`The commission's worktree needs a branch to start from, and your checkout has none Atelier can tell (a detached head, or origin's default branch not fetched). Check out a branch or run \`git fetch origin\`, then run ${L.kickoff} again. Nothing started and the brief is kept.`, `委托的工作树需要一个起点分支，而你的检出目录里没有 Atelier 能确定的分支（处于分离 HEAD，或还没有抓取 origin 的默认分支）。请检出一个分支或运行 \`git fetch origin\`，然后再次运行 ${L.kickoff}。没有启动任何东西，简报保留。`));
+        const name = benchName(pending.brief.title, runId);
+        try {
+          bench = { ...(await orca().createChildWorktree({ parentPath: ctx.lead.path, name, base })), name, base };
+        } catch (error) {
+          const why = error instanceof Error ? error.message : String(error);
+          return fail(tr(`Could not make the commission's worktree ${name} from ${base}: ${why}. Nothing started and the brief is kept: tell the user, or run ${L.kickoff} again once it is fixed.`, `无法从 ${base} 建立委托的工作树 ${name}：${why}。没有启动任何东西，简报保留：告诉用户，或问题解决后再次运行 ${L.kickoff}。`));
+        }
+        benchNote = (await hasRemote(ctx.lead.path, "origin"))
+          ? tr(`The hands work in the commission's worktree ${bench.path}, on the branch ${bench.branch} (from ${bench.base}). Ship from it: push that branch and open one PR from it.`, `帮手在委托的工作树 ${bench.path} 里工作，分支是 ${bench.branch}（基于 ${bench.base}）。从它交付：推送这个分支，并从它开一个 PR。`)
+          : tr(`The hands work in the commission's worktree ${bench.path}, on the branch ${bench.branch} (from ${bench.base}). The repository has no origin, so there is no PR to open or follow: when the work is done, tell the user where it is.`, `帮手在委托的工作树 ${bench.path} 里工作，分支是 ${bench.branch}（基于 ${bench.base}）。这个仓库没有 origin，所以没有 PR 可开或跟进：工作完成后，告诉用户它在哪里。`);
+      }
+      // Only now, with the worktree made: a refusal above leaves the previous finished commission as it was. Should the
+      // previous one have woken meanwhile, the new worktree and its empty branch go again (nothing ran in them) rather
+      // than start a second commission beside it.
+      const woke = await closeActive(agent.id, lang);
+      if (woke) {
+        const left = bench ? await orca().discardWorkspace(bench.id).then(() => null, (error: unknown) => (error instanceof Error ? error.message : String(error))) : null;
+        return fail(left === null ? woke : `${woke}${tr(` The commission's worktree ${bench!.path} could not be removed (${left}): remove it in Orca.`, ` 委托的工作树 ${bench!.path} 无法删除（${left}）：请在 Orca 里删除它。`)}`);
+      }
       await lockIfAuto(ctx, agent.id, "team");
       const full: Brief = { ...pending.brief, userConfirmation: userConfirmation.trim() };
-      let run = await store.create(createRun({ id: store.newId(), leadAgentId: agent.id, workspaceId: ctx.workspaceId, mode: "team", title: full.title, reason: pending.reason, rounds: pending.rounds, brief: full, planApproval: pending.planApproval, language: lang, now: now() }));
+      let run = await store.create(createRun({ id: runId, leadAgentId: agent.id, workspaceId: ctx.workspaceId, mode: "team", title: full.title, reason: pending.reason, rounds: pending.rounds, brief: full, planApproval: pending.planApproval, language: lang, ...(bench ? { bench: { id: bench.id, path: bench.path, name: bench.name, branch: bench.branch, base: bench.base } } : {}), now: now() }));
       await store.setPendingBrief(agent.id, null);
       const plan = tasks.length ? tasks : specs.map((spec) => ({
         title: tr(`${spec.name}: its part of the brief`, `${spec.name}：简报中属于它的部分`),
@@ -2009,7 +2097,7 @@ function buildTools(lang: PromptLanguage): { lead: ToolDef[]; member: ToolDef[] 
         const roster = rosterOf(ctx, run, specs);
         for (const spec of specs) {
           try {
-            const started = await dispatch(ctx, agent.id, spec, P.teamKickoffPrompt(run, full, roster, spec, headerFor(spec, lang)), lang);
+            const started = await dispatch(ctx, agent.id, spec, P.teamKickoffPrompt(run, full, roster, spec, teamHeader(spec, lang, bench)), lang, bench);
             run = await store.mutate(run.id, (current) => upsertMember(current, { role: spec.name, agentId: started.agentId, title: started.title, task: "" }, now()));
             lines.push(`- ${memberLine(started.title, spec)}: ${started.continued ? tr("continued", "沿用已有帮手") : tr("started", "已启动")}`);
             if (started.note) lines.push(`  ${started.note}`);
@@ -2024,6 +2112,7 @@ function buildTools(lang: PromptLanguage): { lead: ToolDef[]; member: ToolDef[] 
       }
       return ok([
         tr(`Commission ${run.id} "${run.title}" started, ${run.rounds} round${run.rounds === 1 ? "" : "s"}${run.planApproval ? ", plans need your approval" : ""}. The brief is post #1 on the board.`, `委托 ${run.id}「${run.title}」已启动，共 ${run.rounds} 轮${run.planApproval ? "，计划需要你审批" : ""}。简报是黑板上的第 1 条帖子。`),
+        benchNote,
         ...lines,
         "",
         taskBoardText(run, lang, leadReadsOne),
@@ -2332,7 +2421,7 @@ function buildTools(lang: PromptLanguage): { lead: ToolDef[]; member: ToolDef[] 
       "在帮手的工件（在它自己的工作台里完成）合并之后，删除它的工作台。帮手还在工作或在等待输入时会被拒绝。绝不强制删除：Orca 或 git 拒绝时（工作台里有改动），会返回它们的消息，且不改变任何东西。分支会保留，结果会说明它是否已推送。帮手随之退役。",
     ),
     input: z.object({
-      member: z.string().min(1).describe(tr("The hand to release: its name as the commission shows it, its role, its bench name or its agent id", "要释放的帮手：委托中显示的名字、角色、工作台名或 agent id")),
+      member: z.string().min(1).describe(tr("The hand to release: its name as the commission shows it, its role, its bench name or its agent id; or a commission's worktree name when no hand works in it", "要释放的帮手：委托中显示的名字、角色、工作台名或 agent id；或者没有帮手在其中工作的委托工作树名")),
     }),
     async execute({ member: wanted }, { agent }) {
       const ctx = await leadContext(agent);
@@ -2340,21 +2429,51 @@ function buildTools(lang: PromptLanguage): { lead: ToolDef[]; member: ToolDef[] 
       const matches = mine.filter((entry) => entry.terminalId === wanted.trim() || [entry.title, entry.role, entry.worktree?.name ?? ""].some((name) => key(name) === key(wanted)));
       // A role can have several members; the ones in a worktree still present are the candidates.
       const present = matches.filter((entry) => entry.worktree && !entry.worktree.removedAt);
-      const found = present.length ? present : matches;
+      const candidates = present.length ? present : matches;
+      // A shared bench's hands all match its worktree's name: they are one bench, released together.
+      const found = candidates.length > 1 && candidates.every((entry) => entry.worktree && entry.worktree.id === candidates[0]!.worktree?.id) ? [candidates[0]!] : candidates;
       if (found.length > 1) return fail(tr(`More than one hand matches "${wanted}": ${found.map((entry) => entry.title).join(", ")}. Name one of them.`, `有多个帮手匹配「${wanted}」：${found.map((entry) => entry.title).join("、")}。请指明其中一个。`));
       const member = found[0];
-      if (!member) return fail(tr(`You have no hand "${wanted}". Hands with a bench: ${mine.filter((entry) => entry.worktree && !entry.worktree.removedAt).map((entry) => entry.title).join(", ") || "none"}.`, `你没有帮手「${wanted}」。有工作台的帮手：${mine.filter((entry) => entry.worktree && !entry.worktree.removedAt).map((entry) => entry.title).join("、") || "无"}。`));
+      // A commission's worktree no hand ever started in (every launch failed): released by its name.
+      const handless = store.allRuns().filter((run) => run.leadAgentId === agent.id && run.bench && !run.bench.removedAt && !mine.some((entry) => entry.worktree?.id === run.bench!.id));
+      const emptyBench = member ? undefined : handless.find((run) => key(run.bench!.name) === key(wanted));
+      if (emptyBench?.bench) {
+        const bench = emptyBench.bench;
+        if (isStaffing(emptyBench.id)) return fail(tr(`A hand is starting in the commission's worktree ${bench.name} right now; nothing was removed. Release it through that hand once it has reported.`, `正有一个帮手在委托的工作树 ${bench.name} 里启动；没有删除任何东西。等它汇报后，再通过这个帮手释放。`));
+        const result = await orca().removeWorktree({ id: bench.id, path: bench.path, branch: bench.branch, repoPath: ctx.lead.path });
+        if (!result.removed) return fail(tr(`Orca did not remove the commission's worktree ${bench.name}; nothing changed. Orca says: ${result.message}`, `Orca 没有删除委托的工作树 ${bench.name}；没有任何改动。Orca 的消息：${result.message}`));
+        await store.mutate(emptyBench.id, (current) => (current.bench ? { ...current, bench: { ...current.bench, removedAt: now() } } : current));
+        return leadMail(agent.id, ok(tr(`Removed the commission's worktree ${bench.name} (${bench.path}); no hand had started in it. The branch ${bench.branch} is kept.`, `已删除委托的工作树 ${bench.name}（${bench.path}）；没有帮手在里面启动过。分支 ${bench.branch} 已保留。`)));
+      }
+      const benches = [...mine.filter((entry) => entry.worktree && !entry.worktree.removedAt).map((entry) => entry.title), ...handless.map((run) => run.bench!.name)];
+      if (!member) return fail(tr(`You have no hand "${wanted}". Hands and worktrees with a bench: ${benches.join(", ") || "none"}.`, `你没有帮手「${wanted}」。有工作台的帮手和工作树：${benches.join("、") || "无"}。`));
       const worktree = member.worktree;
       if (!worktree) return fail(tr(`${member.title} has no bench of its own: it works in your checkout, so there is nothing to release.`, `${member.title} 没有自己的工作台：它在你的检出目录里工作，没有可释放的内容。`));
       if (worktree.removedAt) return fail(tr(`The worktree ${worktree.name} of ${member.title} was already removed.`, `${member.title} 的工作台 ${worktree.name} 已经删除。`));
-      const runs = store.allRuns().filter((run) => run.leadAgentId === agent.id && memberOf(run, member.terminalId));
-      const tracked = runs.some((run) => workingMembers(run).some((entry) => entry.agentId === member.terminalId));
-      const live = !tracked && (await agentAlive(member.terminalId, ctx.lead.workspaceId)) && !(await isIdleAgent(member.terminalId, ctx.lead.workspaceId));
-      if (tracked || live) return fail(tr(`${member.title} is still working or waiting for input: end your turn and release it once it has reported (the plugin tells you). Nothing was removed.`, `${member.title} 还在工作或在等待输入：先结束你的回合，等它汇报后再释放（插件会通知你）。没有删除任何东西。`));
+      // Every hand on this worktree (a shared bench has several): all must be done, and all retire with it.
+      const sharing = store.benchmates(member).filter((entry) => !entry.worktree?.removedAt);
+      const runsOf = (entry: MemberSession) => store.allRuns().filter((run) => run.leadAgentId === agent.id && memberOf(run, entry.terminalId));
+      for (const entry of sharing) {
+        const tracked = runsOf(entry).some((run) => workingMembers(run).some((working) => working.agentId === entry.terminalId));
+        const live = !tracked && (await agentAlive(entry.terminalId, ctx.lead.workspaceId)) && !(await isIdleAgent(entry.terminalId, ctx.lead.workspaceId));
+        if (tracked || live) return fail(tr(`${entry.title} is still working or waiting for input${sharing.length > 1 ? ` in the worktree ${worktree.name}` : ""}: end your turn and release it once it has reported (the plugin tells you). Nothing was removed.`, `${entry.title} ${sharing.length > 1 ? `在工作树 ${worktree.name} 里` : ""}还在工作或在等待输入：先结束你的回合，等它汇报后再释放（插件会通知你）。没有删除任何东西。`));
+      }
+      const who = sharing.map((entry) => entry.title);
       const result = await orca().removeWorktree({ id: worktree.id, path: worktree.path, branch: worktree.branch, repoPath: ctx.lead.path });
-      if (!result.removed) return fail(tr(`Orca did not remove the worktree ${worktree.name} of ${member.title}; nothing changed, and ${member.title} stays. Orca says: ${result.message}`, `Orca 没有删除 ${member.title} 的工作台 ${worktree.name}；没有任何改动，${member.title} 保持原样。Orca 的消息：${result.message}`));
-      await store.patchMember(member.terminalId, { worktree: { ...worktree, removedAt: now() } });
-      for (const run of runs) if (!memberOf(run, member.terminalId)?.retired) await store.mutate(run.id, (current) => retireMember(current, member.terminalId, now()));
+      if (!result.removed) {
+        return fail(who.length > 1
+          ? tr(`Orca did not remove the commission's worktree ${worktree.name}; nothing changed and none of ${who.join(", ")} was retired. Orca says: ${result.message}. When it is uncommitted work, have the hand it belongs to commit it, or ask the user; never force it.`, `Orca 没有删除委托的工作树 ${worktree.name}；没有任何改动，${who.join("、")} 都没有退役。Orca 的消息：${result.message}。如果是未提交的工作，让它所属的帮手提交，或问用户；绝不强制删除。`)
+          : tr(`Orca did not remove the worktree ${worktree.name} of ${member.title}; nothing changed, and ${member.title} stays. Orca says: ${result.message}`, `Orca 没有删除 ${member.title} 的工作台 ${worktree.name}；没有任何改动，${member.title} 保持原样。Orca 的消息：${result.message}`));
+      }
+      const removedAt = now();
+      for (const entry of sharing) {
+        await store.patchMember(entry.terminalId, { worktree: { ...worktree, removedAt } });
+        for (const run of runsOf(entry)) if (!memberOf(run, entry.terminalId)?.retired) await store.mutate(run.id, (current) => retireMember(current, entry.terminalId, now()));
+      }
+      // The commission's own record of it: no later hand starts in a released worktree.
+      for (const run of store.allRuns().filter((entry) => entry.leadAgentId === agent.id && entry.bench?.id === worktree.id && !entry.bench.removedAt)) {
+        await store.mutate(run.id, (current) => (current.bench ? { ...current, bench: { ...current.bench, removedAt } } : current));
+      }
       const pushed: Record<WorktreePush, string> = {
         pushed: tr(`The branch ${worktree.branch} is pushed.`, `分支 ${worktree.branch} 已推送。`),
         unpushed: tr(`The branch ${worktree.branch} was NOT pushed: its commits live only in the local branch, which is kept. Push it, or open its PR, before anyone deletes it.`, `分支 ${worktree.branch} 没有推送：它的提交只存在于本地分支（已保留）。在有人删除它之前，请先推送或开 PR。`),
@@ -2365,7 +2484,10 @@ function buildTools(lang: PromptLanguage): { lead: ToolDef[]; member: ToolDef[] 
       const lost = result.branch.kept === false
         ? tr(` WARNING: this Orca host also deleted the local branch ${worktree.branch}; its last commit was ${result.branch.head ?? "unknown"}${result.push === "pushed" ? "" : ", which was not pushed, so it is no longer on any branch (recover it with git branch <name> <commit> while git still has it)"}.`, ` 警告：这个 Orca 版本还删除了本地分支 ${worktree.branch}；它的最后一个提交是 ${result.branch.head ?? "未知"}${result.push === "pushed" ? "" : "，该提交未推送，现在不在任何分支上（在 git 还保留时可用 git branch <名称> <提交> 找回）"}。`)
         : "";
-      return leadMail(agent.id, ok(tr(`Removed the worktree ${worktree.name} (${worktree.path}) of ${member.title}, who is retired. ${pushed[result.push]}${lost}`, `已删除 ${member.title} 的工作台 ${worktree.name}（${worktree.path}），该帮手已退役。${pushed[result.push]}${lost}`)));
+      const removed = who.length > 1
+        ? tr(`Removed the commission's worktree ${worktree.name} (${worktree.path}); ${who.join(", ")} are retired.`, `已删除委托的工作树 ${worktree.name}（${worktree.path}）；${who.join("、")} 已退役。`)
+        : tr(`Removed the worktree ${worktree.name} (${worktree.path}) of ${member.title}, who is retired.`, `已删除 ${member.title} 的工作台 ${worktree.name}（${worktree.path}），该帮手已退役。`);
+      return leadMail(agent.id, ok(`${removed} ${pushed[result.push]}${lost}`));
     },
   });
 

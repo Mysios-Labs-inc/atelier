@@ -208,6 +208,37 @@ export async function branchHints(cwd: string, branch: string): Promise<BranchHi
   return { tip: tip.code === 0 ? tip.stdout.trim() || null : null, upstreamRepo };
 }
 
+/** Whether the repository at `cwd` has the remote `name`. */
+export async function hasRemote(cwd: string, name: string): Promise<boolean> {
+  return (await run("git", ["-C", cwd, "remote", "get-url", name], 15_000, BUFFER)).code === 0;
+}
+
+/** Whether `cwd` is inside a git repository. */
+export async function isGitRepo(cwd: string): Promise<boolean> {
+  return (await run("git", ["-C", cwd, "rev-parse", "--git-dir"], 15_000, BUFFER)).code === 0;
+}
+
+/**
+ * The branch a new worktree of the checkout at `cwd` starts from. With `origin`: its default branch (`origin/HEAD`, else
+ * `origin/main` or `origin/master`), else the checkout branch's upstream on `origin`, else `origin/<checkout branch>`.
+ * Without `origin`: the checkout's own branch. Null when none of these exists (a detached head, a default branch that
+ * isn't fetched): the caller says so rather than guess.
+ */
+export async function defaultBase(cwd: string): Promise<string | null> {
+  const git = async (...args: string[]) => {
+    const r = await run("git", ["-C", cwd, ...args], 15_000, BUFFER);
+    return r.code === 0 ? r.stdout.trim() || null : null;
+  };
+  const branch = await git("symbolic-ref", "--quiet", "--short", "HEAD");
+  if (!(await hasRemote(cwd, "origin"))) return branch;
+  const head = await git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD");
+  if (head) return head;
+  for (const name of ["main", "master"]) if (await git("rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`)) return `origin/${name}`;
+  const upstream = await git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}");
+  if (upstream?.startsWith("origin/")) return upstream;
+  return branch && (await git("rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`)) ? `origin/${branch}` : null;
+}
+
 /**
  * The PR of a member's branch: one whose head is `branch` in `repo` (or in the repo of the branch's upstream remote, where a
  * member pushing to a fork opens it) and not another fork's PR of the same branch name; created after `since` (the member's

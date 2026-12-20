@@ -172,7 +172,12 @@ async function leadView(deps: ApiDeps & { live: (terminalId: string) => string |
     questionWaits: !!lead.question,
     run: run ? runView(run, (agentId) => deps.store.member(agentId)) : null,
     runCount: deps.store.allRuns().filter((entry) => entry.leadAgentId === lead.terminalId).length,
-    worktrees: deps.store.members().flatMap((member) => (member.leadTerminalId === lead.terminalId && member.worktree && !member.worktree.removedAt ? [{ name: member.worktree.name, branch: member.worktree.branch, path: member.worktree.path }] : [])),
+    // Once per worktree: a shared bench's hands all hold the same one, and a commission's worktree no hand started in
+    // is listed too.
+    worktrees: [...new Map([
+      ...deps.store.allRuns().flatMap((entry) => (entry.leadAgentId === lead.terminalId && entry.bench && !entry.bench.removedAt ? [[entry.bench.id, { name: entry.bench.name, branch: entry.bench.branch, path: entry.bench.path }] as const] : [])),
+      ...deps.store.members().flatMap((member) => (member.leadTerminalId === lead.terminalId && member.worktree && !member.worktree.removedAt ? [[member.worktree.id, { name: member.worktree.name, branch: member.worktree.branch, path: member.worktree.path }] as const] : [])),
+    ]).values()],
   };
 }
 
@@ -648,7 +653,12 @@ export function createApi(deps: ApiDeps) {
     // nothing. Not waiting for the engine's next sweep to set `noPr` keeps the ticket from reading Ready in between
     // (seen live: Ready with "no PR" for half a minute before the PR showed).
     const reportedInRun = new Set((run?.members ?? []).filter((member) => member.state === "done").map((member) => member.agentId));
-    const owesPr = (member: MemberSession) => !!member.worktree && !member.worktree.removedAt && !retired.has(member.terminalId) && (!member.pr || member.pr.state === "closed") && (!!member.noPr || reportedInRun.has(member.terminalId));
+    // A shared bench's one PR is owed once, by the hand still on the commission that holds its worktree, and only once
+    // the commission has finished (its first hand being done is not the commission being done).
+    const reported = (member: MemberSession) => (run?.mode === "team" ? runFinished(run) : reportedInRun.has(member.terminalId));
+    // The PR is looked for on every hand of the worktree: the engine follows it through the earliest one, retired or not.
+    const hasPr = (member: MemberSession) => store.benchmates(member).some((entry) => !!entry.pr && entry.pr.state !== "closed");
+    const owesPr = (member: MemberSession) => !!member.worktree && !member.worktree.removedAt && !retired.has(member.terminalId) && store.holdsBench(member, retired) && !hasPr(member) && (!!member.noPr || reported(member));
     const lifecycle = {
       pendingBrief: view.pendingBrief,
       run,

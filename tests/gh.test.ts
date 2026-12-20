@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noGhPath } from "./no-gh-path";
-import { failureOf, branchHints, findCli, findPr, ghStatus, GhError, instaboxJobs, lookup, openIssues, openPrs, parseGithubRemote, prChecks, prFiles, prView, queueStatus, repoOfRemote, requiredChecks, rerunFailed, resetAnswers, resetCliCache, runIdOf } from "../src/worker/gh";
+import { failureOf, branchHints, defaultBase, findCli, findPr, ghStatus, GhError, instaboxJobs, lookup, openIssues, openPrs, parseGithubRemote, prChecks, prFiles, prView, queueStatus, repoOfRemote, requiredChecks, rerunFailed, resetAnswers, resetCliCache, runIdOf } from "../src/worker/gh";
 
 const FAKE_BIN = join(__dirname, "fake-gh");
 const NO_GH = noGhPath();
@@ -523,5 +523,29 @@ describe("branchHints", () => {
     git("config", "branch.member/auth.remote", "mine");
     expect(await branchHints(repo, "member/auth")).toEqual({ tip: git("rev-parse", "member/auth"), upstreamRepo: "me/app-fork" });
     expect(await branchHints(repo, "member/none")).toEqual({ tip: null, upstreamRepo: null });
+  });
+});
+
+describe("defaultBase", () => {
+  it("starts from origin's branch, never a local one when origin exists, and from none on a detached head", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "gh-base-"));
+    const git = (...args: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args]).toString().trim();
+    git("init", "-q", "-b", "me/feature");
+    git("commit", "--allow-empty", "-q", "-m", "x");
+    // No origin: the checkout's own branch.
+    expect(await defaultBase(repo)).toBe("me/feature");
+    // Origin without a default branch fetched: the checkout branch's upstream there, not the local name.
+    git("remote", "add", "origin", "git@github.com:me/app.git");
+    git("update-ref", "refs/remotes/origin/develop", "HEAD");
+    git("branch", "-q", "--set-upstream-to", "origin/develop");
+    expect(await defaultBase(repo)).toBe("origin/develop");
+    // Origin's main once it is there.
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    expect(await defaultBase(repo)).toBe("origin/main");
+    // A detached head with nothing of origin's to start from: none, rather than a guess.
+    git("update-ref", "-d", "refs/remotes/origin/main");
+    git("update-ref", "-d", "refs/remotes/origin/develop");
+    git("checkout", "-q", "--detach");
+    expect(await defaultBase(repo)).toBeNull();
   });
 });

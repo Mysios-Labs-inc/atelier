@@ -144,6 +144,32 @@ describe("api.ticket", () => {
     expect(ticket.punches.at(-1)).toMatchObject({ step: "close", state: "passed" });
   });
 
+  it("reads a shared bench ready on its green PR after the hand it was followed through retired", async () => {
+    // The PR was followed through the earliest hand, since retired; the hand still on the bench has no PR of its own.
+    const bench = { id: "wt", path: "/worktrees/dark", name: "dark-1a2b", branch: "me/dark-1a2b", base: "main" };
+    await store.setLead(lead({ locked: "team" }));
+    await store.setMember(hand({ worktree: bench, pr: pr() }));
+    await store.setMember(hand({ terminalId: "m2", title: "api#2", createdAt: "2026-12-01T10:05:00.000Z", worktree: bench }));
+    adapter.agents.set("m2", { terminalId: "m2", title: null, agent: "omp", state: "done", stateStartedAt: Date.now(), workspaceId: "w", at: Date.now() });
+    const base = finishedRun();
+    await store.create({ ...base, members: [{ ...base.members[0]!, retired: true }, { ...base.members[0]!, agentId: "m2", title: "api#2" }] });
+    const ticket = (await api().ticket({ leadId: "lead1" }))!;
+    expect(ticket.stamp).toBe("ready");
+    expect(ticket.punches.find((punch) => punch.step === "ci")!.note).toBe("PR #142 green");
+  });
+
+  it("lists a shared bench's worktree once when the session ended, and a commission's worktree no hand started in", async () => {
+    const bench = { id: "wt", path: "/worktrees/dark", name: "dark-1a2b", branch: "me/dark-1a2b", base: "main" };
+    await store.setLead(lead({ endedAt: "2026-12-01T12:00:00.000Z" }));
+    await store.setMember(hand({ worktree: bench }));
+    await store.setMember(hand({ terminalId: "m2", title: "api#2", worktree: bench }));
+    await store.create(finishedRun());
+    await store.create(finishedRun({ id: "R2", createdAt: "2026-12-01T11:00:00.000Z", members: [], tasks: [], bench: { id: "wt-empty", path: "/worktrees/empty", name: "empty-3c4d", branch: "me/empty-3c4d", base: "main" } }));
+    const ticket = (await api().ticket({ leadId: "lead1" }))!;
+    expect(ticket.worktreesLeft).toEqual(expect.arrayContaining([{ name: "dark-1a2b", branch: "me/dark-1a2b" }, { name: "empty-3c4d", branch: "me/empty-3c4d" }]));
+    expect(ticket.worktreesLeft).toHaveLength(2);
+  });
+
   it("has null tokens and cost, never 0, when no session file can be read", async () => {
     await store.setLead(lead({ agentSessionId: "s-unseen-lead" }));
     await store.setMember(hand({ agentSessionId: "s-unseen-hand" }));

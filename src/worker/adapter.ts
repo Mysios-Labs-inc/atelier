@@ -486,6 +486,18 @@ export class OrcaAdapter {
     await this.runCli(["worktree", "rm", "--worktree", `id:${workspaceId}`, "--delete-branch"], 120_000);
   }
 
+  /** Whether Orca has a worktree record for the folder at `path` (one it can make child worktrees of). Orca's "no such
+   *  worktree" is false; any other failure (no CLI, a timeout) is thrown, never read as "no worktree". */
+  async knowsWorktree(path: string): Promise<boolean> {
+    try {
+      const shown = await this.runCli<{ worktree?: { repoId?: string } }>(["worktree", "show", "--worktree", `path:${path}`]);
+      return !!shown?.worktree?.repoId;
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "selector_not_found") return false;
+      throw error;
+    }
+  }
+
   /**
    * Creates a worktree for one task as a child of the worktree at `parentPath`, from the branch `base`, and starts
    * nothing in it. `base` is always named: Orca's own default can be another repository's branch (the upstream's, in a

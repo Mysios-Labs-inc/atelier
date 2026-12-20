@@ -26,7 +26,7 @@ const worker: OrcaWorker = {
 
 /** Orca without Orca: launches become terminal ids, sends are recorded, every agent is alive. */
 class FakeOrca extends OrcaAdapter {
-  launched: { terminalId: string; agent: string; model?: string; prompt: string; surface: string }[] = [];
+  launched: { terminalId: string; agent: string; model?: string; prompt: string; surface: string; path: string }[] = [];
   sent: { terminalId: string; text: string }[] = [];
   private next = 1;
   constructor(orca: OrcaWorker = worker) {
@@ -35,7 +35,7 @@ class FakeOrca extends OrcaAdapter {
   override async launch(input: { path: string; agent: string; model?: string; effort?: string; prompt: string; surface?: "chat" | "terminal" }) {
     const terminalId = `term_m${this.next++}`;
     const surface = input.surface ?? "terminal";
-    this.launched.push({ terminalId, agent: input.agent, model: input.model, prompt: input.prompt, surface });
+    this.launched.push({ terminalId, agent: input.agent, model: input.model, prompt: input.prompt, surface, path: input.path });
     this.agents.set(terminalId, { terminalId, title: null, agent: input.agent, state: "working", stateStartedAt: Date.now(), workspaceId: "w", at: Date.now() });
     return { terminalId, surface };
   }
@@ -400,6 +400,123 @@ describe("the 1.0 command names", () => {
     expect(handed.text).toContain("- writer (claude/haiku): started");
     // An unknown name is reported as typed.
     expect((await shim("lead1", "nope")).text).toContain('Unknown command "nope"');
+  });
+
+  it("starts a shared bench's hands in one worktree of the commission, and releases it with all of them", async () => {
+    execFileSync("git", ["-C", root, "init", "-q", "-b", "main"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-q", "-m", "base"]);
+    const made: { parentPath: string; name: string; base: string }[] = [];
+    const removed: string[] = [];
+    fake.knowsWorktree = async (path) => path === root;
+    fake.createChildWorktree = async (input) => {
+      made.push(input);
+      return { id: "wt-bench", path: `/work/${input.name}`, branch: `me/${input.name}` };
+    };
+    fake.removeWorktree = async (input) => {
+      removed.push(input.path);
+      return { removed: true, push: "pushed", branch: { kept: true, head: null } };
+    };
+    await store.setLead(lead("team"));
+    await shim("lead1", "brief", { brief: { title: "Two helpers", goal: "g", requirements: ["r"], acceptance: ["a"] }, tasks: [{ title: "A", role: "writer" }, { title: "B", role: "checker" }], roles: ["writer", "checker"] });
+    await store.setPendingBrief("lead1", { ...store.pendingBrief("lead1")!, confirmedBy: "panel" });
+    // No hand can start at kickoff (Orca refuses): the commission still starts, and its worktree is kept on it.
+    const launch = fake.launch.bind(fake);
+    fake.launch = async () => {
+      throw new Error("Orca refused");
+    };
+    const started = await shim("lead1", "kickoff", { userConfirmation: "confirmed in panel" });
+    expect(started.isError).toBe(false);
+    expect(started.text).toContain("- writer: not started: Orca refused");
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ parentPath: root, base: "main" });
+    const bench = `/work/${made[0]!.name}`;
+    expect(made[0]!.name).toMatch(/^two-helpers-[a-z0-9]{4}$/);
+    expect(started.text).toContain(`The hands work in the commission's worktree ${bench}, on the branch me/${made[0]!.name}`);
+    // Staffed on a later pass, both hands start in it (never in the checkout), told that it is shared.
+    fake.launch = launch;
+    await advance(store.leadRun("lead1", true)!.id);
+    expect(fake.launched.map((entry) => entry.path)).toEqual([bench, bench]);
+    expect(fake.launched.every((entry) => entry.prompt.includes("the commission's worktree, shared with the other hands"))).toBe(true);
+    // Released through either hand once both are done: the worktree goes once, and both retire.
+    const ids = fake.launched.map((entry) => entry.terminalId);
+    const run = store.leadRun("lead1", true)!;
+    await store.mutate(run.id, (current) => ids.reduce((next, id) => updateMember(next, id, { state: "done" }, new Date().toISOString()), current));
+    for (const id of ids) fake.idle(id);
+    const released = await shim("lead1", "release", { member: "writer" });
+    expect(released.isError).toBe(false);
+    expect(released.text).toContain(`Removed the commission's worktree ${made[0]!.name} (${bench}); writer, checker are retired.`);
+    expect(removed).toEqual([bench]);
+    expect(store.leadRun("lead1", true)!.members.every((member) => member.retired)).toBe(true);
+    // Pieces still open after the release wait: no hand starts anywhere. The foreman is told once its message goes
+    // through: the first one is refused, so a later pass tells it, and only once.
+    const told: string[] = [];
+    let refuse = true;
+    fake.agents.set("lead1", { terminalId: "lead1", title: null, agent: "claude", state: "done", stateStartedAt: Date.now(), workspaceId: "w", at: Date.now() });
+    const send = fake.send.bind(fake);
+    fake.send = async (terminalId, text) => {
+      if (terminalId !== "lead1") return send(terminalId, text);
+      if (!text.includes("its worktree was released")) return true;
+      if (refuse) return (refuse = false);
+      told.push(text);
+      return true;
+    };
+    await advance(run.id);
+    expect(refuse).toBe(false);
+    expect(told).toHaveLength(0);
+    await advance(run.id);
+    await advance(run.id);
+    expect(fake.launched).toHaveLength(2);
+    expect(told).toHaveLength(1);
+  });
+
+  it("keeps a shared bench's brief when Orca can't say whether it knows the folder, and starts it in the checkout only when Orca says no", async () => {
+    execFileSync("git", ["-C", root, "init", "-q", "-b", "main"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-q", "-m", "base"]);
+    let failure: Error = new Error("orca CLI timed out");
+    fake.runCli = async () => {
+      throw failure;
+    };
+    await store.setLead(lead("team"));
+    await shim("lead1", "brief", { brief: { title: "Notes", goal: "g", requirements: ["r"], acceptance: ["a"] }, tasks: [{ title: "A", role: "writer" }], roles: ["writer"] });
+    await store.setPendingBrief("lead1", { ...store.pendingBrief("lead1")!, confirmedBy: "panel" });
+    const refused = await shim("lead1", "kickoff", { userConfirmation: "confirmed in panel" });
+    expect(refused).toMatchObject({ isError: true });
+    expect(refused.text).toContain("Could not ask Orca about your folder's worktree: orca CLI timed out");
+    expect(store.pendingBrief("lead1")).not.toBeNull();
+    expect(fake.launched).toHaveLength(0);
+    // Orca's own "no such worktree": the hands work in the checkout, and kickoff says so.
+    failure = Object.assign(new Error("selector_not_found"), { code: "selector_not_found" });
+    const started = await shim("lead1", "kickoff", { userConfirmation: "confirmed in panel" });
+    expect(started.isError).toBe(false);
+    expect(started.text).toContain("Orca reports no worktree for your folder");
+    expect(fake.launched.map((entry) => entry.path)).toEqual([root]);
+  });
+
+  it("releases a commission's worktree that no hand started in, by its name", async () => {
+    execFileSync("git", ["-C", root, "init", "-q", "-b", "main"]);
+    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-q", "-m", "base"]);
+    const removed: string[] = [];
+    fake.knowsWorktree = async () => true;
+    fake.createChildWorktree = async (input) => ({ id: "wt-empty", path: `/work/${input.name}`, branch: `me/${input.name}` });
+    fake.removeWorktree = async (input) => {
+      removed.push(input.path);
+      return { removed: true, push: "unpushed", branch: { kept: true, head: null } };
+    };
+    fake.launch = async () => {
+      throw new Error("Orca refused");
+    };
+    await store.setLead(lead("team"));
+    await shim("lead1", "brief", { brief: { title: "Notes", goal: "g", requirements: ["r"], acceptance: ["a"] }, tasks: [{ title: "A", role: "writer" }], roles: ["writer"] });
+    await store.setPendingBrief("lead1", { ...store.pendingBrief("lead1")!, confirmedBy: "panel" });
+    expect((await shim("lead1", "kickoff", { userConfirmation: "confirmed in panel" })).text).toContain("- writer: not started: Orca refused");
+    const name = store.leadRun("lead1", true)!.bench!.name;
+    // The refusal for an unknown name lists it among what can be released.
+    expect((await shim("lead1", "release", { member: "nope" })).text).toContain(`Hands and worktrees with a bench: ${name}.`);
+    const released = await shim("lead1", "release", { member: name });
+    expect(released.isError).toBe(false);
+    expect(released.text).toContain(`Removed the commission's worktree ${name} (/work/${name}); no hand had started in it.`);
+    expect(removed).toEqual([`/work/${name}`]);
+    expect(store.leadRun("lead1", true)!.bench!.removedAt).toBeDefined();
   });
 
   it("runs the piece and pieces commands of a shared bench under their new names", async () => {

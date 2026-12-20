@@ -189,6 +189,19 @@ describe("following a member's PR", () => {
     expect(fake.toLead()).toEqual([]);
   });
 
+  it("follows a shared bench's one PR once, through the hand that holds its worktree", async () => {
+    // A second hand started a second later in the same worktree: the shared bench's hands all work in one.
+    const at = new Date(T0 + 1000).toISOString();
+    await store.setMember({ ...memberSession("term_m2", "member/auth"), worktree: memberSession("term_m1", "member/auth").worktree, createdAt: at });
+    await store.mutate("run_ci", (current) => upsertMember(current, { role: "api", agentId: "term_m2", title: "auth#2", task: "" }, at));
+    checks([check("Validate & Test", "pending")], 8);
+    await followPrs();
+    await followPrs();
+    expect(callsOf("pr list")).toHaveLength(1);
+    expect(prOf()).toMatchObject({ number: 12, verdict: "pending" });
+    expect(store.member("term_m2")!.pr).toBeUndefined();
+  });
+
   it("tells the lead a test failure once, with the job, the step and the end of the log", async () => {
     checks([check("Validate & Test", "pending")], 8);
     await followPrs();
@@ -932,6 +945,30 @@ describe("which branch has no PR", () => {
     checks([check("Validate & Test", "pending")], 8);
     await followPrs();
     expect(store.member("term_m1")!.noPr).toBeUndefined();
+  });
+
+  it("owes a shared bench's PR only once the commission finished, and names the branch the commission's", async () => {
+    say("pr_list", []);
+    // A shared bench: a second hand in the same worktree.
+    const at = new Date(T0 + 1000).toISOString();
+    await store.mutate("run_ci", (current) => ({ ...current, mode: "team" }));
+    await store.setMember({ ...memberSession("term_m2", "member/auth"), createdAt: at });
+    await store.mutate("run_ci", (current) => upsertMember(current, { role: "api", agentId: "term_m2", title: "auth#2", task: "" }, at));
+    // The holder is done while its benchmate still works: the commission hasn't finished, so no PR is owed yet.
+    await store.mutate("run_ci", (current) => updateMember(current, "term_m1", { state: "done" }, at));
+    await followPrs();
+    vi.setSystemTime(T0 + 60 * 60_000);
+    await followPrs();
+    expect(store.member("term_m1")!.noPr).toBeUndefined();
+    expect(fake.toLead()).toEqual([]);
+    // Both done: the commission finished, and 30 minutes on its branch still has no PR.
+    await store.mutate("run_ci", (current) => updateMember(current, "term_m2", { state: "done" }, new Date().toISOString()));
+    await followPrs();
+    vi.setSystemTime(T0 + 91 * 60_000);
+    await followPrs();
+    expect(fake.toLead()).toHaveLength(1);
+    expect(fake.toLead()[0]).toContain("The commission has finished, and no PR shows up for its branch.");
+    expect(fake.toLead()[0]).toMatch(/No PR found for the commission's branch `member\/auth` in MRCORD\/app/);
   });
 });
 

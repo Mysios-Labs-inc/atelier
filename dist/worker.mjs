@@ -13681,7 +13681,8 @@ ${prompt}` };
       pr: member.pr ? { number: member.pr.number, url: member.pr.url, state: member.pr.state, verdict: member.pr.verdict } : null
     }));
     const question = lead.question ? maskQuestion(lead.question) : null;
-    const owesPr = (member) => !!member.noPr && (!member.pr || member.pr.state === "closed") && !retired.has(member.terminalId) && !member.worktree?.removedAt;
+    const reportedInRun = new Set((run2?.members ?? []).filter((member) => member.state === "done").map((member) => member.agentId));
+    const owesPr = (member) => !!member.worktree && !member.worktree.removedAt && !retired.has(member.terminalId) && (!member.pr || member.pr.state === "closed") && (!!member.noPr || reportedInRun.has(member.terminalId));
     const lifecycle = {
       pendingBrief: view.pendingBrief,
       run: run2,

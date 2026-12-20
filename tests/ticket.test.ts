@@ -151,6 +151,19 @@ describe("api.ticket", () => {
     expect((await api().ticket({ leadId: "lead1" }))!.measures).toMatchObject({ tokens: 1400, cost: 1.75 });
   });
 
+  it("is not ready while a worktree hand that reported has no PR yet, before the engine's sweep marks it", async () => {
+    // Seen live: the ticket read Ready with "no PR" for half a minute, between the hand's report and its PR.
+    await store.setLead(lead());
+    await store.setMember(hand({ worktree: { id: "wt", path: "/worktrees/api", name: "api-1", branch: "feat/api", base: "main" } }));
+    await store.create(finishedRun());
+    const ticket = (await api().ticket({ leadId: "lead1" }))!;
+    expect(ticket.stamp).not.toBe("ready");
+    expect(ticket.punches.find((punch) => punch.step === "ci")).toMatchObject({ state: "now", note: "1 hand reported with no PR yet" });
+    // Released after its work, the hand owes nothing.
+    await store.create(finishedRun({ id: "R2", createdAt: "2026-12-01T11:00:00.000Z", updatedAt: "2026-12-01T11:00:00.000Z", members: [{ ...finishedRun().members[0]!, retired: true }] }));
+    expect((await api().ticket({ leadId: "lead1" }))!.punches.find((punch) => punch.step === "ci")).toMatchObject({ state: "passed", note: "no PR" });
+  });
+
   it("shows no total when one session of the crew can't be read: part of the spend is not all of it", async () => {
     await store.setLead(lead({ agentSessionId: "s-lead" }));
     await store.setMember(hand({ agentSessionId: "s-hand-missing", worktree: { id: "wt", path: "/worktrees/api", name: "api-1", branch: "feat/api", base: "main" } }));

@@ -615,9 +615,12 @@ export function createApi(deps: ApiDeps) {
     }));
     // The ticket reaches browsers and the phone: the question is masked as the counter masks it.
     const question = lead.question ? maskQuestion(lead.question) : null;
-    // A hand owes its branch's PR when the engine found none after it reported (`noPr`), its PR (if any) was closed
-    // unmerged, and it still works on its worktree: released hands and removed worktrees owe nothing.
-    const owesPr = (member: MemberSession) => !!member.noPr && (!member.pr || member.pr.state === "closed") && !retired.has(member.terminalId) && !member.worktree?.removedAt;
+    // A hand owes its branch's PR once it reported (the run says done, or the engine already marked `noPr`), while it
+    // still works on a worktree and that branch has no open or merged PR: released hands and removed worktrees owe
+    // nothing. Not waiting for the engine's next sweep to set `noPr` keeps the ticket from reading Ready in between
+    // (seen live: Ready with "no PR" for half a minute before the PR showed).
+    const reportedInRun = new Set((run?.members ?? []).filter((member) => member.state === "done").map((member) => member.agentId));
+    const owesPr = (member: MemberSession) => !!member.worktree && !member.worktree.removedAt && !retired.has(member.terminalId) && (!member.pr || member.pr.state === "closed") && (!!member.noPr || reportedInRun.has(member.terminalId));
     const lifecycle = {
       pendingBrief: view.pendingBrief,
       run,

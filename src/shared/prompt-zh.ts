@@ -59,6 +59,14 @@ function commandUsage(): string[] {
   ];
 }
 
+/** 属于用户的决定：用 `ask` 提问，不要在聊天里问。 */
+function askRules(): string[] {
+  return [
+    "## 属于用户的决定",
+    `凡是该由用户决定的事（范围、取舍、难以撤销的操作），运行 \`${T.ask}\`，附上问题、2 到 5 个选项和你的推荐（\`recommended\`，你所选选项的位置），不要在普通聊天里直接问。用户在柜台上作答，所选结果会以 ${PLUGIN_MESSAGE_PREFIX} 开头的消息发到你的终端，内容是该选项的标签。同一时间只能有一个未回答的问题。问题未答时，不要猜答案，也不要当作某个选项已被选中：继续做不依赖它的工作，或结束你的回合。`,
+  ];
+}
+
 function modeRules(): string[] {
   return [
     "## 选择模式",
@@ -132,6 +140,8 @@ export function orchestratorPrompt(team: Team, source: string): string {
     `团队来自 ${source}。`,
     "",
     ...commandUsage(),
+    "",
+    ...askRules(),
     "",
     "## 团队",
     ...teamTable(team),

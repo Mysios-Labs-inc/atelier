@@ -326,3 +326,81 @@ describe("ending a session", () => {
     expect((await api.session({ terminalId: "lead1" }))!.worktrees).toEqual([]);
   });
 });
+
+
+describe("ask", () => {
+  const options = [{ label: "Split it in two PRs", detail: "Smaller reviews" }, { label: "One PR" }];
+  const ask = (input: Record<string, unknown>, terminalId = "lead1") => shim("ask", { question: "How should the migration ship?", options, ...input }, terminalId);
+
+  it("stores the question for the master and tells the foreman where the answer comes from", async () => {
+    const reply = await ask({ recommended: 1 });
+    expect(reply.isError).toBe(false);
+    expect(reply.text).toContain("[atelier]");
+    expect(reply.text).toContain("do not guess");
+    expect(store.lead("lead1")!.question).toMatchObject({
+      text: "How should the migration ship?",
+      options: [{ label: "Split it in two PRs", detail: "Smaller reviews" }, { label: "One PR", detail: null }],
+      recommended: 1,
+    });
+    expect(store.lead("lead1")!.question!.id).toMatch(/^[0-9a-f]{8}$/);
+  });
+
+  it("works in every mode, also when the session does no collaboration", async () => {
+    for (const mode of ["auto", "team", "delegation", "none"] as const) {
+      await store.patchLead("lead1", { mode, question: null });
+      expect((await ask({})).isError).toBe(false);
+    }
+  });
+
+  it("refuses a second question while one is open, quotes it, and keeps the first untouched", async () => {
+    expect((await ask({})).isError).toBe(false);
+    const first = store.lead("lead1")!.question!;
+    const second = await ask({ question: "A different thing?" });
+    expect(second.isError).toBe(true);
+    expect(second.text).toContain("How should the migration ship?");
+    expect(second.text).toContain("Split it in two PRs / One PR");
+    expect(second.text).toMatch(/cannot be withdrawn or replaced/);
+    expect(store.lead("lead1")!.question).toEqual(first);
+    // Two asks at the same moment open one question, not two.
+    await store.patchLead("lead1", { question: null });
+    const both = await Promise.all([ask({ question: "One?" }), ask({ question: "Two?" })]);
+    expect(both.map((reply) => reply.isError).sort()).toEqual([false, true]);
+  });
+
+  it("gives the foreman a clear reason for each way the question can be wrong, and stores nothing", async () => {
+    const wrong: [Record<string, unknown>, RegExp][] = [
+      [{ question: "   " }, /question must be 1 to 500 characters/],
+      [{ question: "x".repeat(501) }, /question must be 1 to 500 characters/],
+      [{ options: [{ label: "Only one" }] }, /2 to 5 entries/],
+      [{ options: ["a", "b", "c", "d", "e", "f"].map((label) => ({ label })) }, /2 to 5 entries/],
+      [{ options: [{ label: "A" }, { label: "" }] }, /options\[1\]\.label must be 1 to 80/],
+      [{ options: [{ label: "A" }, { label: "x".repeat(81) }] }, /options\[1\]\.label must be 1 to 80/],
+      [{ options: [{ label: "A" }, { label: "two\nlines" }] }, /options\[1\]\.label must be one line/],
+      [{ options: [{ label: "Same" }, { label: "same " }] }, /repeats another option/],
+      [{ options: [{ label: "A" }, { label: "B", detail: "x".repeat(201) }] }, /options\[1\]\.detail must be at most 200/],
+      [{ recommended: 2 }, /recommended must be a position from 0 to 1/],
+      [{ recommended: -1 }, /recommended must be a position from 0 to 1/],
+    ];
+    for (const [patch, message] of wrong) {
+      const reply = await ask(patch);
+      expect(reply.isError, JSON.stringify(patch).slice(0, 60)).toBe(true);
+      expect(reply.text).toMatch(message);
+    }
+    expect(store.lead("lead1")!.question ?? null).toBeNull();
+    // The limits themselves are fine.
+    expect((await ask({ question: "x".repeat(500), options: [{ label: "x".repeat(80), detail: "d".repeat(200) }, { label: "B" }], recommended: 0 })).isError).toBe(false);
+  });
+
+  it("survives a worker restart", async () => {
+    await ask({ recommended: 0 });
+    const saved = store.lead("lead1")!.question;
+    const again = new Store(join(root, ".data"));
+    await again.load();
+    expect(again.lead("lead1")!.question).toEqual(saved);
+  });
+
+  it("is a lead's command only", async () => {
+    const reply = await ask({}, "stranger");
+    expect(reply.isError).toBe(true);
+  });
+});

@@ -2,6 +2,7 @@
 // work against the cap, and the measures of docs/ATELIER.md. The worker builds it (api.ts board()); the counter (the
 // panel's Counter tab and the browser counter) and `atelier board` show it. Everything here is pure, so it is tested on its own.
 import type { PromptLanguage } from "./modes";
+import type { Question } from "./ticket";
 import type { LeadView } from "./views";
 
 /** What the board shows first: at most this many items wait on the master at once. */
@@ -32,8 +33,8 @@ export type LedgerEntry =
   | { kind: "merged"; at: string; repo: string; pr: number; sha: string; project: string; runId: string | null };
 
 /** Why something waits on the master, most urgent first. */
-export type WaitKind = "permission" | "brief" | "ci" | "merge";
-const WAIT_ORDER: Record<WaitKind, number> = { permission: 0, brief: 1, ci: 2, merge: 3 };
+export type WaitKind = "permission" | "question" | "brief" | "ci" | "merge";
+const WAIT_ORDER: Record<WaitKind, number> = { permission: 0, question: 1, brief: 2, ci: 3, merge: 4 };
 
 export interface WaitItem {
   kind: WaitKind;
@@ -62,6 +63,9 @@ export interface WaitItem {
    *  `truncated`: the lines end the details with "… N more rows", so the master has not seen the whole call and Allow is
    *  refused. */
   prompt: { lines: string[]; truncated: boolean } | null;
+  /** For "question": what the foreman asked with `atelier-team ask`. Agent-written text like `prompt`, masked of secrets
+   *  by the worker before it gets here. Null for every other kind. */
+  question: Question | null;
   url: string | null;
   /** Since when it waits: the oldest first within a kind. */
   since: string;
@@ -124,6 +128,8 @@ export interface BoardView {
 export interface BoardLead {
   view: LeadView;
   project: string;
+  /** The lead's open question, already masked; null when none is open. */
+  question: Question | null;
 }
 
 /** Agent states in which it waits for a person: a permission prompt or a question. */
@@ -139,15 +145,16 @@ const commissionOf = (view: LeadView) => redactPaths(view.run?.title ?? view.tea
  */
 export function waitingItems(leads: readonly BoardLead[], readySince: ReadonlyMap<string, string> = new Map(), prompts: ReadonlyMap<string, { lines: string[]; truncated: boolean }> = new Map(), stoppedSince: ReadonlyMap<string, string> = new Map()): WaitItem[] {
   const items: WaitItem[] = [];
-  for (const { view, project } of leads) {
+  for (const { view, project, question } of leads) {
     if (view.ended) continue;
-    const base = { leadId: view.terminalId, project, commission: commissionOf(view), who: null, pr: null, brief: null, ci: null, detail: null, url: null, prompt: null };
+    const base = { leadId: view.terminalId, project, commission: commissionOf(view), who: null, pr: null, brief: null, ci: null, detail: null, url: null, prompt: null, question: null };
     const updated = view.run?.updatedAt ?? view.createdAt;
     // An agent waits from when it stopped (`stoppedSince`, from Orca's status), not from the run's last change.
     if (NEEDS_PERSON[view.state]) items.push({ ...base, kind: "permission", terminalId: view.terminalId, prompt: prompts.get(view.terminalId) ?? null, since: stoppedSince.get(view.terminalId) ?? updated });
     for (const member of view.members) {
       if (NEEDS_PERSON[member.state]) items.push({ ...base, kind: "permission", terminalId: member.terminalId, who: member.title, prompt: prompts.get(member.terminalId) ?? null, since: stoppedSince.get(member.terminalId) ?? updated });
     }
+    if (question) items.push({ ...base, kind: "question", terminalId: view.terminalId, question, since: question.at });
     if (view.pendingBrief && !view.pendingBrief.confirmed) items.push({ ...base, kind: "brief", terminalId: view.terminalId, brief: view.pendingBrief.brief.title, since: view.pendingBrief.at });
     for (const member of view.run?.members ?? []) {
       const pr = member.pr;
@@ -169,6 +176,8 @@ export function waitTitle(item: WaitItem, lang: PromptLanguage): string {
   switch (item.kind) {
     case "permission":
       return item.who ? (zh ? `${item.who} 在等你` : `${item.who} waits for you`) : zh ? "协调器在等你" : "The foreman waits for you";
+    case "question":
+      return zh ? "协调器有问题要你决定" : "The foreman asks you to decide";
     case "brief":
       return zh ? `确认需求简报：${item.brief}` : `Confirm the brief: ${item.brief}`;
     case "ci":

@@ -8,6 +8,7 @@ import { initCollaboration } from "../src/worker/collab";
 import { answerKeys, maskSecrets, recognizePrompt } from "../src/worker/permission-prompt";
 import { Store, type LeadSession } from "../src/worker/store";
 import { checkTeam } from "../src/shared/team";
+import type { Question } from "../src/shared/ticket";
 import afterAllow from "./fixtures/omp-after-allow.json";
 import bashPrompt from "./fixtures/omp-allow-tool-bash.json";
 import writePrompt from "./fixtures/omp-allow-tool-write.json";
@@ -120,6 +121,8 @@ function api() {
       return accept;
     },
     focusTerminal: async () => focusable,
+    listWorkspaces: async () => [],
+    probeState: async () => null,
     noteWorking: (terminalId: string) => states.set(terminalId, "working"),
     orca: { log: () => undefined, host: { call: async () => { throw new Error("no host"); } } },
   } as unknown as OrcaAdapter;
@@ -409,5 +412,105 @@ describe("masking secrets in a prompt shown on the counter", () => {
   it("masks a secret inside a recognized prompt", () => {
     const withToken = bash.map((line) => line.replace("git log -1 --oneline", "gh api -H 'Authorization: token ghp_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' /user"));
     expect(recognizePrompt("omp", withToken)?.lines.join("\n")).not.toContain("ghp_");
+  });
+});
+
+
+describe("answering a foreman's question from the counter", () => {
+  const question = (patch: Partial<Question> = {}): Question => ({
+    id: "q1", text: "Ship the migration with the release or after it?", options: [{ label: "With the release", detail: "One deploy" }, { label: "After it", detail: null }, { label: "Skip: it is not needed", detail: null }], recommended: 0, at: new Date().toISOString(), ...patch,
+  });
+  const ask = async (patch: Partial<Question> = {}) => {
+    await store.patchLead("lead1", { question: question(patch) });
+    // The foreman has ended its turn: it is not on a permission.
+    states.set("lead1", "done");
+    screens.set("lead1", []);
+  };
+
+  it("sends the option's label word for word, with the question cut to 120 characters, and closes the question", async () => {
+    await ask({ text: `${"Which way?  ".repeat(8)}\nAnd then what?`.padEnd(200, "x") });
+    const worker = api();
+    expect(await worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 2 })).toEqual({ ok: true });
+    expect(said).toHaveLength(1);
+    const text = said[0]!.text;
+    expect(said[0]!.terminalId).toBe("lead1");
+    expect(text).toMatch(/^\[atelier\] The master answered your question "Which way\? Which way\?/);
+    expect(text).not.toMatch(/[\n\t]/);
+    expect(text.endsWith('…": Skip: it is not needed')).toBe(true);
+    const echoed = text.slice(text.indexOf('"') + 1, text.indexOf('…": ') + 1);
+    expect(echoed.length).toBe(120);
+    expect(store.lead("lead1")!.question).toBeNull();
+  });
+
+  it("keeps a short question whole and double spaces in a label as they are", async () => {
+    await ask({ options: [{ label: "Yes,  both", detail: null }, { label: "No", detail: null }] });
+    expect(await api().answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: true });
+    expect(said[0]!.text).toBe('[atelier] The master answered your question "Ship the migration with the release or after it?": Yes,  both');
+  });
+
+  it("refuses a second answer, an answer to a replaced question, and an option out of range, and sends nothing for them", async () => {
+    await ask();
+    const worker = api();
+    expect(await worker.answerQuestion({ terminalId: "lead1", questionId: "q0", option: 0 })).toEqual({ ok: false, error: "That question was already answered or replaced." });
+    for (const option of [3, -1, 1.5, Number.NaN]) expect(await worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option })).toMatchObject({ ok: false });
+    expect(said).toEqual([]);
+    expect(store.lead("lead1")!.question?.id).toBe("q1");
+    expect(await worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 1 })).toEqual({ ok: true });
+    expect(await worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "That question was already answered or replaced." });
+    expect(said).toHaveLength(1);
+  });
+
+  it("delivers one answer when two clicks arrive together", async () => {
+    await ask();
+    const worker = api();
+    const [first, second] = await Promise.all([
+      worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 }),
+      worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 1 }),
+    ]);
+    expect([first.ok, second.ok]).toEqual([true, false]);
+    expect(said.map((entry) => entry.text.endsWith(": With the release"))).toEqual([true]);
+  });
+
+  it("refuses a lead that is unknown or ended", async () => {
+    await ask();
+    const worker = api();
+    expect(await worker.answerQuestion({ terminalId: "nobody", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "That session is gone." });
+    await store.patchLead("lead1", { endedAt: new Date().toISOString() });
+    expect(await worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "That session is gone." });
+    expect(said).toEqual([]);
+  });
+
+  it("keeps the question open and says why when the terminal did not take the message, then answers on the next try", async () => {
+    await ask();
+    const worker = api();
+    accept = false;
+    expect(await worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toMatchObject({ ok: false, error: expect.stringContaining("Orca did not take the message") });
+    expect(store.lead("lead1")!.question?.id).toBe("q1");
+    accept = true;
+    expect(await worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: true });
+    expect(store.lead("lead1")!.question).toBeNull();
+  });
+
+  it("does not type into a foreman that waits on a permission, and keeps the question", async () => {
+    await ask();
+    states.set("lead1", "blocked");
+    expect(await api().answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "The foreman waits on a permission; answer it first." });
+    expect(said).toEqual([]);
+    expect(store.lead("lead1")!.question?.id).toBe("q1");
+  });
+
+  it("puts the question on the board masked of secrets, and drops it once answered", async () => {
+    await ask({ text: "Use token sk-abcdefghijklmnopqrstuvwxyz123456 for the deploy?", options: [{ label: "Yes: Authorization: Bearer abcdefghijklmnop1234", detail: "api_key=hunter2hunter2" }, { label: "No", detail: null }] });
+    for (const row of agents.values()) Object.assign(row, { stateStartedAt: Date.now() });
+    const worker = api();
+    const waiting = (await worker.board()).waiting.filter((item) => item.kind === "question");
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]).toMatchObject({ leadId: "lead1", terminalId: "lead1" });
+    const shown = JSON.stringify(waiting[0]!.question);
+    for (const secret of ["sk-abcdefghijklmnopqrstuvwxyz123456", "abcdefghijklmnop1234", "hunter2hunter2"]) expect(shown).not.toContain(secret);
+    expect(waiting[0]!.question!.options).toHaveLength(2);
+    expect(store.lead("lead1")!.question!.text).toContain("sk-abcdefghijklmnopqrstuvwxyz123456");
+    await worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 1 });
+    expect((await worker.board()).waiting.filter((item) => item.kind === "question")).toEqual([]);
   });
 });

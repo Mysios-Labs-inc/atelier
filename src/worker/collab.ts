@@ -16,7 +16,9 @@ import { allowsMode, effectiveMode, isPromptLanguage, LEAD_TOOLS, MEMBER_TOOLS, 
 import type { RoleNote } from "../shared/prompt";
 import { promptsFor } from "../shared/prompts";
 import type { ShimRequest, ShimResponse } from "../shared/ipc";
+import type { Question } from "../shared/ticket";
 import { parseTeam, runtimeLabel, type Team } from "../shared/team";
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { isChatHandle, resolvePiModel, surfaceOf, type Surface } from "../shared/agents";
@@ -2623,13 +2625,64 @@ function buildTools(lang: PromptLanguage): { lead: ToolDef[]; member: ToolDef[] 
     },
   });
 
+  const askTool = defineTool({
+    name: L.ask,
+    title: tr("Ask the master", "向用户提问"),
+    description: tr(
+      "Put one decision to the master (the person you work for) as a question with 2 to 5 options and, if you have one, your recommendation. Use it for anything that is theirs to decide: scope, a tradeoff, anything hard to undo. It shows on their counter; their click comes back to you in your terminal as a message starting [atelier] with the option's label word for word. Works in every mode. One question at a time, and an open one cannot be withdrawn or replaced: keep working on what does not depend on it, and do not guess the answer.",
+      "把一个决定交给用户（你为之工作的人）：一个问题，2 到 5 个选项，有的话附上你的推荐。凡是该由用户决定的事都用它：范围、取舍、难以撤销的操作。问题会出现在用户的柜台上；用户点选后，你会在终端里收到以 [atelier] 开头的消息，内容是所选选项的标签原文。所有模式都可用。一次只能有一个问题，已打开的问题不能撤回或替换：继续做不依赖它的工作，不要猜答案。",
+    ),
+    input: z.object({
+      question: z.string().describe(tr("The decision, in one to a few sentences (1 to 500 characters)", "要决定的事，一到几句话（1 到 500 个字符）")),
+      options: z.array(z.object({
+        label: z.string().describe(tr("The answer, one line (1 to 80 characters), unique among the options; it comes back to you word for word", "答案，一行（1 到 80 个字符），选项之间不能重复；会原文返回给你")),
+        detail: z.string().optional().describe(tr("What choosing it means (up to 200 characters)", "选它意味着什么（最多 200 个字符）")),
+      })).describe(tr("2 to 5 options", "2 到 5 个选项")),
+      recommended: z.number().int().optional().describe(tr("The position of your recommended option, counted from 0", "你推荐的选项的位置，从 0 开始")),
+    }),
+    async execute({ question, options, recommended }, { agent }) {
+      await store.load();
+      const lead = store.lead(agent.id);
+      if (!lead) return fail(tr("This terminal is not an agent team's lead.", "这个终端不是智能体团队的协调器。"));
+      const text = question.trim();
+      if (!text || text.length > 500) return fail(tr(`question must be 1 to 500 characters (it has ${text.length}).`, `question 必须是 1 到 500 个字符（现在是 ${text.length} 个）。`));
+      if (options.length < 2 || options.length > 5) return fail(tr(`options must have 2 to 5 entries (it has ${options.length}). Give the master real choices, not a yes/no that hides the tradeoff.`, `options 必须有 2 到 5 项（现在是 ${options.length} 项）。请给用户真正的选择。`));
+      const seen = new Set<string>();
+      const clean: Question["options"] = [];
+      for (const [index, option] of options.entries()) {
+        const label = option.label.trim();
+        const detail = option.detail?.trim() || null;
+        const at = `options[${index}]`;
+        if (!label || label.length > 80) return fail(tr(`${at}.label must be 1 to 80 characters (it has ${label.length}).`, `${at}.label 必须是 1 到 80 个字符（现在是 ${label.length} 个）。`));
+        if (/[\u0000-\u001f\u007f]/.test(label)) return fail(tr(`${at}.label must be one line, without line breaks or control characters: it is typed back to you as it is.`, `${at}.label 必须是一行，不能有换行或控制字符：它会原样发回给你。`));
+        if (seen.has(key(label))) return fail(tr(`${at}.label "${label}" repeats another option (labels are compared without case). Give each option its own label.`, `${at}.label「${label}」与另一个选项重复（比较时不分大小写）。每个选项要有自己的标签。`));
+        seen.add(key(label));
+        if (detail && detail.length > 200) return fail(tr(`${at}.detail must be at most 200 characters (it has ${detail.length}).`, `${at}.detail 最多 200 个字符（现在是 ${detail.length} 个）。`));
+        clean.push({ label, detail });
+      }
+      if (recommended !== undefined && (recommended < 0 || recommended >= clean.length)) return fail(tr(`recommended must be a position from 0 to ${clean.length - 1}, counted in options (it is ${recommended}).`, `recommended 必须是 0 到 ${clean.length - 1} 之间的位置，按 options 计（现在是 ${recommended}）。`));
+      const asked: Question = { id: randomBytes(4).toString("hex"), text, options: clean, recommended: recommended ?? null, at: now() };
+      const open = await store.openQuestion(agent.id, asked);
+      if (open) {
+        return fail(tr(
+          `A question is already open and the master may be reading it: "${open.text}" Options: ${open.options.map((option) => option.label).join(" / ")}. It cannot be withdrawn or replaced in this version; its answer will arrive in your terminal as a message starting ${PLUGIN_MESSAGE_PREFIX}. Keep working on what does not depend on it, and ask the next question after the answer.`,
+          `已有一个未回答的问题，用户可能正在看：「${open.text}」选项：${open.options.map((option) => option.label).join(" / ")}。这个版本里问题不能撤回或替换；回答会以 ${PLUGIN_MESSAGE_PREFIX} 开头的消息发到你的终端。先做不依赖它的工作，等回答后再提下一个问题。`,
+        ));
+      }
+      return ok(tr(
+        `Question put to the master. It waits on their counter. The answer arrives in your terminal as a message starting ${PLUGIN_MESSAGE_PREFIX}, with the chosen option's label. Keep working on what does not depend on it; do not guess the answer or act as if one option were chosen.`,
+        `问题已交给用户，显示在用户的柜台上。回答会以 ${PLUGIN_MESSAGE_PREFIX} 开头的消息发到你的终端，内容是所选选项的标签。继续做不依赖它的工作；不要猜答案，也不要当作某个选项已被选中。`,
+      ), { questionId: asked.id });
+    },
+  });
+
   // Changes a tool makes are the lead's or the calling member's in the data flow.
   const as = (tool: ToolDef, actorOf: (agentId: string) => FlowParty): ToolDef => ({
     ...tool,
     execute: (input, context) => asActor(actorOf(context.agent.id), () => Promise.resolve(tool.execute(input, context))),
   });
   return {
-    lead: [statusTool, roleTool, delegateTool, briefTool, kickoffTool, tasksTool, broadcastTool, sendTool, waitTool, boardTool, closeTool, releaseTool].map((tool) => as(tool, () => "lead")),
+    lead: [statusTool, roleTool, delegateTool, briefTool, kickoffTool, tasksTool, broadcastTool, sendTool, waitTool, boardTool, closeTool, releaseTool, askTool].map((tool) => as(tool, () => "lead")),
     member: [readTool, taskTool, postTool, claimTool, reportTool].map((tool) => as(tool, (agentId) => agentId)),
   };
 }

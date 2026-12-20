@@ -18,6 +18,7 @@
 // Enter takes the highlighted option and Esc denies. The first option is "Approve" (or "Approve Once" when the prompt
 // also offers to remember a folder or target), and Enter on anything else would grant more than this one call.
 import { redactPaths } from "../shared/board";
+import type { Question } from "../shared/ticket";
 
 /** How many rows from the bottom of the screen are looked at: the prompt is always at the bottom. */
 const SCREEN_TAIL = 40;
@@ -84,6 +85,15 @@ const SECRETS: [RegExp, string][] = [
 
 export function maskSecrets(text: string): string {
   return SECRETS.reduce((masked, [pattern, replacement]) => masked.replace(pattern, replacement), text);
+}
+
+/** A foreman's question for the browser counter: agent-written text, so secrets in it are masked like a prompt's. */
+export function maskQuestion(question: Question): Question {
+  return {
+    ...question,
+    text: maskSecrets(question.text),
+    options: question.options.map((option) => ({ label: maskSecrets(option.label), detail: option.detail === null ? null : maskSecrets(option.detail) })),
+  };
 }
 
 /** The label a one-call approval has: "Approve", or "Approve Once" beside the options that remember more. */

@@ -14,6 +14,7 @@ const item = (patch: Partial<WaitItem>): WaitItem => ({
   ci: null,
   detail: null,
   prompt: null,
+  question: null,
   url: null,
   since: "2026-12-01T10:00:00.000Z",
   ...patch,

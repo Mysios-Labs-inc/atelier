@@ -46,8 +46,9 @@ Orca shows what the plugin is granted and the command to approve it. The engine 
 - **Caps hands across commissions:** at most `maxHands` members work at once over every open session
   (Settings → Plugins → Atelier, default 4). A lead that would go over is told to wait.
 - **The counter:** what waits on you across every commission (five first), answered where it shows:
-  allow or deny an omp permission prompt the engine recognizes on screen, confirm a brief, write to a
-  foreman, end a commission behind a confirm. Above it the shop strip (hands against the cap, waits,
+  allow or deny an omp permission prompt the engine recognizes on screen, answer a foreman's question
+  (`atelier-team ask`: a question with 2 to 5 options), confirm a brief, write to a foreman, end a
+  commission behind a confirm. Above it the shop strip (hands against the cap, waits,
   red CI now, commissions, merges this week); beside it the commissions by project and the week's
   measures. In the panel's Counter tab, full screen in an Orca tab ("Atelier: Open full screen") or any
   browser on this machine (`atelier board --browser`), and as text (`atelier board`). See

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DECIDE_NOW, handsAtWork, lanesOf, maxHandsOf, metricsOf, readySinceOf, revertedBy, waitingItems, waitTitle, type BoardLead, type LedgerEntry } from "../src/shared/board";
 import type { PrCiView } from "../src/shared/ci";
+import type { Question } from "../src/shared/ticket";
 import type { LeadView } from "../src/shared/views";
 import { appendLedger, ledgerFromRuns, readLedger, seedLedger } from "../src/worker/ledger";
 import type { RunEvent } from "../src/shared/flow";
@@ -30,7 +31,7 @@ function lead(id: string, over: Partial<LeadView> = {}, members: RunMember[] = [
   };
 }
 
-const on = (view: LeadView, project = "web"): BoardLead => ({ view, project });
+const on = (view: LeadView, project = "web", question: Question | null = null): BoardLead => ({ view, project, question });
 
 describe("what waits on the master", () => {
   it("puts an agent stopped for a person first, then a brief, CI it can't fix, and green PRs, oldest first within each", () => {
@@ -45,6 +46,24 @@ describe("what waits on the master", () => {
     expect(items.find((item) => item.pr === 5)!.since).toBe(ago(90));
     expect(waitTitle(items[0]!, "en")).toBe("The foreman waits for you");
     expect(waitTitle(items[1]!, "zh")).toBe("确认需求简报：Dark mode");
+  });
+
+  it("puts a foreman's open question after permissions and before briefs, dated from when it was asked, and one per lead", () => {
+    const asked = (id: string, minutes: number): Question => ({ id, text: "Ship it now?", options: [{ label: "Now", detail: null }, { label: "Later", detail: "After the freeze" }], recommended: 1, at: ago(minutes) });
+    const brief = { brief: { title: "Dark mode", goal: "g", requirements: [], acceptance: [], constraints: [], outOfScope: [] }, roles: [], rounds: 1, planApproval: false, tasks: [], at: ago(300), confirmed: false };
+    const leads = [
+      on(lead("L1", { pendingBrief: brief })),
+      on(lead("L2"), "web", asked("q2", 10)),
+      on(lead("L3", { state: "blocked" })),
+      on(lead("L4"), "web", asked("q4", 50)),
+      on(lead("L5", { ended: true }), "web", asked("q5", 90)),
+    ];
+    const items = waitingItems(leads);
+    expect(items.map((item) => `${item.kind}:${item.leadId}`)).toEqual(["permission:L3", "question:L4", "question:L2", "brief:L1"]);
+    const second = items.find((item) => item.leadId === "L2")!;
+    expect(second).toMatchObject({ terminalId: "L2", since: ago(10), question: { id: "q2", recommended: 1 }, prompt: null });
+    expect(items.filter((item) => item.kind !== "question").every((item) => item.question === null)).toBe(true);
+    expect(waitTitle(second, "en")).toBe("The foreman asks you to decide");
   });
 
   it("carries the recognized prompt on a permission item only, null when the screen was not recognized", () => {

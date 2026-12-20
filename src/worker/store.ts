@@ -404,6 +404,33 @@ export class Store {
   setPendingBrief(leadTerminalId: string, brief: LeadSession["brief"]): Promise<void> {
     return this.patchLead(leadTerminalId, { brief });
   }
+
+  /**
+   * Opens a question for the master unless one is already open. Returns the open one when it refused. The check and the
+   * write are one change in the index queue, so two asks at once can't both open.
+   */
+  async openQuestion(leadTerminalId: string, question: Question): Promise<Question | null> {
+    let open = null as Question | null;
+    await this.updateIndex((index) => {
+      const lead = index.leads[leadTerminalId];
+      if (!lead) return false;
+      if (lead.question) {
+        open = lead.question;
+        return false;
+      }
+      index.leads[leadTerminalId] = { ...lead, question };
+    });
+    return open;
+  }
+
+  /** Closes the lead's question, only when it is still the one with this id. */
+  async closeQuestion(leadTerminalId: string, questionId: string): Promise<void> {
+    await this.updateIndex((index) => {
+      const lead = index.leads[leadTerminalId];
+      if (!lead?.question || lead.question.id !== questionId) return false;
+      index.leads[leadTerminalId] = { ...lead, question: null };
+    });
+  }
 }
 
 export const newLaunchId = () => `L${Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, "0").toUpperCase()}`;

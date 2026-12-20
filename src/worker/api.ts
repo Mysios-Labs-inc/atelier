@@ -15,7 +15,7 @@ import { mergedReverts } from "./gh";
 import { readLedger } from "./ledger";
 import { ompUsage } from "./transcripts";
 import { answerKeys, recognizePrompt } from "./permission-prompt";
-import type { OrcaAdapter } from "./adapter";
+import type { OrcaAdapter, WorkspaceRow } from "./adapter";
 import { surfaceOf, type Surface } from "../shared/agents";
 import { LaunchRefused } from "./adapter";
 import { advance, endLeadSession, resolveModel } from "./collab";
@@ -233,6 +233,12 @@ export function createApi(deps: ApiDeps) {
   let probeCache = new Map<string, string | null>();
   const liveState = (terminalId: string) => adapter.stateOf(terminalId) ?? probeCache.get(terminalId) ?? null;
 
+  /** The workspace Orca shows, as a row of `workspace.list` and its path: its id is the row's, or `<repo>::<path>`. */
+  function focusedOf(focusedId: string | null, workspaces: readonly WorkspaceRow[]): { row: WorkspaceRow | undefined; path: string | null } {
+    const row = focusedId ? workspaces.find((entry) => entry.id === focusedId || focusedId.endsWith(`::${entry.path}`)) : undefined;
+    return { row, path: row?.path ?? (focusedId?.includes("::") ? focusedId.slice(focusedId.indexOf("::") + 2) : null) };
+  }
+
   async function state(): Promise<AppState> {
     await store.load();
     const settings = await deps.settings();
@@ -241,8 +247,7 @@ export function createApi(deps: ApiDeps) {
     const workspaces = await adapter.listWorkspaces().catch(() => []);
     await refreshStates(workspaces).catch(() => undefined);
     await probeStates().catch(() => undefined);
-    const focusedRow = focusedId ? workspaces.find((row) => row.id === focusedId || focusedId.endsWith(`::${row.path}`)) : undefined;
-    const focusedPath = focusedRow?.path ?? (focusedId?.includes("::") ? focusedId.slice(focusedId.indexOf("::") + 2) : null);
+    const { row: focusedRow, path: focusedPath } = focusedOf(focusedId, workspaces);
     const projectList = await projects();
     const focusedProject = projectList.find((project) => project.id === focusedRow?.projectId) ?? projectList.find((project) => focusedPath === project.path);
     const agents = focusedId ? await adapter.listAgents(focusedId) : [];
@@ -488,8 +493,14 @@ export function createApi(deps: ApiDeps) {
   async function openFullScreen(): Promise<{ ok: boolean; url?: string; error?: string }> {
     const url = deps.browser?.url();
     if (!url) return { ok: false, error: browserMissing() };
+    // The CLI resolves `--worktree active` through the caller's folder, and the worker runs in the plugin's own folder,
+    // which no workspace contains (seen live: "No Orca workspace contains the current directory"). So the tab goes to
+    // the workspace Orca shows now, named by its path as the other CLI calls here name workspaces.
+    const focusedId = (await adapter.focusedWorkspace().catch(() => null))?.workspaceId ?? null;
+    const { path } = focusedOf(focusedId, focusedId ? await adapter.listWorkspaces().catch(() => []) : []);
+    if (!path) return { ok: false, url, error: "Open a workspace in Orca first: the counter opens as a tab of the workspace you are in." };
     try {
-      await adapter.runCli(["tab", "create", "--url", url, "--worktree", "active", "--focus"], 30_000);
+      await adapter.runCli(["tab", "create", "--url", url, "--worktree", `path:${path}`, "--focus"], 30_000);
       return { ok: true, url };
     } catch (error) {
       return { ok: false, url, error: `The browser tab could not be opened: ${String(error)}` };

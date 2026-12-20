@@ -13046,6 +13046,10 @@ function createApi(deps) {
   }
   let probeCache = /* @__PURE__ */ new Map();
   const liveState = (terminalId) => adapter.stateOf(terminalId) ?? probeCache.get(terminalId) ?? null;
+  function focusedOf(focusedId, workspaces) {
+    const row = focusedId ? workspaces.find((entry) => entry.id === focusedId || focusedId.endsWith(`::${entry.path}`)) : void 0;
+    return { row, path: row?.path ?? (focusedId?.includes("::") ? focusedId.slice(focusedId.indexOf("::") + 2) : null) };
+  }
   async function state() {
     await store2.load();
     const settings = await deps.settings();
@@ -13054,8 +13058,7 @@ function createApi(deps) {
     const workspaces = await adapter.listWorkspaces().catch(() => []);
     await refreshStates(workspaces).catch(() => void 0);
     await probeStates().catch(() => void 0);
-    const focusedRow = focusedId ? workspaces.find((row) => row.id === focusedId || focusedId.endsWith(`::${row.path}`)) : void 0;
-    const focusedPath = focusedRow?.path ?? (focusedId?.includes("::") ? focusedId.slice(focusedId.indexOf("::") + 2) : null);
+    const { row: focusedRow, path: focusedPath } = focusedOf(focusedId, workspaces);
     const projectList = await projects();
     const focusedProject = projectList.find((project) => project.id === focusedRow?.projectId) ?? projectList.find((project) => focusedPath === project.path);
     const agents = focusedId ? await adapter.listAgents(focusedId) : [];
@@ -13263,8 +13266,11 @@ ${prompt}` };
   async function openFullScreen() {
     const url = deps.browser?.url();
     if (!url) return { ok: false, error: browserMissing() };
+    const focusedId = (await adapter.focusedWorkspace().catch(() => null))?.workspaceId ?? null;
+    const { path } = focusedOf(focusedId, focusedId ? await adapter.listWorkspaces().catch(() => []) : []);
+    if (!path) return { ok: false, url, error: "Open a workspace in Orca first: the counter opens as a tab of the workspace you are in." };
     try {
-      await adapter.runCli(["tab", "create", "--url", url, "--worktree", "active", "--focus"], 3e4);
+      await adapter.runCli(["tab", "create", "--url", url, "--worktree", `path:${path}`, "--focus"], 3e4);
       return { ok: true, url };
     } catch (error2) {
       return { ok: false, url, error: `The browser tab could not be opened: ${String(error2)}` };

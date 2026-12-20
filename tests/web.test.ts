@@ -204,16 +204,35 @@ describe("the full screen command", () => {
   const fullScreenApi = (adapter: OrcaAdapter, url: () => string | null) =>
     createApi({ adapter, store: null as never, settings: async () => ({ language: "auto", directive: true, defaultTeam: "", maxHands: 4 }), locale: () => "en", problems: () => [], browser: { url, open: async () => undefined } });
 
-  it("opens the counter in a tab of the current worktree, shown without switching to that worktree", async () => {
+  const focused = async () => ({ workspaceId: "repo-1::/work/web", branch: "main", displayName: "web", terminals: [] });
+  const listWorkspaces = async () => [{ id: "repo-1::/work/web", kind: "worktree", name: "web", path: "/work/web", branch: "main", hostId: "local" }];
+
+  it("opens the counter in a tab of the workspace Orca shows, named by its path, not by the worker's folder", async () => {
     const calls: string[][] = [];
-    const adapter = { runCli: async (args: string[]) => (calls.push(args), {}) } as unknown as OrcaAdapter;
+    const adapter = { focusedWorkspace: focused, listWorkspaces, runCli: async (args: string[]) => (calls.push(args), {}) } as unknown as OrcaAdapter;
     const api = fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter");
     expect(await api.openFullScreen()).toEqual({ ok: true, url: "http://127.0.0.1:9/token/counter" });
-    expect(calls).toEqual([["tab", "create", "--url", "http://127.0.0.1:9/token/counter", "--worktree", "active", "--focus"]]);
+    // `--worktree active` resolves through the caller's folder, and the worker's folder is in no workspace.
+    expect(calls).toEqual([["tab", "create", "--url", "http://127.0.0.1:9/token/counter", "--worktree", "path:/work/web", "--focus"]]);
+  });
+
+  it("finds the path in a `<repo>::<path>` id when workspace.list does not list it", async () => {
+    const calls: string[][] = [];
+    const adapter = { focusedWorkspace: async () => ({ workspaceId: "repo-2::/work/api", branch: "main", displayName: "api", terminals: [] }), listWorkspaces: async () => [], runCli: async (args: string[]) => (calls.push(args), {}) } as unknown as OrcaAdapter;
+    await fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter").openFullScreen();
+    expect(calls[0]).toContain("path:/work/api");
+  });
+
+  it("asks for a workspace when Orca shows none, and runs nothing", async () => {
+    const calls: string[][] = [];
+    const adapter = { focusedWorkspace: async () => null, listWorkspaces, runCli: async (args: string[]) => (calls.push(args), {}) } as unknown as OrcaAdapter;
+    const result = await fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter").openFullScreen();
+    expect(result).toMatchObject({ ok: false, error: "Open a workspace in Orca first: the counter opens as a tab of the workspace you are in." });
+    expect(calls).toEqual([]);
   });
 
   it("reports the address and the cause when the tab can't be created", async () => {
-    const adapter = { runCli: async () => { throw new Error("no desktop"); } } as unknown as OrcaAdapter;
+    const adapter = { focusedWorkspace: focused, listWorkspaces, runCli: async () => { throw new Error("no desktop"); } } as unknown as OrcaAdapter;
     const result = await fullScreenApi(adapter, () => "http://127.0.0.1:9/token/counter").openFullScreen();
     expect(result.ok).toBe(false);
     expect(result.url).toBe("http://127.0.0.1:9/token/counter");

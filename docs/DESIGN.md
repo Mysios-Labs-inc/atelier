@@ -6,7 +6,7 @@ Atelier is built in five layers. Each layer reuses an existing open tool where o
 ```
 ┌───────────────────────────────────────────────────────────────────────────────┐
 │ 5 REACH    always-on host · reaching the shop from a phone              later │
-│ 4 BOARD    what waits on the master: queue capped at 5, lanes by project,     │
+│ 4 COUNTER  what waits on the master: queue capped at 5, lanes by project,     │
 │            who is working, metrics                                            │
 │ 3 ENGINE   the commission lifecycle as an Orca plugin                         │
 │ 2 METHOD   how each step is done well: rubrics and skills for omp             │
@@ -54,7 +54,7 @@ skills are `atelier-commission`, `atelier-prove`, `atelier-review` and `atelier-
 ```
  @atelier <commission> + preset
    ├─ INTAKE   brief → master confirms
-   ├─ PLAN     pieces, data shape, dependencies; master-only decisions → board
+   ├─ PLAN     pieces, data shape, dependencies; master-only decisions → counter
    ├─ HANDS    one worktree each, launched with `--model @task`
    ├─ PROVE    checks that cover what each piece touched; the hand commits, reports evidence
    ├─ REVIEW   `@review` agents with the rubric; adversarial review for big pieces
@@ -63,7 +63,7 @@ skills are `atelier-commission`, `atelier-prove`, `atelier-review` and `atelier-
    └─ CLOSE    release terminals, prune worktrees, log metrics
 ```
 
-The engine records every commission in Orca orchestration (a run, its tasks, each hand's report), so
+The engine records every commission in Orca orchestration (an Orca run, its tasks, each hand's report), so
 any Orca board can show it.
 
 ### Several commissions at once
@@ -77,14 +77,14 @@ any Orca board can show it.
                                      · CI capacity
 ```
 
-Each commission has its own foreman. The board shows one queue across all of them, capped at five
+Each commission has its own foreman. The counter shows one queue across all of them, capped at five
 decisions, with lanes by project.
 
 ### The counter
 
 The engine builds it from what it already follows. It is one app in three sizes: the panel's
 **Counter** tab, full screen in an Orca browser tab ("Atelier: Open full screen") or any browser on
-this machine (`atelier board --browser`, at `/<token>/counter`), and text (`atelier board`). The
+this machine (`atelier counter --browser`, at `/<token>/counter`), and text (`atelier counter`). The
 remake of the whole interface is planned in [`proposals/ui-remake.html`](proposals/ui-remake.html).
 
 - **The shop strip**, always in view: hands at work against `maxHands` (those stopped on a permission
@@ -125,8 +125,8 @@ item appears.
 
 What the counter does not show yet:
 
-- A foreman's question put in plain chat (not with `atelier-team ask`) is on the board only while that
-  agent waits for an answer in Orca's terms; a decision asked at the end of a turn is read in the session.
+- A foreman's question put in plain chat (not with `atelier-team ask`) is on the counter only while that
+  agent waits for an answer in Orca's terms; a decision asked at the end of a turn is read in the foreman's chat.
 - Whether a local check could have caught a CI failure is not measured; the steps that fail most are the
   candidates for one.
 - Hotfixes after merge are not counted, only reverts.
@@ -141,7 +141,7 @@ anything hard to undo) instead of asking in chat, and not to guess while a quest
 
 - **One open question per foreman.** A second `ask` is refused with the open question quoted, because
   the master may be reading it. The foreman can't withdraw or replace a question in this version.
-- **Stored with the session** (`question` on the lead in `index.json`), so it survives a worker restart.
+- **Stored with the commission** (`question` on its foreman's entry in `index.json`), so it survives a worker restart.
 - **On the counter** it is a "question" item after permissions and before briefs, waiting since it was
   asked. Its text, labels and details go through the same secret masking as a permission prompt.
 - **Answering** (`api.answerQuestion`, which the browser and the phone may call) sends the foreman
@@ -160,16 +160,16 @@ and the ready item states the merge order.
 
 A preset is a commission kind: mode, foreman role, the pool of hands and their limits, and notes the
 foreman treats as hard rules. Presets are [Ensemble](https://github.com/DueGin/orca-ensemble) team
-files and name roles, not models.
+files (`.team.json`, stored as presets) and name roles, not models.
 
 | Preset | Mode | Foreman | Hands |
 |---|---|---|---|
-| [`fix`](../presets/fix.team.json) | delegation | `@plan` | `@task` |
-| [`feature`](../presets/feature.team.json) | delegation | `@plan` | `@task` |
-| [`epic`](../presets/epic.team.json) | delegation | `@plan` | `@task`, one per repo |
-| [`review`](../presets/review.team.json) | team | `@plan` | `@task` scout, `@review` lenses |
-| [`debug`](../presets/debug.team.json) | team | `@slow` | `@task` racing hypotheses |
-| [`chore`](../presets/chore.team.json) | delegation | `@task` | `@task` |
+| [`fix`](../presets/fix.team.json) | solo | `@plan` | `@task` |
+| [`feature`](../presets/feature.team.json) | solo | `@plan` | `@task` |
+| [`epic`](../presets/epic.team.json) | solo | `@plan` | `@task`, one per repo |
+| [`review`](../presets/review.team.json) | shared bench | `@plan` | `@task` scout, `@review` lenses |
+| [`debug`](../presets/debug.team.json) | shared bench | `@slow` | `@task` racing hypotheses |
+| [`chore`](../presets/chore.team.json) | solo | `@task` | `@task` |
 
 ## Roadmap
 
@@ -178,7 +178,7 @@ files and name roles, not models.
 | 0 | Rules, design, presets and role maps (this repository) — done | Docs and config |
 | 1 | Method: the `atelier` omp plugin with the commission, prove, review and correct skills and the reviewer agent — done | Markdown |
 | 2 | Engine: the Atelier Orca plugin (a fork of Ensemble) with shipped presets, a global cap on hands, no permission skipping, and prove and review steps — done; run live end to end on a GitHub repository through PR, CI and merge | Code |
-| 3 | Board: what waits on the master (five first), hands against the cap, commissions in lanes by project, and the measures, in the engine's panel, the browser and `atelier board` | Code |
+| 3 | Counter: what waits on the master (five first), hands against the cap, commissions in lanes by project, and the measures, in the engine's panel, the browser and `atelier counter` | Code |
 | 4 | Reach: an always-on host and phone access — done: the guide ([`REACH.md`](REACH.md)) and `scripts/check-host.sh`, verified on a desk Mac with the phone through Orca's relay | Setup |
 
 Phases 0 and 1 deliver most of the value without any plugin code.

@@ -19,7 +19,7 @@ omp supports.
 | [`docs/ATELIER.md`](docs/ATELIER.md) | The house rules: roles, the eight rules, how a commission flows, what to measure |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | The design: five layers, the commission lifecycle, running several commissions at once, the roadmap |
 | [`docs/REACH.md`](docs/REACH.md) | An always-on host and your phone: `orca serve` as a service on Tailscale, and `scripts/check-host.sh` |
-| [`presets/`](presets/) | Commission presets (fix, feature, epic, review, debug, chore) as Ensemble team files |
+| [`presets/`](presets/) | Commission presets (fix, feature, epic, review, debug, chore) as `.team.json` files that become stored presets on first start |
 | [`config/`](config/) | Example omp role maps: Claude only, and Anthropic → Codex → Grok |
 | [`plugins/atelier/`](plugins/atelier/) | The omp plugin: skills and a reviewer agent for each step of a commission |
 | `orca-plugin.json`, [`src/`](src/), [`dist/`](dist/) | The engine: the Atelier Orca plugin that runs commissions (a fork of Ensemble) |
@@ -36,22 +36,22 @@ Orca shows what the plugin is granted and the command to approve it. The engine 
 - **Named Atelier:** start a commission from the Atelier panel, with `@atelier` as the first line of a
   new agent's prompt, or from any shell with the `atelier` command (Command palette → "Atelier:
   Install the atelier command"). Agents reach it through `atelier-team`. `@team` no longer starts a
-  lead. It uses its own plugin id, state folder and socket, but running it next to Ensemble is
+  commission. It uses its own plugin id, state folder and socket, but running it next to Ensemble is
   untested: both hook agent launches, so disable one while you try the other.
-- **Never skips permissions:** members keep the permission mode Orca launches them with (Settings →
-  Agents). Ensemble ran terminal members with full access.
+- **Never skips permissions:** hands keep the permission mode Orca launches them with (Settings →
+  Agents). Ensemble ran terminal hands with full access.
 - **Ships the presets:** each preset in `presets/` is added once, on the first start that finds it; a
   preset you delete stays deleted, and a preset of the same name you already have is kept for good.
   A plugin update never changes a preset you already have.
-- **Caps hands across commissions:** at most `maxHands` members work at once over every open session
-  (Settings → Plugins → Atelier, default 4). A lead that would go over is told to wait.
+- **Caps hands across commissions:** at most `maxHands` hands work at once over every open commission
+  (Settings → Plugins → Atelier, default 4). A foreman that would go over is told to wait.
 - **The counter:** what waits on you across every commission (five first), answered where it shows:
   allow or deny an omp permission prompt the engine recognizes on screen, answer a foreman's question
   (`atelier-team ask`: a question with 2 to 5 options), confirm a brief, write to a foreman, end a
   commission behind a confirm. Above it the shop strip (hands against the cap, waits,
   red CI now, commissions, merges this week); beside it the commissions by project and the week's
   measures. In the panel's Counter tab, full screen in an Orca tab ("Atelier: Open full screen") or any
-  browser on this machine (`atelier board --browser`), and as text (`atelier board`). See
+  browser on this machine (`atelier counter --browser`), and as text (`atelier counter`). See
   [`docs/DESIGN.md`](docs/DESIGN.md#the-counter).
 - **The floor:** a room per project, a figure per foreman and hand (working, waiting on you, failed,
   idle) with its provider's mark, and the hands against the cap; pick one to open its terminal or
@@ -68,11 +68,11 @@ Orca shows what the plugin is granted and the command to approve it. The engine 
 - **Reads omp's session files:** an omp agent's last reply and turn end come from its session file
   (omp draws in the alternate screen, so its terminal shows only the status bar).
 - **Prove and review:** hands prove their work with the checks that cover it, integration tests
-  included, and report what they could not verify; leads review with a review agent when they have
+  included, and report what they could not verify; foremen review with a review agent when they have
   one (`atelier-reviewer` from the omp plugin below), otherwise themselves.
 
-The rest of Ensemble's design (team and delegation modes, the task board, worktree members, CI watch,
-the run pages the ticket shows) is unchanged; its manual is in [`docs/ENGINE.md`](docs/ENGINE.md).
+The rest of Ensemble's design (the shared bench and solo modes, the board of pieces, hands on their own benches, CI watch,
+the pages the ticket shows) is unchanged; its manual is in [`docs/ENGINE.md`](docs/ENGINE.md).
 
 Develop: `npm ci`, then `npm run typecheck`, `npm test` and `npm run build` (the built `dist/` is
 committed so Orca can install from Git).
@@ -106,7 +106,7 @@ atelier start ~/code/app --preset fix "The waitlist asks for a date it does not 
 ```
 
 Then merge a role map from [`config/`](config/) into `~/.omp/agent/config.yml` so each role resolves
-to a model you can run. A test checks that every shipped preset is a valid team file naming roles,
+to a model you can run. A test checks that every shipped preset is a valid project preset naming roles,
 and omp resolves those roles (`omp --model @task`, `omp --model @review`).
 
 ## Status
@@ -114,12 +114,12 @@ and omp resolves those roles (`omp --model @task`, `omp --model @review`).
 The rules, the design, the presets, the omp skills and the engine are usable now. The engine has run a
 `fix` commission end to end on a GitHub repository
 ([atelier-sandbox#2](https://github.com/Mysios-Labs-inc/atelier-sandbox/pull/2)): issue, a worktree
-for an `@task` hand, its evidence report, the `@plan` lead's review, the push and PR, the plugin
-following the required check, the master's merge, then the worktree released and the run closed. A
+for an `@task` hand, its evidence report, the `@plan` foreman's review, the push and PR, the plugin
+following the required check, the master's merge, then the bench released and the commission closed. A
 second commission ([atelier-sandbox#4](https://github.com/Mysios-Labs-inc/atelier-sandbox/pull/4))
-went red on a CI-only rule: the plugin told the lead, the fix went back to the hand, the next push went
-green, and the plugin told the lead when the PR was merged on GitHub. The automatic rerun of an
-infrastructure failure has not run live. The board (phase 3) is built; its measures start from
+went red on a CI-only rule: the plugin told the foreman, the fix went back to the hand, the next push went
+green, and the plugin told the foreman when the PR was merged on GitHub. The automatic rerun of an
+infrastructure failure has not run live. The counter (phase 3) is built; its measures start from
 the CI events the runs still keep, then count every verdict and merge. For an always-on host and your phone, follow
 [`docs/REACH.md`](docs/REACH.md).
 

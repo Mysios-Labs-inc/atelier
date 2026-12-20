@@ -1005,7 +1005,7 @@ describe("a PR closed without merging", () => {
     prList(HEAD_A, "MERGED");
     await followPrs();
     expect(fake.toLead()).toHaveLength(1);
-    expect(fake.toLead()[0]).toMatch(/PR #12 was merged\. Release auth#1's worktree/);
+    expect(fake.toLead()[0]).toMatch(/PR #12 was merged\. Release auth#1's bench/);
     await followPrs();
     expect(fake.toLead()).toHaveLength(1);
   });

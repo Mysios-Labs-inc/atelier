@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { excerpt, runFinished, taskOf, type Run } from "../shared/collab";
 import { effectiveMode, isPromptLanguage, isTeamMode, languageFromLocale, PLUGIN_MESSAGE_PREFIX, type PromptLanguage, type TeamMode } from "../shared/modes";
+import { modeWord } from "../shared/presets-view";
 import { promptsFor } from "../shared/prompts";
 import { plannerPrompt } from "../shared/planner";
 import { teamFileName, TEAMS_DIR } from "../shared/team";
@@ -296,7 +297,7 @@ export function createApi(deps: ApiDeps) {
 
   /** Refuses a workspace in WSL: the plugin leaves its agents' launches alone, so they have no `atelier-team`. */
   function notInWsl(path: string | null | undefined): void {
-    if ((deps.platform ?? process.platform) === "win32" && isWslPath(path)) throw new Error("Agent teams can't run in a WSL workspace yet: its agents can't reach the plugin. Pick a Windows workspace.");
+    if ((deps.platform ?? process.platform) === "win32" && isWslPath(path)) throw new Error("Commissions can't run in a WSL workspace yet: its agents can't reach the plugin. Pick a Windows workspace.");
   }
 
   /** Starts a lead in a workspace (existing, or a new worktree of a project) on a team, with the user's request. */
@@ -334,7 +335,7 @@ export function createApi(deps: ApiDeps) {
     team = { ...team, language };
     const P = promptsFor(language);
     const launchId = newLaunchId();
-    const sourceLabel = source.kind === "file" ? source.file : source.kind === "preset" ? `the preset "${teamTitle(team)}"` : "the team chosen at start";
+    const sourceLabel = source.kind === "file" ? source.file : source.kind === "preset" ? `the preset "${teamTitle(team)}"` : "the preset chosen at start";
     const prompt = P.leadStartPrompt(team, sourceLabel, input.request);
     const systemPrompt = P.orchestratorPrompt(team, sourceLabel);
     const prompts = { chat: `${P.chatNote(adapter.teamBin)}\n\n${prompt}`, terminal: `[atelier:${launchId}]\n${prompt}` };
@@ -347,7 +348,7 @@ export function createApi(deps: ApiDeps) {
       const lead = index.leads[terminalId];
       index.leads[terminalId] = { ...(lead ?? { ...base, terminalId, workspaceId: null, agentSessionId: null, createdAt: new Date().toISOString(), endedAt: null }), workspaceId: lead?.workspaceId ?? where.workspaceId, path: where.path, projectName: where.projectName, ...(input.issue ? { issue: input.issue } : {}) } as LeadSession;
     });
-    return { terminalId, workspaceId: store.lead(terminalId)?.workspaceId ?? where.workspaceId, path: where.path, team: source.kind === "file" ? `the team ${teamTitle(picked.team, source.file)}` : sourceLabel };
+    return { terminalId, workspaceId: store.lead(terminalId)?.workspaceId ?? where.workspaceId, path: where.path, team: source.kind === "file" ? `the project preset ${teamTitle(picked.team, source.file)}` : sourceLabel };
   }
 
   /** Makes an agent already running in the focused workspace a team's lead. */
@@ -360,7 +361,7 @@ export function createApi(deps: ApiDeps) {
     const language = toLanguage(input.language ?? team.language, settings.language === "auto" ? languageFromLocale(deps.locale()) : settings.language);
     team = { ...team, language };
     await store.setLead({ terminalId: input.terminalId, workspaceId: input.workspaceId, path: input.path, projectId: null, projectName: baseName(input.path), source: picked.source, team, language, mode: override, locked: null, roles: [], brief: null, agentSessionId: null, createdAt: new Date().toISOString(), endedAt: null });
-    const label = picked.source.kind === "file" ? picked.source.file : `the team "${teamTitle(team)}"`;
+    const label = picked.source.kind === "file" ? picked.source.file : `the preset "${teamTitle(team)}"`;
     const sent = await adapter.sendIfIdle(input.terminalId, promptsFor(language).leadStartPrompt(team, label, ""));
     if (!sent) await adapter.send(input.terminalId, promptsFor(language).leadStartPrompt(team, label, ""));
     return { ok: true };
@@ -377,7 +378,7 @@ export function createApi(deps: ApiDeps) {
       // Each file keeps the folder it was found in: the session re-reads it from there, not from its own worktree.
       const lists = await Promise.all(roots.map(async (root) => (await teamFiles(root)).map((entry) => ({ ...entry, root }))));
       const fromFile = (entry: (typeof lists)[number][number]) => {
-        if (!entry.team) throw new Error(`The team file ${entry.file} has problems: ${entry.errors.join("; ")}`);
+        if (!entry.team) throw new Error(`The project preset ${entry.file} has problems: ${entry.errors.join("; ")}`);
         return { team: entry.team, source: { kind: "file", file: entry.file, root: entry.root } as TeamSource };
       };
       const named = (name: string) => {
@@ -390,7 +391,7 @@ export function createApi(deps: ApiDeps) {
       };
       if (choice.kind === "file") {
         const found = lists.map((list) => list.find((entry) => entry.file === choice.file)).find(Boolean);
-        if (!found) throw new Error(`The team file ${choice.file} could not be read.`);
+        if (!found) throw new Error(`The project preset ${choice.file} could not be read.`);
         return fromFile(found);
       }
       // The first place with team files decides the "only team".
@@ -404,8 +405,8 @@ export function createApi(deps: ApiDeps) {
       const all = lists.flat().filter((entry) => !seen.has(entry.file) && seen.add(entry.file));
       const presets = (await readPresets(orca)).map((entry) => teamTitle(entry.team)).join(", ") || "none";
       const project = baseName(choice.root);
-      if (wanted) throw new Error(`No team or preset "${wanted}" for ${project}. Teams: ${titlesOf(all)}; presets: ${presets}.`);
-      throw new Error(`${project} has ${here.length ? `${here.length} teams` : "no team file"}: name one with --team (${titlesOf(here)}) or a preset with --preset (${presets}).`);
+      if (wanted) throw new Error(`No preset "${wanted}" for ${project}. Project presets: ${titlesOf(all)}; presets: ${presets}.`);
+      throw new Error(`${project} has ${here.length ? `${here.length} project presets` : "no project preset"}: name one with --preset (project presets: ${titlesOf(here)}; presets: ${presets}).`);
     }
     if (choice.kind === "preset") {
       const preset = (await readPresets(orca)).find((entry) => entry.id === choice.presetId);
@@ -422,9 +423,9 @@ export function createApi(deps: ApiDeps) {
     if (!isTeamMode(input.mode)) return { ok: false, error: `No mode ${String(input.mode)}.` };
     await store.load();
     const lead = store.lead(input.terminalId);
-    if (!lead) return { ok: false, error: "That session is gone." };
-    if (lead.endedAt) return { ok: false, error: "That session has ended." };
-    if (lead.locked) return { ok: false, error: lead.language === "zh" ? `本会话已锁定为${lead.locked === "team" ? "团队" : "委派"}模式。` : `This session is locked to ${lead.locked} mode.` };
+    if (!lead) return { ok: false, error: "That commission is gone." };
+    if (lead.endedAt) return { ok: false, error: "That commission has ended." };
+    if (lead.locked) return { ok: false, error: lead.language === "zh" ? `本委托已锁定为${lead.locked === "team" ? "共享工作台" : "独立"}模式。` : `This commission is locked to ${modeWord(lead.locked)} mode.` };
     const { team } = await teamOfLead(orca, lead);
     const next = input.mode === team.mode ? null : input.mode;
     await store.setSessionMode(input.terminalId, next);
@@ -439,15 +440,15 @@ export function createApi(deps: ApiDeps) {
   async function confirmBrief(input: { terminalId: string }): Promise<{ ok: boolean; notified?: boolean; error?: string }> {
     await store.load();
     const lead = store.lead(input.terminalId);
-    if (!lead) return { ok: false, error: "That session is gone." };
-    if (lead.endedAt) return { ok: false, error: "That session has ended." };
-    if (!lead.brief || lead.brief.confirmedBy === "panel" || confirming.has(lead.terminalId)) return { ok: false, error: "No brief waits for confirmation in that session." };
+    if (!lead) return { ok: false, error: "That commission is gone." };
+    if (lead.endedAt) return { ok: false, error: "That commission has ended." };
+    if (!lead.brief || lead.brief.confirmedBy === "panel" || confirming.has(lead.terminalId)) return { ok: false, error: "No brief waits for confirmation in that commission." };
     confirming.add(lead.terminalId);
     try {
       await store.setPendingBrief(lead.terminalId, { ...lead.brief, confirmedBy: "panel" });
       const text = lead.language === "zh"
-        ? `${PLUGIN_MESSAGE_PREFIX} 用户在「智能体团队」面板里确认了需求简报和任务计划。现在运行 atelier-team kickoff，userConfirmation 填 "confirmed in panel"。`
-        : `${PLUGIN_MESSAGE_PREFIX} The user confirmed the brief and task plan in the Atelier panel. Run atelier-team kickoff now, with userConfirmation "confirmed in panel".`;
+        ? `${PLUGIN_MESSAGE_PREFIX} 用户在 Atelier 里确认了需求简报和工件计划。现在运行 atelier-team kickoff，userConfirmation 填 "confirmed in panel"。`
+        : `${PLUGIN_MESSAGE_PREFIX} The user confirmed the brief and piece plan in Atelier. Run atelier-team kickoff now, with userConfirmation "confirmed in panel".`;
       const notified = await adapter.send(lead.terminalId, text);
       if (!notified) return { ok: false, notified: false, error: "Confirmed, but the foreman's terminal did not take the kickoff message: open it and tell it to start." };
       return { ok: true, notified: true };
@@ -465,7 +466,7 @@ export function createApi(deps: ApiDeps) {
    *  default browser unless `open` is false. */
   async function openInBrowser(input: { runId?: string; open?: boolean }): Promise<{ ok: boolean; url?: string; error?: string }> {
     const run = input.runId === undefined ? undefined : store.get(input.runId);
-    if (input.runId !== undefined && !run) return { ok: false, error: "The run was not found." };
+    if (input.runId !== undefined && !run) return { ok: false, error: "The commission was not found." };
     const url = deps.browser?.url(run ? `c/${encodeURIComponent(run.leadAgentId)}` : undefined);
     if (!url) return { ok: false, error: browserMissing() };
     if (input.open === false) return { ok: true, url };
@@ -517,7 +518,7 @@ export function createApi(deps: ApiDeps) {
   async function openTicket(input: { leadId: string }): Promise<{ ok: boolean; url?: string; error?: string }> {
     await store.load();
     const lead = store.lead(input.leadId);
-    if (!lead) return { ok: false, error: "That session is gone." };
+    if (!lead) return { ok: false, error: "That commission is gone." };
     return openTab(`c/${encodeURIComponent(input.leadId)}`, "ticket", lead.path);
   }
 
@@ -836,7 +837,7 @@ export function createApi(deps: ApiDeps) {
   async function say(input: { terminalId: string; text: string }): Promise<{ ok: boolean; error?: string }> {
     await store.load();
     const lead = store.lead(input.terminalId);
-    if (!lead || lead.endedAt) return { ok: false, error: "That session is gone." };
+    if (!lead || lead.endedAt) return { ok: false, error: "That commission is gone." };
     if (typeof input.text === "string" && SAY_CONTROLS.test(input.text)) return { ok: false, error: "The message has control characters." };
     const text = typeof input.text === "string" ? input.text.replace(/[\n\t]/g, " ").replace(/ {2,}/g, " ").trim() : "";
     if (!text) return { ok: false, error: "The message is empty." };
@@ -857,7 +858,7 @@ export function createApi(deps: ApiDeps) {
     const run = async (): Promise<{ ok: boolean; error?: string }> => {
       await store.load();
       const lead = store.lead(input.terminalId);
-      if (!lead || lead.endedAt) return { ok: false, error: "That session is gone." };
+      if (!lead || lead.endedAt) return { ok: false, error: "That commission is gone." };
       const open = lead.question;
       if (!open) return { ok: false, error: "That question was already answered or replaced." };
       if (open.id !== input.questionId) return { ok: false, error: "That question was already answered or replaced." };
@@ -1030,8 +1031,8 @@ export function createApi(deps: ApiDeps) {
     endSession: async ({ terminalId }: { terminalId: string }): Promise<{ ok: boolean; error?: string }> => {
       await store.load();
       const lead = store.lead(terminalId);
-      if (!lead) return { ok: false, error: "That session is gone." };
-      if (lead.endedAt) return { ok: false, error: "That session has already ended." };
+      if (!lead) return { ok: false, error: "That commission is gone." };
+      if (lead.endedAt) return { ok: false, error: "That commission has already ended." };
       await endLeadSession(terminalId);
       return { ok: true };
     },

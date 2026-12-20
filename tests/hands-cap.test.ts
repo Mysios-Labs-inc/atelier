@@ -98,7 +98,7 @@ const lead = (terminalId: string, endedAt: string | null = null): LeadSession =>
 let fake: FakeOrca;
 let store: Store;
 
-const delegate = (leadId: string, tasks: unknown[]) => handleShim({ command: "delegate", input: { tasks, title: "Work" }, terminalId: leadId, workspaceId: "w", userDataPath: null, cwd: "/repos/proj" });
+const delegate = (leadId: string, tasks: unknown[]) => handleShim({ command: "hand", input: { tasks, title: "Work" }, terminalId: leadId, workspaceId: "w", userDataPath: null, cwd: "/repos/proj" });
 
 beforeEach(async () => {
   settings = {};

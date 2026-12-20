@@ -127,14 +127,14 @@ export async function teamOfLead(orca: OrcaWorker, lead: LeadSession): Promise<{
   if (source.kind === "file") {
     const parsed = parseTeam(await readFile(join(source.root ?? lead.path, source.file), "utf8").catch(() => ""));
     if (parsed.ok) return { team: parsed.team, source: source.file };
-    return { team: lead.team, source: `${source.file} (unreadable now; using the copy taken when the session started)` };
+    return { team: lead.team, source: `${source.file} (unreadable now; using the copy taken when the commission started)` };
   }
   if (source.kind === "preset") {
     const preset = (await readPresets(orca)).find((entry) => entry.id === source.presetId);
     if (preset) return { team: { ...preset.team, preset: { id: preset.id, name: teamTitle(preset.team) } }, source: `the preset "${teamTitle(preset.team)}"` };
-    return { team: lead.team, source: "a preset that was deleted (using the copy taken when the session started)" };
+    return { team: lead.team, source: "a preset that was deleted (using the copy taken when the commission started)" };
   }
-  return { team: lead.team, source: "the team chosen when the session started" };
+  return { team: lead.team, source: "the preset chosen when the commission started" };
 }
 
 /** The team a native `@atelier` start names: a team file of the checkout or a preset by title, else the only or default one. */

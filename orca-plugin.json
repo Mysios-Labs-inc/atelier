@@ -23,7 +23,7 @@
     },
     {
       "path": "docs/images/team-editor.png",
-      "alt": "Team editor: collaboration mode cards, agent language, the lead's agent and model, and fixed roles"
+      "alt": "The preset editor: collaboration mode cards, agent language, the foreman's agent and model, and fixed roles"
     },
     {
       "path": "docs/images/ticket-zh.png",
@@ -31,7 +31,7 @@
     },
     {
       "path": "docs/images/team-editor-zh.png",
-      "alt": "Team editor in Chinese"
+      "alt": "The preset editor in Chinese"
     }
   ],
   "engines": {
@@ -51,7 +51,7 @@
     "customEditors": [
       {
         "id": "team",
-        "title": "Team",
+        "title": "Project preset",
         "extensions": [
           ".team.json"
         ],
@@ -70,17 +70,17 @@
       },
       {
         "id": "atelier.installCommand",
-        "title": "Atelier: Install the atelier command (drive teams from other agents)"
+        "title": "Atelier: Install the atelier command (drive commissions from other agents)"
       },
       {
         "id": "atelier.startHere",
-        "title": "Atelier: Start a team session"
+        "title": "Atelier: Start a commission"
       }
     ],
     "statusBarItems": [
       {
         "id": "teams",
-        "text": "Teams",
+        "text": "Atelier",
         "icon": "bot",
         "tooltip": "Atelier",
         "command": "atelier.openLatestReport"
@@ -106,7 +106,7 @@
       {
         "key": "maxHands",
         "title": "Hands working at once",
-        "description": "How many members may work at the same time across every commission. A lead that would start or continue one more is told to wait.",
+        "description": "How many hands may work at the same time across every commission. A foreman that would start or continue one more is told to wait.",
         "type": "integer",
         "default": 4,
         "minimum": 1,
@@ -138,7 +138,7 @@
       {
         "key": "language",
         "title": "Agent language",
-        "description": "The language of the instructions the plugin gives agents, and of their replies, briefs and board posts. A team can set its own.",
+        "description": "The language of the instructions the plugin gives agents, and of their replies, briefs and board posts. A preset can set its own.",
         "type": "string",
         "enum": [
           "auto",
@@ -154,15 +154,15 @@
       },
       {
         "key": "nativeDirective",
-        "title": "Start teams with @atelier",
-        "description": "A new agent whose first prompt starts with @atelier becomes a team's lead: @atelier [team or preset name] [auto|team|delegation|none], then the request on the next lines.",
+        "title": "Start commissions with @atelier",
+        "description": "A new agent whose first prompt starts with @atelier becomes a commission's foreman: @atelier [preset name] [auto|shared|solo|none], then the request on the next lines.",
         "type": "boolean",
         "default": true
       },
       {
         "key": "defaultTeam",
-        "title": "Default team for @atelier",
-        "description": "Team file or preset name used when @atelier names none and the project has more than one team.",
+        "title": "Default preset",
+        "description": "The preset (a project preset or a stored one, by name) used when @atelier or the atelier command names none and the project has more than one.",
         "type": "string",
         "default": "",
         "placeholder": "web"

@@ -110,7 +110,7 @@ export const TeamSchema = z
       if (roleNames.has(key)) ctx.addIssue({ code: "custom", path: ["candidates", index, "name"], message: `candidate "${candidate.name}" has the name of a role` });
       candidateNames.add(key);
     });
-    if (!team.roles.length && !team.candidates.length) ctx.addIssue({ code: "custom", path: ["roles"], message: "a team needs at least one role or one candidate member" });
+    if (!team.roles.length && !team.candidates.length) ctx.addIssue({ code: "custom", path: ["roles"], message: "a preset needs at least one role or one candidate hand" });
   });
 
 export type Team = z.output<typeof TeamSchema>;
@@ -123,7 +123,7 @@ export type ParseResult = { ok: true; team: Team } | { ok: false; errors: string
 export function checkTeam(value: unknown): ParseResult {
   const result = TeamSchema.safeParse(value);
   if (result.success) return { ok: true, team: result.data };
-  return { ok: false, errors: result.error.issues.map((issue) => `${issue.path.join(".") || "team"}: ${issue.message}`) };
+  return { ok: false, errors: result.error.issues.map((issue) => `${issue.path.join(".") || "preset"}: ${issue.message}`) };
 }
 
 export function parseTeam(text: string): ParseResult {
@@ -131,7 +131,7 @@ export function parseTeam(text: string): ParseResult {
   try {
     value = JSON.parse(text);
   } catch (error) {
-    return { ok: false, errors: [`team file is not valid JSON: ${(error as Error).message}`] };
+    return { ok: false, errors: [`project preset file is not valid JSON: ${(error as Error).message}`] };
   }
   return checkTeam(value);
 }

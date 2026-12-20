@@ -79,8 +79,8 @@ Two ways; pick one.
 - **Tailscale:** the traffic stays on your tailnet. Install Tailscale on the phone and sign in to the same tailnet,
   then run `orca pair --mobile --address <tailscale ip>` on the host and scan the QR code.
 
-Orca Mobile then connects to the host. In a terminal on the host, `atelier board` shows what waits on you, the hands
-at work, the commissions and the measures. The browser counter (`atelier board --browser`) listens on the host's own
+Orca Mobile then connects to the host. In a terminal on the host, `atelier counter` shows what waits on you, the hands
+at work, the commissions and the measures. The browser counter (`atelier counter --browser`) listens on the host's own
 loopback address only, so by default it opens on the host, not on the phone.
 
 To open the counter on the phone, turn on "Counter on your tailnet" in Settings → Plugins → Atelier. The counter then

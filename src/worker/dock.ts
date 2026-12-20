@@ -334,11 +334,11 @@ export function createDock(deps: DockDeps) {
       if (now.state !== "OPEN") return { ok: false, error: `${key} is ${now.state.toLowerCase()} on GitHub.` };
       // The preset named exactly "fix", and only it: the phone can call this, so no near name is good enough.
       const fixes = (await deps.presets()).filter((preset) => teamTitle(preset.team).trim().toLowerCase() === "fix");
-      if (fixes.length !== 1) return { ok: false, error: fixes.length ? `${fixes.length} presets are named "fix"; keep one to commission an issue.` : `No preset named "fix" was found, so the issue was not commissioned. Check the Teams tab: it shows the presets, or why they could not be read.` };
+      if (fixes.length !== 1) return { ok: false, error: fixes.length ? `${fixes.length} presets are named "fix"; keep one to commission an issue.` : `No preset named "fix" was found, so the issue was not commissioned. Check the Presets screen: it shows the presets, or why they could not be read.` };
       const title = now.title.replace(/\s+/g, " ").trim().slice(0, 200);
       try {
         const started = await deps.start({ workspacePath: place.path, team: { kind: "preset", presetId: fixes[0]!.id }, request: `Fix GitHub issue ${key}: ${title}\n${issue.url}`, issue: key });
-        deps.log(`dock: commissioned ${name} #${number}, lead ${started.terminalId}`);
+        deps.log(`dock: commissioned ${name} #${number}, foreman ${started.terminalId}`);
         return { ok: true, leadId: started.terminalId };
       } catch (error) {
         // The foreman's terminal may have started before the failure: say so rather than invite a second one.

@@ -198,7 +198,7 @@ export class Store {
   }
 
   async create(created: Run): Promise<Run> {
-    if (this.runs.has(created.id)) throw new Error(`Run ${created.id} already exists.`);
+    if (this.runs.has(created.id)) throw new Error(`Commission ${created.id} already exists.`);
     const run = logEvents(created, traceRun(null, created, actors.getStore() ?? "plugin"), created.createdAt);
     this.runs.set(run.id, run);
     await this.save(run.id);
@@ -211,7 +211,7 @@ export class Store {
     const previous = this.queues.get(id) ?? Promise.resolve();
     const next = previous.catch(() => undefined).then(async () => {
       const before = this.runs.get(id);
-      if (!before) throw new Error(`Run ${id} was not found.`);
+      if (!before) throw new Error(`Commission ${id} was not found.`);
       const after = change(before);
       if (after === before) return before;
       const run = options.trace === false ? after : logEvents(after, traceRun(before, after, actor), new Date().toISOString());

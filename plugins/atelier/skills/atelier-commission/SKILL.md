@@ -51,8 +51,11 @@ Each hand works in its own Orca worktree on one piece, on the `@task` role:
 - Supervised (you track it to the end): create the worktree, start `omp --model @task` in a terminal
   there, then `orca orchestration worker-start --terminal <handle> --spec "<piece>"`, and wait with
   `orca orchestration check --wait`.
-- With the Atelier engine (Orca plugin): `atelier start <path> --preset <kind> "<commission>"`; the
-  preset launches each hand with its role, and the hand commits while you review, then push once.
+- With the Atelier engine (Orca plugin): `atelier start <path> --preset <kind> "<commission>"`
+  (`--preset` takes a project preset of the project or a stored preset); the preset launches each hand
+  with its role, and the hand commits while you review, then push once. From another agent, follow it
+  with `atelier wait <foreman>`, read it with `atelier ticket <foreman>`, and see what waits on the
+  master across every commission with `atelier counter`.
 
 A hand's brief contains: the goal of the whole commission in one line, its piece, the files it owns,
 what done means, and the checks that prove it. Tell it to use the `atelier-prove` skill before it
@@ -79,6 +82,6 @@ Give the master one message per commission, decisions first:
 
 ## 6. Close
 
-After the master merges: release the hands' terminals, remove merged worktrees, settle the tasks of
-the Orca run. If you or the master corrected the same thing twice during the commission, run the
+After the master merges: release the hands' terminals, remove merged worktrees, settle the pieces
+the commission tracks in Orca. If you or the master corrected the same thing twice during the commission, run the
 `atelier-correct` skill on it.

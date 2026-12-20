@@ -43,12 +43,12 @@ const debugStatus = false;
 
 export default async function activate(orca: OrcaWorker): Promise<void> {
   const adapter = new OrcaAdapter(orca);
-  // The sessions and runs an earlier version kept under its own folder, once (see versions.ts).
+  // The commissions an earlier version kept under its own folder, once (see versions.ts).
   try {
     const adopted = adoptVersionData(pluginRoot);
-    if (adopted) orca.log(`${PLUGIN_MESSAGE_PREFIX} took over the sessions and runs in ${adopted}`);
+    if (adopted) orca.log(`${PLUGIN_MESSAGE_PREFIX} took over the commissions in ${adopted}`);
   } catch (error) {
-    orca.log(`${PLUGIN_MESSAGE_PREFIX} could not take over an earlier version's sessions: ${String(error)}`);
+    orca.log(`${PLUGIN_MESSAGE_PREFIX} could not take over an earlier version's commissions: ${String(error)}`);
   }
   const store = new Store(dataDir(pluginRoot));
   await store.load();
@@ -64,7 +64,7 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     })
     .catch((error) => orca.log(`${PLUGIN_MESSAGE_PREFIX} could not add the shipped presets: ${String(error)}`));
   const problems: string[] = [];
-  if (!adapter.cliPath) problems.push("The orca CLI was not found beside Orca, so members can't be started or messaged in the background.");
+  if (!adapter.cliPath) problems.push("The orca CLI was not found beside Orca, so hands can't be started or messaged in the background.");
 
   const settings = async (): Promise<AppState["settings"]> => {
     const read: Record<string, unknown> = (await orca.host.call<{ settings: Record<string, unknown> }>("settings.get", {}).catch(() => ({ settings: {} as Record<string, unknown> }))).settings;
@@ -202,15 +202,15 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     }
     const active = store.activeRuns();
     const working = active.reduce((sum, run) => sum + run.members.filter((member) => member.state === "working").length, 0);
-    // A red PR of a live session needs the user as much as a member that waits for them: its lead was told, and may not be able to act.
+    // A red PR of a live commission needs the user as much as a hand that waits for them: its foreman was told, and may not be able to act.
     const live = new Set(store.leads().filter((lead) => !lead.endedAt).map((lead) => lead.terminalId));
     const redPr = store.members().some((member) => live.has(member.leadTerminalId) && member.pr?.state === "open" && (member.pr.verdict === "fail" || member.pr.verdict === "infra"));
     const attention = redPr || active.some((run) => run.members.some((member) => member.state === "attention"));
     const briefs = store.leads().filter((lead) => lead.brief && !lead.endedAt).length;
     const text = active.length
-      ? zh ? `团队 ${active.length} · ${working} 工作中${briefs ? ` · ${briefs} 待确认` : ""}` : `Teams ${active.length} · ${working} working${briefs ? ` · ${briefs} to confirm` : ""}`
-      : briefs ? (zh ? `团队 · ${briefs} 待确认` : `Teams · ${briefs} to confirm`) : zh ? "团队" : "Teams";
-    const tooltip = "failed" in board ? (zh ? "智能体团队：无法读取看板，打开面板查看" : "Atelier: the board could not be read, open the panel") : zh ? "智能体团队：打开面板" : "Atelier: open the panel";
+      ? zh ? `Atelier · ${active.length} 个委托 · ${working} 名帮手工作中${briefs ? ` · ${briefs} 待确认` : ""}` : `Atelier · ${active.length} commission${active.length === 1 ? "" : "s"} · ${working} hand${working === 1 ? "" : "s"} working${briefs ? ` · ${briefs} to confirm` : ""}`
+      : briefs ? (zh ? `Atelier · ${briefs} 待确认` : `Atelier · ${briefs} to confirm`) : "Atelier";
+    const tooltip = "failed" in board ? (zh ? "Atelier：无法读取柜台，打开面板查看" : "Atelier: the counter could not be read, open the panel") : zh ? "Atelier：打开面板" : "Atelier: open the panel";
     if (!current()) return;
     await orca.host.call("statusBar.update", { id: "teams", text, icon: "bot", tone: attention ? "warning" : briefs ? "accent" : working ? "success" : "neutral", tooltip, visible: true }).catch(() => undefined);
   }
@@ -280,15 +280,15 @@ export default async function activate(orca: OrcaWorker): Promise<void> {
     try {
       const path = installClientCommand(homedir());
       return zh
-        ? `已安装 ${path}。其他 agent 或终端可以运行 \`${CLIENT_BIN} help\` 来驱动团队（需要 ~/.local/bin 在 PATH 上，否则用完整路径）。`
-        : `Installed ${path}. Other agents and shells can run \`${CLIENT_BIN} help\` to drive teams (with ~/.local/bin on the PATH, or by its full path).`;
+        ? `已安装 ${path}。其他 agent 或终端可以运行 \`${CLIENT_BIN} help\` 来驱动委托（需要 ~/.local/bin 在 PATH 上，否则用完整路径）。`
+        : `Installed ${path}. Other agents and shells can run \`${CLIENT_BIN} help\` to drive commissions (with ~/.local/bin on the PATH, or by its full path).`;
     } catch (error) {
       return zh ? `安装失败：${String(error)}` : `Could not install the command: ${String(error)}`;
     }
   });
   orca.commands.register("atelier.startHere", async () => {
     await orca.host.call("commands.run", { action: "sidebar.right.toggle" }).catch(() => undefined);
-    return locale.startsWith("zh") ? "在右侧「智能体团队」面板里选择团队并开始。也可以在新 agent 的第一条消息开头写 @atelier。" : "Pick a team in the Atelier panel on the right and start. You can also begin a new agent's first prompt with @atelier.";
+    return locale.startsWith("zh") ? "在右侧 Atelier 面板里选择预设并开始委托。也可以在新 agent 的第一条消息开头写 @atelier。" : "Pick a preset in the Atelier panel on the right and start a commission. You can also begin a new agent's first prompt with @atelier.";
   });
 
   // ----- The agents' `atelier-team` command: on the plugin's socket, and on the sockets earlier versions served, which

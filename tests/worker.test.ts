@@ -180,15 +180,15 @@ describe("delegation through atelier-team", () => {
     await store.setLead(lead("delegation"));
     const status = await shim("lead1", "status");
     expect(status.isError).toBe(false);
-    expect(status.text).toContain("You are the lead of an agent team in Orca");
-    expect((await shim("lead1", "status")).text).not.toContain("You are the lead of an agent team in Orca");
+    expect(status.text).toContain("You are the foreman of a commission in Orca");
+    expect((await shim("lead1", "status")).text).not.toContain("You are the foreman of a commission in Orca");
 
-    const delegated = await shim("lead1", "delegate", { tasks: [{ role: "writer", task: "Write notes/a.txt" }, { role: "checker", task: "Write checks/a.check" }], title: "Docs" });
+    const delegated = await shim("lead1", "hand", { tasks: [{ role: "writer", task: "Write notes/a.txt" }, { role: "checker", task: "Write checks/a.check" }], title: "Docs" });
     expect(delegated.isError).toBe(false);
     expect(fake.launched.map((entry) => [entry.agent, entry.model])).toEqual([["claude", "haiku"], ["codex", "gpt-5.5"]]);
     // Each launch carries the marker the launch hook ties to its terminal; codex gets its standing instructions inline.
     expect(fake.launched.every((entry) => LAUNCH_MARKER.test(entry.prompt))).toBe(true);
-    expect(fake.launched[1]!.prompt).toContain('You are the "checker" member');
+    expect(fake.launched[1]!.prompt).toContain('You are the "checker" hand');
     expect(store.members().map((member) => member.role).sort()).toEqual(["checker", "writer"]);
 
     const [writer, checker] = fake.launched.map((entry) => entry.terminalId) as [string, string];
@@ -200,7 +200,7 @@ describe("delegation through atelier-team", () => {
     expect(run.members.map((member) => [member.title, member.state, member.result])).toEqual([["writer", "done", "Wrote notes/a.txt"], ["checker", "done", "Wrote checks/a.check"]]);
 
     const waited = await shim("lead1", "wait", { timeoutSeconds: 5 });
-    expect(waited.text).toContain("Every member has finished");
+    expect(waited.text).toContain("Every hand has finished");
     expect(waited.text).toContain("Wrote checks/a.check");
     const flow = store.get(run.id)!.events.map((event) => `${event.component}:${event.action}`);
     expect(flow).toEqual(expect.arrayContaining(["split:split", "split:assign", "contexts:start", "reports:report", "reports:collect"]));
@@ -216,7 +216,7 @@ describe("delegation through atelier-team", () => {
     });
     if (!chatted.ok) throw new Error(chatted.errors.join("\n"));
     await store.setLead({ ...lead("delegation"), team: chatted.team });
-    const delegated = await shim("lead1", "delegate", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
+    const delegated = await shim("lead1", "hand", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
     expect(delegated.isError).toBe(false);
     const launch = fake.launched[0]!;
     expect(launch.surface).toBe("chat");
@@ -237,7 +237,7 @@ describe("delegation through atelier-team", () => {
     });
     if (!piTeam.ok) throw new Error(piTeam.errors.join("\n"));
     await store.setLead({ ...lead("delegation"), team: piTeam.team });
-    const delegated = await shim("lead1", "delegate", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
+    const delegated = await shim("lead1", "hand", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
     expect(delegated.isError).toBe(false);
     const launch = fake.launched[0]!;
     // pi's chat starts and does nothing: always a terminal.
@@ -249,24 +249,24 @@ describe("delegation through atelier-team", () => {
 
   it("refuses delegation in a session set to none, and locks an auto session to its first run's mode", async () => {
     await store.setLead({ ...lead("none") });
-    expect((await shim("lead1", "delegate", { tasks: [{ role: "writer", task: "x" }] })).isError).toBe(true);
+    expect((await shim("lead1", "hand", { tasks: [{ role: "writer", task: "x" }] })).isError).toBe(true);
     await store.setLead({ ...lead("auto") });
-    expect((await shim("lead1", "delegate", { tasks: [{ role: "writer", task: "x" }] })).isError).toBe(false);
+    expect((await shim("lead1", "hand", { tasks: [{ role: "writer", task: "x" }] })).isError).toBe(false);
     expect(store.lead("lead1")!.locked).toBe("delegation");
   });
 
   it("explains a bad input with the command's fields", async () => {
     await store.setLead(lead("delegation"));
-    const reply = await shim("lead1", "delegate", { tasks: [] });
+    const reply = await shim("lead1", "hand", { tasks: [] });
     expect(reply.isError).toBe(true);
     expect(reply.text).toContain("tasks");
-    expect((await shim("lead1", "help", { command: "delegate" })).text).toContain("tasks: object[]");
+    expect((await shim("lead1", "help", { command: "hand" })).text).toContain("tasks: object[]");
     expect((await shim("lead1", "nope")).text).toContain("Unknown command");
   });
 
   it("answers in Chinese for a Chinese team", async () => {
     await store.setLead(lead("delegation", "zh"));
-    const reply = await shim("lead1", "delegate", { tasks: [{ role: "nobody", task: "x" }] });
+    const reply = await shim("lead1", "hand", { tasks: [{ role: "nobody", task: "x" }] });
     expect(reply.text).toContain("未知角色");
   });
 });
@@ -290,7 +290,7 @@ const pooled = (mode: Team["mode"]): Team => {
 describe("work for candidates", () => {
   it("goes under a job name: the role is formed on the candidate and its member is named after it", async () => {
     await store.setLead({ ...lead("delegation"), team: pooled("delegation") });
-    const delegated = await shim("lead1", "delegate", { tasks: [{ role: "tester", candidate: "gpt-5.5", task: "Write checks/a.check" }], title: "Checks" });
+    const delegated = await shim("lead1", "hand", { tasks: [{ role: "tester", candidate: "gpt-5.5", task: "Write checks/a.check" }], title: "Checks" });
     expect(delegated.isError).toBe(false);
     expect(delegated.text).toContain("- tester (codex/gpt-5.5): started");
     expect(fake.launched.map((entry) => [entry.agent, entry.model])).toEqual([["codex", "gpt-5.5"]]);
@@ -299,20 +299,20 @@ describe("work for candidates", () => {
     expect(run.members.map((member) => [member.role, member.title])).toEqual([["tester", "tester"]]);
     // Later work for the job uses the role alone.
     await shim(fake.launched[0]!.terminalId, "report", { result: "Wrote checks/a.check" });
-    expect((await shim("lead1", "delegate", { tasks: [{ role: "tester", task: "Write checks/b.check" }] })).isError).toBe(false);
+    expect((await shim("lead1", "hand", { tasks: [{ role: "tester", task: "Write checks/b.check" }] })).isError).toBe(false);
   });
 
   it("refuses a candidate's own name as the role, and a formed role on another candidate", async () => {
     await store.setLead({ ...lead("delegation"), team: pooled("delegation") });
-    const bare = await shim("lead1", "delegate", { tasks: [{ role: "gpt-5.5", task: "Write checks/a.check" }] });
+    const bare = await shim("lead1", "hand", { tasks: [{ role: "gpt-5.5", task: "Write checks/a.check" }] });
     expect(bare.isError).toBe(true);
     expect(bare.text).toContain('gpt-5.5 is a candidate, not a job. Name the job in role (such as api, tester or docs) and the candidate in candidate: {"role": "tester", "candidate": "gpt-5.5"}.');
-    expect((await shim("lead1", "delegate", { tasks: [{ role: "fast", candidate: "gpt-5.5", task: "x" }] })).text).toContain("fast is a candidate, not a job");
-    expect((await shim("lead1", "delegate", { tasks: [{ role: "tester", candidate: "slow", task: "x" }] })).text).toContain('There is no candidate "slow"');
+    expect((await shim("lead1", "hand", { tasks: [{ role: "fast", candidate: "gpt-5.5", task: "x" }] })).text).toContain("fast is a candidate, not a job");
+    expect((await shim("lead1", "hand", { tasks: [{ role: "tester", candidate: "slow", task: "x" }] })).text).toContain('There is no candidate "slow"');
     expect(fake.launched).toEqual([]);
     expect(store.sessionRoles("lead1")).toEqual([]);
-    await shim("lead1", "delegate", { tasks: [{ role: "tester", candidate: "gpt-5.5", task: "x" }] });
-    expect((await shim("lead1", "delegate", { tasks: [{ role: "tester", candidate: "fast", task: "y" }] })).text).toContain("tester runs on gpt-5.5");
+    await shim("lead1", "hand", { tasks: [{ role: "tester", candidate: "gpt-5.5", task: "x" }] });
+    expect((await shim("lead1", "hand", { tasks: [{ role: "tester", candidate: "fast", task: "y" }] })).text).toContain("tester runs on gpt-5.5");
   });
 
   it("forms the roles a brief names with candidates when it is recorded", async () => {
@@ -337,8 +337,8 @@ describe("atelier-team help", () => {
     await store.setLead(lead("team"));
     const help = (await shim("lead1", "help", { command: "brief" })).text;
     expect(help).toContain("  tasks?: object[]");
-    expect(help).toMatch(/\n      after\?: \(integer \| string\)\[\]  Earlier tasks in this list it waits for: by position \(1 is the first task\) or by id \(the first task becomes T1\)/);
-    expect((await shim("lead1", "help", { command: "tasks" })).text).toContain("a bare 2 is T2");
+    expect(help).toMatch(/\n      after\?: \(integer \| string\)\[\]  Earlier pieces in this list it waits for: by position \(1 is the first piece\) or by id \(the first piece becomes T1\)/);
+    expect((await shim("lead1", "help", { command: "pieces" })).text).toContain("a bare 2 is T2");
   });
 });
 
@@ -363,9 +363,9 @@ describe("team mode through atelier-team", () => {
     expect(run.posts[0]).toMatchObject({ author: "lead", kind: "brief" });
 
     const writer = fake.launched.find((entry) => entry.prompt.includes('You are "writer"'))!.terminalId;
-    const claimed = await shim(writer, "task", { action: "claim" });
+    const claimed = await shim(writer, "piece", { action: "claim" });
     expect(claimed.text).toContain("T1 is yours");
-    expect((await shim(writer, "task", { action: "done", id: "T1", result: "wrote three lines" })).text).toContain("T1 is done");
+    expect((await shim(writer, "piece", { action: "done", id: "T1", result: "wrote three lines" })).text).toContain("T1 is done");
     const posted = await shim(writer, "post", { kind: "question", text: "Which format?", to: ["lead"] });
     expect(posted.isError).toBe(false);
     // The lead hears it in its next command.
@@ -374,16 +374,45 @@ describe("team mode through atelier-team", () => {
     // One task in full, for the lead and for members.
     expect((await shim("lead1", "board", { task: "t1" })).text).toMatch(/^T1 \[done\] Write the list\n.*\nResult:\n  wrote three lines/);
     expect((await shim(writer, "read", { task: "T1" })).text).toContain("Result:\n  wrote three lines");
-    expect((await shim(writer, "task", { action: "show", id: "T1" })).text).toContain("Result:\n  wrote three lines");
-    expect((await shim(writer, "task", { action: "show" })).isError).toBe(true);
-    expect((await shim("lead1", "board", { task: "T9" })).text).toContain("There is no task T9. Tasks: T1, T2.");
+    expect((await shim(writer, "piece", { action: "show", id: "T1" })).text).toContain("Result:\n  wrote three lines");
+    expect((await shim(writer, "piece", { action: "show" })).isError).toBe(true);
+    expect((await shim("lead1", "board", { task: "T9" })).text).toContain("There is no piece T9. Pieces: T1, T2.");
+  });
+});
+
+describe("the 1.0 command names", () => {
+  it("still work for an agent started before the update, but the help lists only the new names", async () => {
+    await store.setLead(lead("delegation"));
+    const leadHelp = (await shim("lead1", "help")).text;
+    expect(leadHelp).toMatch(/^ {2}hand {2}Hand out pieces$/m);
+    expect(leadHelp).toMatch(/^ {2}pieces {2}/m);
+    expect(leadHelp).not.toMatch(/^ {2}(delegate|tasks) /m);
+    // Help asked for an old name explains the new command.
+    expect((await shim("lead1", "help", { command: "delegate" })).text).toContain("atelier-team hand: Hand out pieces");
+    const handed = await shim("lead1", "delegate", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
+    expect(handed.isError).toBe(false);
+    expect(handed.text).toContain("- writer (claude/haiku): started");
+    // An unknown name is reported as typed.
+    expect((await shim("lead1", "nope")).text).toContain('Unknown command "nope"');
+  });
+
+  it("let a hand and a pieces board of a shared bench work under the old names", async () => {
+    await store.setLead(lead("team"));
+    await shim("lead1", "brief", { brief: { title: "Todo", goal: "A todo list", requirements: ["three items"], acceptance: ["three lines"] }, tasks: [{ title: "Write the list", role: "writer" }], roles: ["writer"] });
+    await store.setPendingBrief("lead1", { ...store.pendingBrief("lead1")!, confirmedBy: "panel" });
+    expect((await shim("lead1", "kickoff", { userConfirmation: "confirmed in panel" })).isError).toBe(false);
+    const writer = fake.launched.find((entry) => entry.prompt.includes('You are "writer"'))!.terminalId;
+    expect((await shim(writer, "help")).text).toMatch(/^ {2}piece {2}/m);
+    expect((await shim(writer, "help")).text).not.toMatch(/^ {2}task /m);
+    expect((await shim(writer, "task", { action: "claim" })).text).toContain("T1 is yours");
+    expect((await shim("lead1", "tasks", { changes: [{ id: "T1", state: "todo" }] })).isError).toBe(false);
   });
 });
 
 describe("Orca status", () => {
   it("doesn't end a member's turn on the idle status it reports while starting", async () => {
     await store.setLead(lead("delegation"));
-    await shim("lead1", "delegate", { tasks: [{ role: "checker", task: "Write checks/a.check" }] });
+    await shim("lead1", "hand", { tasks: [{ role: "checker", task: "Write checks/a.check" }] });
     const checker = fake.launched[0]!.terminalId;
     fake.idle(checker);
     await onAgentStatus({ terminalId: checker, state: "done" });
@@ -465,7 +494,7 @@ describe("members that ride Orca's orchestration", () => {
     await store.mutate(run.id, (current) => finishMember(current, "term_d4", "completed", "done", new Date().toISOString()));
     const reply = await shim("lead1", "close", { closeMembers: true });
     expect(reply.isError).toBe(false);
-    expect(reply.text).toContain("Stopped 1 member worker");
+    expect(reply.text).toContain("Stopped 1 hand worker");
     expect(on.calls.some((args) => args.slice(0, 2).join(" ") === "orchestration worker-stop" && args.join(" ").includes("ctx_stop"))).toBe(true);
     expect(closed).toHaveBeenCalledWith("term_d4");
     expect(store.get(run.id)!.status).toBe("closed");
@@ -554,9 +583,9 @@ describe("members that ride Orca's orchestration", () => {
     takeWorkers();
     expect(await detectOrchestration(on)).toBe(true);
     await store.setLead(lead("delegation"));
-    const delegated = await shim("lead1", "delegate", { tasks: [{ role: "writer", task: "Write notes/a.txt" }, { role: "checker", task: "Write checks/a.check" }], title: "Docs" });
+    const delegated = await shim("lead1", "hand", { tasks: [{ role: "writer", task: "Write notes/a.txt" }, { role: "checker", task: "Write checks/a.check" }], title: "Docs" });
     expect(delegated.isError).toBe(false);
-    expect(delegated.text).not.toContain("did not take this member");
+    expect(delegated.text).not.toContain("did not take this hand");
     const [writer, checker] = on.launched.map((entry) => entry.terminalId) as [string, string];
     const run = store.leadRun("lead1", true)!;
 
@@ -584,7 +613,7 @@ describe("members that ride Orca's orchestration", () => {
     takeWorkers();
     expect(await detectOrchestration(on)).toBe(true);
     await store.setLead(lead("delegation"));
-    await shim("lead1", "delegate", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
+    await shim("lead1", "hand", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
     const writer = on.launched[0]!.terminalId;
     expect(store.member(writer)).toMatchObject({ dispatchId: "ctx_w1", orcaTaskId: "task_w1" });
     const execs: string[][] = [];
@@ -605,9 +634,9 @@ describe("members that ride Orca's orchestration", () => {
     });
     expect(await detectOrchestration(on)).toBe(true);
     await store.setLead(lead("delegation"));
-    const delegated = await shim("lead1", "delegate", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
+    const delegated = await shim("lead1", "hand", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
     expect(delegated.isError).toBe(false);
-    expect(delegated.text).toContain("writer: Orca's orchestration did not take this member; the plugin dispatches it itself.");
+    expect(delegated.text).toContain("writer: Orca's orchestration did not take this hand; the plugin dispatches it itself.");
     const writer = on.launched[0]!.terminalId;
     expect(store.member(writer)?.dispatchId).toBeUndefined();
     expect(store.leadRun("lead1", true)!.members[0]!.state).toBe("working");
@@ -621,7 +650,7 @@ describe("members that ride Orca's orchestration", () => {
     takeWorkers();
     expect(await detectOrchestration(on)).toBe(true);
     await store.setLead(lead("delegation"));
-    await shim("lead1", "delegate", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
+    await shim("lead1", "hand", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
     const writer = on.launched[0]!.terminalId;
     expect(store.member(writer)?.dispatchId).toBe("ctx_w1");
     // A minute on, so the end of turn is well past the task's dispatch.
@@ -668,7 +697,7 @@ describe("members that ride Orca's orchestration", () => {
     initCollaboration(offline, store, async (session) => ({ team: session.team, source: "the test team" }), "/plugins/atelier/bin/atelier-team");
     expect(await detectOrchestration(offline)).toBe(false);
     await store.setLead(lead("delegation"));
-    const delegated = await shim("lead1", "delegate", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
+    const delegated = await shim("lead1", "hand", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
     expect(delegated.isError).toBe(false);
     expect(delegated.text).not.toContain("orchestration");
     const writer = offline.launched[0]!.terminalId;
@@ -687,7 +716,7 @@ describe("members that ride Orca's orchestration", () => {
     offline.idle("lead1");
     expect((await shim(writer, "report", { result: "Added the title line" })).isError).toBe(false);
     const waited = await shim("lead1", "wait", { timeoutSeconds: 5 });
-    expect(waited.text).toContain("Every member has finished");
+    expect(waited.text).toContain("Every hand has finished");
     expect(waited.text).toContain("Added the title line");
 
     offline.idle(writer);
@@ -786,9 +815,12 @@ describe("the launch hook", () => {
     mkdirSync(join(repo, ".agents", "teams"), { recursive: true });
     writeFileSync(join(repo, ".agents", "teams", "web.team.json"), JSON.stringify(team("auto")));
     expect(parseDirective("@atelier web delegation\nAdd a toggle")).toEqual({ name: "web", mode: "delegation", request: "Add a toggle" });
+    // The shop's words name the same modes.
+    expect(parseDirective("@atelier web solo\nAdd a toggle")).toEqual({ name: "web", mode: "delegation", request: "Add a toggle" });
+    expect(parseDirective("@atelier Fast pair Shared\nAdd a toggle")).toEqual({ name: "Fast pair", mode: "team", request: "Add a toggle" });
     const event = await onAgentLaunch(deps(), { agent: "claude", workspaceId: `p::${repo}`, terminalId: "t5", command: `claude '@atelier web delegation\nAdd a dark mode toggle'`, env: {} });
     const words = shellWords(event.command);
-    expect(words.at(-1)).toContain("You are the lead of the agent team");
+    expect(words.at(-1)).toContain("You are the foreman of the commission");
     expect(words.at(-1)).toContain("Add a dark mode toggle");
     expect(words).toContain("--append-system-prompt");
     const session = store.lead("t5")!;
@@ -860,7 +892,7 @@ describe("team members whose turn ends before their work does", () => {
     expect(fake.sent.filter((entry) => entry.terminalId === checker)).toEqual([]);
     await backdate(runId, checker);
     await turnEnds(checker);
-    expect(fake.sent.filter((entry) => entry.terminalId === checker).map((entry) => entry.text.split("\n")[0])).toEqual(["[atelier] Team run run_turns, round 2 of 2: review."]);
+    expect(fake.sent.filter((entry) => entry.terminalId === checker).map((entry) => entry.text.split("\n")[0])).toEqual(["[atelier] Commission run_turns, round 2 of 2: review."]);
     expect(member(runId, checker)).toMatchObject({ state: "working", roundOwed: 0 });
     expect(store.get(runId)!.posts.some((post) => /could not start round/.test(post.text))).toBe(false);
   });

@@ -76,7 +76,7 @@ describe("Intake", () => {
 
   it("is passed once a run exists, with the note for the mode", () => {
     expect(noteOf(lifecycleOf(input()), "intake")).toBe("brief confirmed");
-    expect(noteOf(lifecycleOf(input({ run: newRun({ mode: "delegation", brief: null }) })), "intake")).toBe("no brief in delegation");
+    expect(noteOf(lifecycleOf(input({ run: newRun({ mode: "delegation", brief: null }) })), "intake")).toBe("no brief when solo");
   });
 
   it("starts the strip again when a new brief waits after an earlier run, even if that run's CI had failed", () => {
@@ -244,7 +244,7 @@ describe("Review", () => {
 
   it("is passed with a note in delegation", () => {
     const run: Run = { ...newRun({ mode: "delegation", brief: null, members: [member("a", { state: "done", collected: true })] }), batches: [{ round: 1, title: "s", reason: "", at: NOW, taskIds: ["T1"], warnings: [], followUp: false, summary: "", summaryAt: null }] };
-    expect(noteOf(lifecycleOf(input({ run })), "review")).toBe("no review in delegation");
+    expect(noteOf(lifecycleOf(input({ run })), "review")).toBe("no review when solo");
   });
 
   it("is now between the work round and the review round", () => {
@@ -359,26 +359,26 @@ describe("Ready and Close", () => {
     const over = { run: worked(), hands: [hand("api", pr(142, { verdict: "pass" }))] };
     const punches = lifecycleOf(input(over));
     expect(strip(punches)).toBe("PPPPPPPN");
-    expect(noteOf(punches, "ready")).toBe("run finished, PR #142 green");
+    expect(noteOf(punches, "ready")).toBe("work finished, PR #142 green");
     expect(stampFor(over)).toBe("ready");
   });
 
   it("Ready says there is no PR when there is none", () => {
-    expect(noteOf(lifecycleOf(input({ run: worked() })), "ready")).toBe("run finished, no PR");
+    expect(noteOf(lifecycleOf(input({ run: worked() })), "ready")).toBe("work finished, no PR");
   });
 
   it("Close is passed when the session ended, and the stamp says closed", () => {
     const over = { run: worked(), ended: true };
     const punches = lifecycleOf(input(over));
     expect(strip(punches)).toBe("PPPPPPPP");
-    expect(noteOf(punches, "close")).toBe("session ended");
+    expect(noteOf(punches, "close")).toBe("commission ended");
     expect(stampFor(over)).toBe("closed");
   });
 
   it("Close is passed when the run is closed, though the session lives", () => {
     const punches = lifecycleOf(input({ run: worked({ status: "closed" }) }));
     expect(strip(punches)).toBe("PPPPPPPP");
-    expect(noteOf(punches, "close")).toBe("run closed");
+    expect(noteOf(punches, "close")).toBe("commission closed");
   });
 
   it("a session ended early leaves the steps it never reached ahead and nothing now", () => {
@@ -509,7 +509,7 @@ describe("replay of the delegation fixture run", () => {
       run = attachPacket(next, `T${index + 1}`);
     }
     expect(strip(lifecycleOf(input({ run })))).toBe("PPNAAAAA");
-    expect(noteOf(lifecycleOf(input({ run })), "plan")).toBe("split into 3 packets");
+    expect(noteOf(lifecycleOf(input({ run })), "plan")).toBe("split into 3 pieces");
 
     for (const [, agentId] of packets) run = finishMember(run, agentId, "completed", "Added the timeouts.", NOW);
     const reported = lifecycleOf(input({ run }));
@@ -519,7 +519,7 @@ describe("replay of the delegation fixture run", () => {
     run = markCollected(run, NOW);
     const collected = lifecycleOf(input({ run }));
     expect(strip(collected)).toBe("PPPPPPPN");
-    expect(noteOf(collected, "review")).toBe("no review in delegation");
+    expect(noteOf(collected, "review")).toBe("no review when solo");
     expect(stampOf(input({ run }), collected)).toBe("ready");
 
     // A follow-up to one hand: a new batch, and Hands is now again.

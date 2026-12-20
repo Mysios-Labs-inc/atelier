@@ -548,7 +548,7 @@ export function finishMember(run: Run, agentId: string, outcome: "completed" | "
   if (held.length) {
     next = { ...next, tasks: next.tasks.map((task) => (held.includes(task) ? { ...task, state: "todo", owner: null, ownerTitle: null, plan: null, returnedBy: agentId, updatedAt: now } : task)) };
     const ids = held.map((task) => task.id).join(", ");
-    next = addPost(next, { author: "lead", agentId: run.leadAgentId, kind: "note", text: zh ? `${member.title} 本轮结束时没有完成 ${ids}，已放回任务板。` : `${member.title} ended its turn without finishing ${ids}; back on the board.`, to: [], files: [] }, now).run;
+    next = addPost(next, { author: "lead", agentId: run.leadAgentId, kind: "note", text: zh ? `${member.title} 本轮结束时没有完成 ${ids}，已放回工件板。` : `${member.title} ended its turn without finishing ${ids}; back on the board.`, to: [], files: [] }, now).run;
   }
   const kept = new Set(next.tasks.filter((task) => task.owner === agentId && task.state === "doing").flatMap((task) => task.files));
   return { ...next, claims: next.claims.filter((claim) => claim.agentId !== agentId || kept.has(claim.path)) };
@@ -598,7 +598,7 @@ export function addTasks(run: Run, tasks: readonly NewTask[], createdBy: string,
       const byPosition = Number.isInteger(position) && position >= 1 && position <= index ? added[position - 1] : undefined;
       const known = { ...run, tasks: [...run.tasks, ...added] };
       const target = byPosition ?? taskOf(known, Number.isInteger(position) ? `T${position}` : trimmed);
-      if (!target) errors.push(say(run, `task ${index + 1} ("${input.title}"): "${trimmed}" is not an earlier task (use a task id such as T2, or the position of an earlier task in this list, counted from 1)`, `任务 ${index + 1}（「${input.title}」）：「${trimmed}」不是排在它前面的任务（请写任务编号，例如 T2，或本列表中排在它前面的任务的序号，从 1 开始）`));
+      if (!target) errors.push(say(run, `piece ${index + 1} ("${input.title}"): "${trimmed}" is not an earlier piece (use a piece id such as T2, or the position of an earlier piece in this list, counted from 1)`, `工件 ${index + 1}（「${input.title}」）：「${trimmed}」不是排在它前面的工件（请写工件编号，例如 T2，或本列表中排在它前面的工件的序号，从 1 开始）`));
       else if (!deps.includes(target.id)) deps.push(target.id);
     }
     number += 1;
@@ -627,14 +627,14 @@ export function addTasks(run: Run, tasks: readonly NewTask[], createdBy: string,
 /** The member takes a task: the given one, else the first ready one for its role, else the first ready one for anyone. */
 export function claimTask(run: Run, agentId: string, id: string | undefined, now: string): { run: Run; task?: BoardTask; error?: string } {
   const member = memberOf(run, agentId);
-  if (!member) return { run, error: say(run, "You are not a member of this run.", "你不是这次运行的成员。") };
-  if (member.retired) return { run, error: say(run, "You were replaced in this run; take no more tasks.", "你在这次运行中已被替换，不要再领取任务。") };
+  if (!member) return { run, error: say(run, "You are not a hand of this commission.", "你不是这个委托的帮手。") };
+  if (member.retired) return { run, error: say(run, "You were replaced in this commission; take no more pieces.", "你在这个委托中已被替换，不要再领取工件。") };
   const ready = run.tasks.filter((task) => taskReady(run, task) && mayTake(member, task));
   const task = id
     ? taskOf(run, id)
     : ready.find((entry) => entry.role !== null) ?? ready[0];
-  if (!task) return { run, error: id ? say(run, `There is no task ${id}.`, `没有任务 ${id}。`) : say(run, "No open task is ready for you.", "现在没有可以领取的任务。") };
-  if (task.state === "doing") return { run, error: say(run, `${task.id} is already taken by ${task.ownerTitle ?? "another member"}.`, `${task.id} 已被 ${task.ownerTitle ?? "其他成员"} 领取。`) };
+  if (!task) return { run, error: id ? say(run, `There is no piece ${id}.`, `没有工件 ${id}。`) : say(run, "No open piece is ready for you.", "现在没有可以领取的工件。") };
+  if (task.state === "doing") return { run, error: say(run, `${task.id} is already taken by ${task.ownerTitle ?? "another hand"}.`, `${task.id} 已被 ${task.ownerTitle ?? "其他帮手"} 领取。`) };
   if (task.state !== "todo") return { run, error: say(run, `${task.id} is ${task.state}.`, `${task.id} 的状态是 ${task.state}。`) };
   if (!mayTake(member, task)) return { run, error: say(run, `${task.id} is for the ${task.role} role.`, `${task.id} 指定给角色 ${task.role}。`) };
   const waiting = waitingOn(run, task);
@@ -642,7 +642,7 @@ export function claimTask(run: Run, agentId: string, id: string | undefined, now
   let next = run;
   if (task.files.length) {
     const result = claimPaths(next, agentId, task.files, now);
-    if (result.conflicts.length) return { run, error: say(run, `${task.id}'s files are held: ${result.conflicts.map((conflict) => `${conflict.path} by ${conflict.heldBy}`).join("; ")}. Take another task or ask them on the board.`, `${task.id} 的文件已被占用：${result.conflicts.map((conflict) => `${conflict.path}（${conflict.heldBy}）`).join("；")}。请领取其他任务，或在黑板上问对方。`) };
+    if (result.conflicts.length) return { run, error: say(run, `${task.id}'s files are held: ${result.conflicts.map((conflict) => `${conflict.path} by ${conflict.heldBy}`).join("; ")}. Take another piece or ask them on the board.`, `${task.id} 的文件已被占用：${result.conflicts.map((conflict) => `${conflict.path}（${conflict.heldBy}）`).join("；")}。请领取其他工件，或在黑板上问对方。`) };
     next = result.run;
   }
   const taken = { ...task, state: "doing" as const, owner: agentId, ownerTitle: member.title, plan: null, returnedBy: null, updatedAt: now };
@@ -652,9 +652,9 @@ export function claimTask(run: Run, agentId: string, id: string | undefined, now
 /** The owner finishes a task; its files are released. */
 export function completeTask(run: Run, agentId: string, id: string, result: string, now: string): { run: Run; task?: BoardTask; error?: string } {
   const task = taskOf(run, id);
-  if (!task) return { run, error: say(run, `There is no task ${id}.`, `没有任务 ${id}。`) };
-  if (task.owner !== agentId || task.state !== "doing") return { run, error: say(run, `${task.id} is not yours to finish (${task.state}${task.ownerTitle ? `, ${task.ownerTitle}` : ""}). Claim it first.`, `${task.id} 不是你正在做的任务（${task.state}${task.ownerTitle ? `，${task.ownerTitle}` : ""}），请先领取。`) };
-  if (run.planApproval && task.plan?.status !== "approved") return { run, error: say(run, `${task.id} needs an approved plan first: submit it (action "plan") and end your turn; the lead approves or sends it back.`, `${task.id} 需要先通过计划审批：提交计划（action "plan"）后结束本轮，由协调器批准或打回。`) };
+  if (!task) return { run, error: say(run, `There is no piece ${id}.`, `没有工件 ${id}。`) };
+  if (task.owner !== agentId || task.state !== "doing") return { run, error: say(run, `${task.id} is not yours to finish (${task.state}${task.ownerTitle ? `, ${task.ownerTitle}` : ""}). Claim it first.`, `${task.id} 不是你正在做的工件（${task.state}${task.ownerTitle ? `，${task.ownerTitle}` : ""}），请先领取。`) };
+  if (run.planApproval && task.plan?.status !== "approved") return { run, error: say(run, `${task.id} needs an approved plan first: submit it (action "plan") and end your turn; the foreman approves or sends it back.`, `${task.id} 需要先通过计划审批：提交计划（action "plan"）后结束本轮，由工头批准或打回。`) };
   if (!result.trim()) return { run, error: say(run, "Say what you changed and how you checked it in the result.", "请在 result 里写清改了什么、怎么验证的。") };
   const done = { ...task, state: "done" as const, result: result.trim(), updatedAt: now };
   const next = task.files.length ? releaseClaims(run, agentId, task.files) : run;
@@ -664,7 +664,7 @@ export function completeTask(run: Run, agentId: string, id: string, result: stri
 /** The owner puts a task back on the board. */
 export function releaseTask(run: Run, agentId: string, id: string, now: string): { run: Run; error?: string } {
   const task = taskOf(run, id);
-  if (!task || task.owner !== agentId || task.state !== "doing") return { run, error: say(run, `${id} is not a task you are working on.`, `${id} 不是你正在做的任务。`) };
+  if (!task || task.owner !== agentId || task.state !== "doing") return { run, error: say(run, `${id} is not a piece you are working on.`, `${id} 不是你正在做的工件。`) };
   const next = task.files.length ? releaseClaims(run, agentId, task.files) : run;
   return { run: { ...next, updatedAt: now, tasks: next.tasks.map((entry) => (entry.id === task.id ? { ...entry, state: "todo", owner: null, ownerTitle: null, plan: null, returnedBy: agentId, updatedAt: now } : entry)) } };
 }
@@ -690,7 +690,7 @@ export function updateTasks(run: Run, changes: readonly TaskChange[], now: strin
   for (const change of changes) {
     const task = taskOf(next, change.id);
     if (!task) {
-      errors.push(say(run, `There is no task ${change.id}.`, `没有任务 ${change.id}。`));
+      errors.push(say(run, `There is no piece ${change.id}.`, `没有工件 ${change.id}。`));
       continue;
     }
     let deps = task.deps;
@@ -700,7 +700,7 @@ export function updateTasks(run: Run, changes: readonly TaskChange[], now: strin
       const refs = change.after.map((dep) => { const value = String(dep).trim(); return /^\d+$/.test(value) ? `T${Number(value)}` : value; });
       const bad = refs.filter((dep) => !earlier.has(dep.toLowerCase()));
       if (bad.length) {
-        errors.push(say(run, `${task.id} can only wait for earlier tasks, not ${bad.join(", ")}.`, `${task.id} 只能等待排在它前面的任务，不能等待 ${bad.join(", ")}。`));
+        errors.push(say(run, `${task.id} can only wait for earlier pieces, not ${bad.join(", ")}.`, `${task.id} 只能等待排在它前面的工件，不能等待 ${bad.join(", ")}。`));
         continue;
       }
       deps = refs.map((dep) => taskOf(next, dep)!.id);
@@ -779,8 +779,8 @@ export function assignTasks(run: Run, assignments: readonly Assignment[], now: s
 /** Sends a done task back to its role with the reviewer's reason; the next owner reads the feedback. */
 export function rejectTask(run: Run, id: string, feedback: string, now: string): { run: Run; task?: BoardTask; error?: string } {
   const task = taskOf(run, id);
-  if (!task) return { run, error: say(run, `There is no task ${id}.`, `没有任务 ${id}。`) };
-  if (task.state !== "done") return { run, error: say(run, `${task.id} is ${task.state}; only a done task can be sent back.`, `${task.id} 的状态是 ${task.state}，只能打回已完成的任务。`) };
+  if (!task) return { run, error: say(run, `There is no piece ${id}.`, `没有工件 ${id}。`) };
+  if (task.state !== "done") return { run, error: say(run, `${task.id} is ${task.state}; only a done piece can be sent back.`, `${task.id} 的状态是 ${task.state}，只能打回已完成的工件。`) };
   if (!feedback.trim()) return { run, error: say(run, "Say what is wrong, so the next owner can fix it.", "请写明问题所在，方便下一个负责人修正。") };
   const reopened: BoardTask = { ...task, state: "todo", owner: null, ownerTitle: null, plan: null, returnedBy: null, feedback: feedback.trim(), result: `previous attempt: ${excerpt(task.result, 300)}`, updatedAt: now };
   return { run: { ...run, updatedAt: now, tasks: run.tasks.map((entry) => (entry.id === task.id ? reopened : entry)) }, task: reopened };
@@ -788,9 +788,9 @@ export function rejectTask(run: Run, id: string, feedback: string, now: string):
 
 /** The owner submits its plan for a task, in a run with plan approval. */
 export function submitPlan(run: Run, agentId: string, id: string, text: string, now: string): { run: Run; task?: BoardTask; error?: string } {
-  if (!run.planApproval) return { run, error: say(run, "This run doesn't need plan approval; go ahead with the task.", "这次运行不需要计划审批，直接做任务即可。") };
+  if (!run.planApproval) return { run, error: say(run, "This commission doesn't need plan approval; go ahead with the piece.", "这个委托不需要计划审批，直接做工件即可。") };
   const task = taskOf(run, id);
-  if (!task || task.owner !== agentId || task.state !== "doing") return { run, error: say(run, `${id} is not a task you are working on. Claim it first.`, `${id} 不是你正在做的任务，请先领取。`) };
+  if (!task || task.owner !== agentId || task.state !== "doing") return { run, error: say(run, `${id} is not a piece you are working on. Claim it first.`, `${id} 不是你正在做的工件，请先领取。`) };
   if (!text.trim()) return { run, error: say(run, "The plan is empty.", "计划是空的。") };
   const planned: BoardTask = { ...task, plan: { text: text.trim(), status: "pending", feedback: "", notified: false, delivered: false }, updatedAt: now };
   return { run: { ...run, updatedAt: now, tasks: run.tasks.map((entry) => (entry.id === task.id ? planned : entry)) }, task: planned };
@@ -905,38 +905,38 @@ const WORDS = {
   en: {
     taskState: { todo: "todo", doing: "doing", done: "done", dropped: "dropped" } as Record<TaskState, string>,
     waitsFor: "waits for", anyone: "anyone", result: "result", plan: "plan", planStatus: { pending: "pending", approved: "approved", rejected: "rejected" } as Record<TaskPlan["status"], string>,
-    lead: "lead", sentBack: "sent back", files: "files", noTasks: "No tasks on the board.", tasks: "Tasks",
+    lead: "foreman", sentBack: "sent back", files: "files", noTasks: "No pieces on the board.", tasks: "Pieces",
     round: "round", empty: "The board is empty.", noNew: (seq: number) => `No new posts since #${seq}.`,
     more: (seq: number) => `… more posts after #${seq}; read again with since ${seq}.`,
     inbox: (count: number) => `📬 ${count} new message${count === 1 ? "" : "s"} for you:`,
     requirements: "Requirements", acceptance: "Acceptance criteria", constraints: "Constraints", outOfScope: "Out of scope",
     memberState: { working: "working", done: "finished", attention: "needs attention", failed: "failed" } as Record<MemberState, string>,
     runState: { closed: "closed", finished: "finished", progress: "in progress" },
-    run: (id: string, mode: string, pattern: string, title: string) => `Run ${id} (${mode} mode, ${pattern}) "${title}"`,
+    run: (id: string, mode: string, pattern: string, title: string) => `Commission ${id} (${mode} mode, ${pattern}) "${title}"`,
     roundOf: (round: number, rounds: number) => `round ${round} of ${rounds}`, batch: (round: number) => `batch ${round}`,
-    task: "task", claims: "Claims", noMembers: "no members yet", board: (count: number, unread: number) => `Board: ${count} posts, ${unread} unread.`,
-    mode: { team: "team", delegation: "delegation" } as Record<CollabMode, string>,
+    task: "piece", claims: "Claims", noMembers: "no hands yet", board: (count: number, unread: number) => `Board: ${count} posts, ${unread} unread.`,
+    mode: { team: "shared bench", delegation: "solo" } as Record<CollabMode, string>,
     colon: ": ", comma: ", ", paren: (text: string) => ` (${text})`,
-    shortened: (readOne: string) => `(Results and plans are shortened here. Read one task in full: ${readOne}.)`,
-    detail: { role: "Role", owner: "Owner", after: "After", addedBy: "Added by", updated: "Updated", detail: "Detail", result: "Result", plan: "Plan", leadSaid: "The lead", sentBack: "Sent back", waiting: "waiting for" },
+    shortened: (readOne: string) => `(Results and plans are shortened here. Read one piece in full: ${readOne}.)`,
+    detail: { role: "Role", owner: "Owner", after: "After", addedBy: "Added by", updated: "Updated", detail: "Detail", result: "Result", plan: "Plan", leadSaid: "The foreman", sentBack: "Sent back", waiting: "waiting for" },
   },
   zh: {
     taskState: { todo: "待办", doing: "进行中", done: "已完成", dropped: "已取消" } as Record<TaskState, string>,
     waitsFor: "等待", anyone: "任何人", result: "结果", plan: "计划", planStatus: { pending: "待审批", approved: "已批准", rejected: "已打回" } as Record<TaskPlan["status"], string>,
-    lead: "协调器", sentBack: "被打回", files: "文件", noTasks: "任务板上还没有任务。", tasks: "任务",
+    lead: "工头", sentBack: "被打回", files: "文件", noTasks: "工件板上还没有工件。", tasks: "工件",
     round: "第", empty: "黑板上还没有帖子。", noNew: (seq: number) => `#${seq} 之后没有新帖子。`,
     more: (seq: number) => `…… #${seq} 之后还有帖子；用 since ${seq} 继续读取。`,
     inbox: (count: number) => `📬 你有 ${count} 条新消息：`,
     requirements: "需求", acceptance: "验收标准", constraints: "约束", outOfScope: "不在范围内",
     memberState: { working: "进行中", done: "已完成", attention: "需处理", failed: "失败" } as Record<MemberState, string>,
     runState: { closed: "已结束", finished: "已完成", progress: "进行中" },
-    run: (id: string, mode: string, pattern: string, title: string) => `运行 ${id}（${mode}模式，${pattern}）「${title}」`,
+    run: (id: string, mode: string, pattern: string, title: string) => `委托 ${id}（${mode}模式，${pattern}）「${title}」`,
     roundOf: (round: number, rounds: number) => `第 ${round}/${rounds} 轮`, batch: (round: number) => `第 ${round} 批`,
-    task: "任务", claims: "已认领", noMembers: "还没有成员", board: (count: number, unread: number) => `黑板：${count} 条帖子，${unread} 条未读。`,
-    mode: { team: "团队", delegation: "委派" } as Record<CollabMode, string>,
+    task: "工件", claims: "已认领", noMembers: "还没有帮手", board: (count: number, unread: number) => `黑板：${count} 条帖子，${unread} 条未读。`,
+    mode: { team: "共享工作台", delegation: "独立" } as Record<CollabMode, string>,
     colon: "：", comma: "，", paren: (text: string) => `（${text}）`,
-    shortened: (readOne: string) => `（以上结果和计划有删节。读取单个任务全文：${readOne}。）`,
-    detail: { role: "角色", owner: "负责人", after: "依赖", addedBy: "创建者", updated: "更新于", detail: "说明", result: "结果", plan: "计划", leadSaid: "协调器", sentBack: "被打回", waiting: "等待中" },
+    shortened: (readOne: string) => `（以上结果和计划有删节。读取单个工件全文：${readOne}。）`,
+    detail: { role: "角色", owner: "负责人", after: "依赖", addedBy: "创建者", updated: "更新于", detail: "说明", result: "结果", plan: "计划", leadSaid: "工头", sentBack: "被打回", waiting: "等待中" },
   },
 };
 
@@ -1061,7 +1061,7 @@ export interface ChatMessage {
   at?: string;
 }
 
-/** A brief the lead showed the user, waiting for their confirmation; `seq` is the end of the lead's chat when it was recorded. */
+/** A brief the foreman showed the user, waiting for their confirmation; `seq` is the end of the foreman's chat when it was recorded. */
 export interface PendingBrief {
   brief: Omit<Brief, "userConfirmation">;
   roles: string[];

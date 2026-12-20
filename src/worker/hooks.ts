@@ -3,6 +3,7 @@
 // prompt starts with `@atelier` becomes a team's lead, which is how a native "new session" turns into a team session.
 import { posix, win32 } from "node:path";
 import { cliModelArgs } from "../shared/agents";
+import { modeOfWord } from "../shared/presets-view";
 import { isTeamMode, languageFromLocale, PLUGIN_MESSAGE_PREFIX, type TeamMode } from "../shared/modes";
 import { baseName, ENV, isWslPath } from "../shared/paths";
 import { promptsFor } from "../shared/prompts";
@@ -65,14 +66,16 @@ export function shellQuote(word: string): string {
 }
 
 export const LAUNCH_MARKER = /^\[atelier:(L[0-9A-F]{8})\]\n?/;
-/** `@atelier [name] [mode]` on the first line of a new agent's first prompt. */
+/** `@atelier [preset] [mode]` on the first line of a new agent's first prompt; the mode is auto, shared, solo or none (team and delegation still work). */
 export const TEAM_DIRECTIVE = /^@atelier(?:[ \t]+([^\n]*))?(?:\n|$)/i;
 
 export function parseDirective(prompt: string): { name: string; mode: TeamMode | null; request: string } | null {
   const match = prompt.match(TEAM_DIRECTIVE);
   if (!match) return null;
   const words = (match[1] ?? "").trim().split(/\s+/).filter(Boolean);
-  const mode = words.length && isTeamMode(words.at(-1)!.toLowerCase()) ? (words.pop()!.toLowerCase() as TeamMode) : null;
+  const last = words.at(-1)?.toLowerCase();
+  const mode = last === undefined ? null : modeOfWord(last) ?? (isTeamMode(last) ? last : null);
+  if (mode) words.pop();
   return { name: words.join(" "), mode, request: prompt.slice(match[0].length).trim() };
 }
 
@@ -106,10 +109,10 @@ export async function nativeLead(deps: HookDeps, input: { terminalId: string; wo
     team = found.team;
     source = found.source;
   } else {
-    // No team file or preset fits: a team of one candidate, the agent the user started.
+    // No project preset or stored preset fits: a preset of one candidate, the agent the user started.
     team = { ...blankTeam(input.directive.name || "ad hoc"), lead: { agent: input.agent, model: undefined, effort: undefined }, candidates: [{ name: input.agent, agent: input.agent, model: undefined, effort: undefined, notes: "" }] };
     source = { kind: "inline" };
-    note = input.directive.name ? `No team or preset named "${input.directive.name}" was found; the lead works with one candidate, ${input.agent}.` : "No team was chosen (this project has no single team file and no default team); the lead works with one candidate.";
+    note = input.directive.name ? `No preset named "${input.directive.name}" was found; the foreman works with one candidate hand, ${input.agent}.` : "No preset was chosen (this project has no single project preset and no default preset); the foreman works with one candidate hand.";
   }
   const override = input.directive.mode && input.directive.mode !== team.mode ? input.directive.mode : null;
   const language = team.language ?? (settings.language === "zh" || settings.language === "en" ? settings.language : languageFromLocale(deps.locale()));
@@ -147,7 +150,7 @@ function withBinOnPath(env: Record<string, string>, bin: string, os: NodeJS.Plat
   return { ...rest, [key]: `${bin};${env[key] ?? process.env.PATH ?? ""}` };
 }
 
-const sourceText = (session: LeadSession) => (session.source.kind === "file" ? session.source.file : session.source.kind === "preset" ? `the preset "${teamTitle(session.team)}"` : "the team chosen at start");
+const sourceText = (session: LeadSession) => (session.source.kind === "file" ? session.source.file : session.source.kind === "preset" ? `the preset "${teamTitle(session.team)}"` : "the preset chosen at start");
 
 /** Rewrites an agent launch; returns the changed event, or null to leave it as it is. */
 export async function onAgentLaunch(deps: HookDeps, event: { agent: string; workspaceId: string | null; terminalId?: string; command: string; env: Record<string, string> }): Promise<typeof event> {

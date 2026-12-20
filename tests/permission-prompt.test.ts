@@ -379,12 +379,12 @@ describe("confirming a brief from the counter", () => {
     expect(said).toHaveLength(1);
   });
 
-  it("sends nothing for a session that is gone, has ended, or has no brief waiting", async () => {
+  it("sends nothing for a commission that is gone, has ended, or has no brief waiting", async () => {
     const worker = api();
-    expect(await worker.confirmBrief({ terminalId: "lead1" })).toMatchObject({ ok: false, error: "No brief waits for confirmation in that session." });
-    expect(await worker.confirmBrief({ terminalId: "nobody" })).toMatchObject({ ok: false, error: "That session is gone." });
+    expect(await worker.confirmBrief({ terminalId: "lead1" })).toMatchObject({ ok: false, error: "No brief waits for confirmation in that commission." });
+    expect(await worker.confirmBrief({ terminalId: "nobody" })).toMatchObject({ ok: false, error: "That commission is gone." });
     await withBrief({ endedAt: new Date().toISOString() });
-    expect(await worker.confirmBrief({ terminalId: "lead1" })).toMatchObject({ ok: false, error: "That session has ended." });
+    expect(await worker.confirmBrief({ terminalId: "lead1" })).toMatchObject({ ok: false, error: "That commission has ended." });
     expect(said).toEqual([]);
   });
 
@@ -398,11 +398,11 @@ describe("confirming a brief from the counter", () => {
 describe("ending a commission and showing a terminal from the counter", () => {
   it("ends only the lead of an open commission", async () => {
     const worker = api();
-    expect(await worker.endSession({ terminalId: "m1" })).toEqual({ ok: false, error: "That session is gone." });
+    expect(await worker.endSession({ terminalId: "m1" })).toEqual({ ok: false, error: "That commission is gone." });
     expect(await worker.endSession({ terminalId: "nobody" })).toMatchObject({ ok: false });
     expect(await worker.endSession({ terminalId: "lead1" })).toEqual({ ok: true });
     expect(store.lead("lead1")?.endedAt).toBeTruthy();
-    expect(await worker.endSession({ terminalId: "lead1" })).toEqual({ ok: false, error: "That session has already ended." });
+    expect(await worker.endSession({ terminalId: "lead1" })).toEqual({ ok: false, error: "That commission has already ended." });
   });
 
   it("says when Orca could not show the terminal", async () => {
@@ -501,9 +501,9 @@ describe("answering a foreman's question from the counter", () => {
   it("refuses a lead that is unknown or ended", async () => {
     await ask();
     const worker = api();
-    expect(await worker.answerQuestion({ terminalId: "nobody", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "That session is gone." });
+    expect(await worker.answerQuestion({ terminalId: "nobody", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "That commission is gone." });
     await store.patchLead("lead1", { endedAt: new Date().toISOString() });
-    expect(await worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "That session is gone." });
+    expect(await worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "That commission is gone." });
     expect(said).toEqual([]);
   });
 

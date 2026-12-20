@@ -101,11 +101,15 @@ function WaitCard({ item, now, onDone }: { item: WaitItem; now: number; onDone()
   switch (item.kind) {
     case "permission":
       if (item.prompt) {
-        // The worker answers only the prompt these lines show: a prompt that changed on screen is refused.
+        // The worker answers only the prompt these lines show: a prompt that changed on screen is refused. The agent's
+        // menu (the last `options` lines) is left out: the buttons below are its answers.
         const expect = item.prompt.lines;
+        // A count that isn't a menu inside the prompt shows every line: never less than Allow would approve.
+        const { options } = item.prompt;
+        const menu = Number.isInteger(options) && options > 0 && options < expect.length ? options : 0;
         body = (
           <>
-            <pre className="s-prompt">{expect.join("\n")}</pre>
+            <pre className="s-prompt">{expect.slice(0, expect.length - menu).join("\n")}</pre>
             {item.prompt.truncated ? <p className="s-note s-cut">{t("shop.promptCut")}</p> : null}
           </>
         );
@@ -314,7 +318,7 @@ export function minutesText(minutes: number): string {
 export function Week({ metrics }: { metrics: BoardView["metrics"] }) {
   const { accepted, readyToMerge, ci } = metrics;
   const rows: [string, string][] = [
-    [t("shop.week.accepted"), t("shop.week.acceptedValue", { week: accepted.week, month: accepted.month })],
+    [t("shop.week.accepted"), accepted.month ? t("shop.week.acceptedValue", { week: accepted.week, month: accepted.month }) : t("shop.week.acceptedNone")],
     [t("shop.week.ready"), readyToMerge.medianMinutes === null ? t("shop.noData") : minutesText(readyToMerge.medianMinutes)],
     [t("shop.week.ci"), ci.finished ? t("shop.week.ciValue", { failed: ci.failed, finished: ci.finished }) : t("shop.noData")],
     [t("shop.week.cost"), metrics.costPerAccepted === null ? t("shop.noData") : `$${metrics.costPerAccepted.toFixed(2)}`],

@@ -9,9 +9,64 @@ import { t } from "../i18n";
 import { ProviderMark } from "../kit";
 import { call } from "../orca";
 import type { Place } from "./counter";
+import { plainProblem, type ProblemField, type ProblemShape, type ProblemWho } from "./preset-problem";
 import { routeOf } from "./route";
 import { Sketch } from "./states";
 import { useRead } from "./use-read";
+
+const FIELD: Record<ProblemField, () => string> = {
+  agent: () => t("presets.field.agent"),
+  model: () => t("presets.field.model"),
+  effort: () => t("presets.field.effort"),
+  surface: () => t("presets.field.surface"),
+  name: () => t("presets.field.name"),
+  folders: () => t("presets.field.folders"),
+  folder: () => t("presets.field.folder"),
+  instructions: () => t("presets.field.instructions"),
+  notes: () => t("presets.field.notes"),
+  goal: () => t("presets.field.goal"),
+  mode: () => t("presets.field.mode"),
+  language: () => t("presets.field.language"),
+  roles: () => t("presets.field.roles"),
+  candidates: () => t("presets.field.candidates"),
+  lead: () => t("presets.field.lead"),
+};
+const SHAPE: Record<ProblemShape, () => string> = {
+  string: () => t("presets.shape.string"),
+  array: () => t("presets.shape.array"),
+  object: () => t("presets.shape.object"),
+  number: () => t("presets.shape.number"),
+  boolean: () => t("presets.shape.boolean"),
+};
+const whoOf = (who: ProblemWho) =>
+  who.kind === "preset" ? t("presets.who.preset") : who.kind === "foreman" ? t("presets.who.foreman") : who.kind === "role" ? t("presets.who.role", { n: who.n }) : t("presets.who.candidate", { n: who.n });
+
+/** A preset file's problem as a sentence; one this can't word stays as the schema wrote it. */
+export function problemText(raw: string): string {
+  const plain = plainProblem(raw);
+  if (!plain) return raw;
+  switch (plain.kind) {
+    case "missing": return t("presets.problem.missing", { who: whoOf(plain.who), field: FIELD[plain.field]() });
+    case "empty": return t("presets.problem.empty", { who: whoOf(plain.who), field: FIELD[plain.field]() });
+    case "type": return plain.field
+      ? t("presets.problem.type", { who: whoOf(plain.who), field: FIELD[plain.field](), shape: SHAPE[plain.shape]() })
+      : t("presets.problem.typeWhole", { who: whoOf(plain.who), shape: SHAPE[plain.shape]() });
+    case "option": return t("presets.problem.option", { who: whoOf(plain.who), field: FIELD[plain.field](), options: plain.options });
+    case "version": return t("presets.problem.version");
+    case "noHands": return t("presets.problem.noHands");
+    case "dupRole": return t("presets.problem.dupRole", { name: plain.name });
+    case "dupCandidate": return t("presets.problem.dupCandidate", { name: plain.name });
+    case "candidateIsRole": return t("presets.problem.candidateIsRole", { name: plain.name });
+    case "json": return t("presets.problem.json", { detail: plain.detail });
+    case "unreadable": return t("presets.problem.unreadable", { file: plain.file, reason: plain.reason });
+  }
+}
+
+/** One problem: the sentence, with the schema's own text kept as a tooltip for whoever edits the file. */
+export function Problem({ raw, as: Tag = "li" }: { raw: string; as?: "li" | "span" }) {
+  const text = problemText(raw);
+  return <Tag className="s-failed" title={text === raw ? undefined : raw}>{text}</Tag>;
+}
 
 export type SidebarPresets = { state: AppState; refresh(): void };
 
@@ -120,7 +175,7 @@ function Card({ card, place, sidebar, onStart, onChanged }: { card: PresetCard; 
     return (
       <article className="s-preset" aria-label={card.name}>
         <div className="s-preset-head"><b>{card.name}</b></div>
-        <ul className="s-preset-problems">{card.problems.map((problem) => <li key={problem} className="s-failed">{problem}</li>)}</ul>
+        <ul className="s-preset-problems">{card.problems.map((problem) => <Problem key={problem} raw={problem} />)}</ul>
         {sidebar ? <CardActions card={card} sidebar={sidebar} onChanged={onChanged} /> : null}
       </article>
     );
@@ -146,7 +201,7 @@ function Card({ card, place, sidebar, onStart, onChanged }: { card: PresetCard; 
           ))}
         </ul>
       ) : <p className="s-note">{t("presets.noHands")}</p>}
-      {card.problems.length ? <ul className="s-preset-problems">{card.problems.map((problem) => <li key={problem} className="s-failed">{problem}</li>)}</ul> : null}
+      {card.problems.length ? <ul className="s-preset-problems">{card.problems.map((problem) => <Problem key={problem} raw={problem} />)}</ul> : null}
       <div className="s-acts">
         {card.problems.length ? null : place === "panel" || sidebar ? (
           <button type="button" className="s-btn sm" onClick={() => onStart(card.key)}>{t("presets.start")}</button>

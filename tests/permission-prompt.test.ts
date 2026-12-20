@@ -20,8 +20,8 @@ const bash = bashPrompt as string[];
 
 describe("recognizing omp's permission prompt", () => {
   it("returns the header, the tool's details and the options of a prompt on screen, without the frame", () => {
-    expect(recognizePrompt("omp", bash)).toEqual({ lines: ["Allow tool: bash", "Command: git log -1 --oneline", "❯ Approve", "  Approve bash for this session", "  Deny"], truncated: false });
-    expect(recognizePrompt("omp", writePrompt as string[])).toEqual({ lines: ["Allow tool: write", "Path: /tmp/atelier-prompt-check.txt · Content: hi", "❯ Approve", "  Approve write for this session", "  Deny"], truncated: false });
+    expect(recognizePrompt("omp", bash)).toEqual({ lines: ["Allow tool: bash", "Command: git log -1 --oneline", "❯ Approve", "  Approve bash for this session", "  Deny"], truncated: false, options: 3 });
+    expect(recognizePrompt("omp", writePrompt as string[])).toEqual({ lines: ["Allow tool: write", "Path: /tmp/atelier-prompt-check.txt · Content: hi", "❯ Approve", "  Approve write for this session", "  Deny"], truncated: false, options: 3 });
   });
 
   it("finds nothing once the agent moved on", () => {
@@ -62,6 +62,8 @@ describe("recognizing omp's permission prompt", () => {
     const found = recognizePrompt("omp", screen)!;
     expect(found.truncated).toBe(true);
     expect(found.lines).toEqual(["Allow tool: bash", "Command: cat ~/app/a.txt", "Reason: line 0", "Reason: line 1", "… 6 more rows", "❯ Approve", "  Approve bash for this session", "  Deny"]);
+    // The card leaves out exactly the menu: a count one too high would hide the "… 6 more rows" line.
+    expect(found.lines.slice(0, found.lines.length - found.options)).toEqual(["Allow tool: bash", "Command: cat ~/app/a.txt", "Reason: line 0", "Reason: line 1", "… 6 more rows"]);
     expect(JSON.stringify(found)).not.toContain("/Users/");
   });
 

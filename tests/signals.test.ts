@@ -63,7 +63,7 @@ describe("the desktop notification for a new wait", () => {
     await notifier.read([]);
     // The prompt becomes readable and the date settles once Orca's status is known: still one wait.
     await notifier.read([permission({ since: "2026-12-20T11:59:00.000Z" })]);
-    await notifier.read([permission({ since: "2026-12-20T11:58:30.000Z", prompt: { lines: ["Allow tool: bash"], truncated: false } })]);
+    await notifier.read([permission({ since: "2026-12-20T11:58:30.000Z", prompt: { lines: ["Allow tool: bash"], truncated: false, options: 0 } })]);
     expect(sent.map((one) => one.title)).toEqual(["builder waits for you"]);
     // One read missing it (a flicker) is the same wait, even when reads are two minutes apart.
     now += 120_000;

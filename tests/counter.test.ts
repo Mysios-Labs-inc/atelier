@@ -21,8 +21,8 @@ const item = (patch: Partial<WaitItem>): WaitItem => ({
 
 describe("cardKey", () => {
   it("gives a new prompt in the same terminal its own card, so an answer to the old one never shows on it", () => {
-    const first = item({ prompt: { lines: ["Allow tool: bash", "Command: git log"], truncated: false } });
-    const next = item({ prompt: { lines: ["Allow tool: bash", "Command: rm -rf build"], truncated: false } });
+    const first = item({ prompt: { lines: ["Allow tool: bash", "Command: git log"], truncated: false, options: 0 } });
+    const next = item({ prompt: { lines: ["Allow tool: bash", "Command: rm -rf build"], truncated: false, options: 0 } });
     expect(cardKey(first)).not.toBe(cardKey(next));
   });
 

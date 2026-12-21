@@ -45,7 +45,7 @@ describe("what waits on the master", () => {
     const items = waitingItems(leads, new Map([["acme/web#5", ago(90)]]));
     expect(items.map((item) => `${item.kind}:${item.leadId}`)).toEqual(["permission:L2", "brief:L3", "ci:L4", "merge:L4", "merge:L1"]);
     expect(items.find((item) => item.pr === 5)!.since).toBe(ago(90));
-    expect(waitTitle(items[0]!, "en")).toBe("The foreman waits for you");
+    expect(waitTitle(items[0]!, "en")).toBe("The orchestrator waits for you");
     expect(waitTitle(items[1]!, "zh")).toBe("确认需求简报：Dark mode");
   });
 
@@ -64,7 +64,7 @@ describe("what waits on the master", () => {
     const second = items.find((item) => item.leadId === "L2")!;
     expect(second).toMatchObject({ terminalId: "L2", since: ago(10), question: { id: "q2", recommended: 1 }, prompt: null });
     expect(items.filter((item) => item.kind !== "question").every((item) => item.question === null)).toBe(true);
-    expect(waitTitle(second, "en")).toBe("The foreman asks you to decide");
+    expect(waitTitle(second, "en")).toBe("The orchestrator asks you to decide");
   });
 
   it("carries the recognized prompt on a permission item only, null when the screen was not recognized", () => {

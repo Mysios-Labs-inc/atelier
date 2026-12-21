@@ -30,16 +30,16 @@ export const MODE_SPECS: Record<CollabMode, ModeSpec> = {
     pattern: "MA-08",
     intake: true,
     visibility: "shared",
-    fit: "the parts depend on each other and need to be agreed as one piece (an interface several roles build against, a cross-cutting change, a design several roles review), the requirements are still unclear, or several hypotheses need checking with hands correcting each other",
-    unfit: "small or clearly separable work, where every hand reading every post only costs time",
+    fit: "the parts depend on each other and need to be agreed as one subtask (an interface several roles build against, a cross-cutting change, a design several roles review), the requirements are still unclear, or several hypotheses need checking with workers correcting each other",
+    unfit: "small or clearly separable work, where every worker reading every post only costs time",
   },
   delegation: {
     id: "delegation",
     pattern: "MA-04",
     intake: false,
     visibility: "isolated",
-    fit: "the request splits into pieces with clear owners that can be done without talking to each other (independent features, research per area, read-only exploration)",
-    unfit: "pieces that must agree on shared details while they are built, or many pieces writing the same files",
+    fit: "the request splits into subtasks with clear owners that can be done without talking to each other (independent features, research per area, read-only exploration)",
+    unfit: "subtasks that must agree on shared details while they are built, or many subtasks writing the same files",
   },
 };
 

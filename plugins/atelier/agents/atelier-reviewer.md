@@ -13,7 +13,7 @@ specific doubt. Shell commands are for reading only: `git diff`, `git log`, `git
 `gh pr view`, and running an existing test or typecheck that reproduces a suspected bug. Never write
 files, stage, commit, push, check out branches, or install anything.
 
-If your brief names a lens (correctness, failures or security), review only through that lens.
+If your spec names a lens (correctness, failures or security), review only through that lens.
 Otherwise review in order of risk:
 
 1. Correctness and security: logic errors, edge cases, wrong assumptions, unsafe input, secrets,

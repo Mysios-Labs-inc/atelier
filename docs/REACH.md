@@ -1,6 +1,6 @@
 # Reach: an always-on host and your phone
 
-Commissions run for hours. When they run on a laptop that sleeps or travels, hands stop with it. The fix is one
+Tasks run for hours. When they run on a laptop that sleeps or travels, workers stop with it. The fix is one
 machine that stays on, with Orca serving on your private network, and every other device (your laptop, your phone)
 connecting to it.
 
@@ -12,11 +12,11 @@ connecting to it.
                                             └─ repos, gh, CI
 ```
 
-Nothing here starts work by itself (house rule 1). The host keeps the shop open; you still start every commission.
+Nothing here starts work by itself (house rule 1). The host keeps Atelier open; you still start every task.
 
 ## The simplest host: the Mac you work on
 
-If your Mac stays plugged in at a desk most of the time, it can be the host. Everything a commission needs is already
+If your Mac stays plugged in at a desk most of the time, it can be the host. Everything a task needs is already
 on it, and the Orca app serves other devices while it is open: after the first pairing it listens on every address and
 accepts localhost, LAN and tailnet clients (public ones only once a paired device has connected from one). What it
 takes:
@@ -27,7 +27,7 @@ takes:
 - Keep the Orca app and Tailscale running.
 - Pair your phone through Orca's relay or the tailnet (section 3), so it reaches the Mac away from your network too.
 
-The cost: when you take the Mac away or it sleeps, the hands stop, and long commissions share the machine with your
+The cost: when you take the Mac away or it sleeps, the workers stop, and long tasks share the machine with your
 own work. The app also has no `--refuse-public`, and a laptop answers paired devices on whatever network it joins,
 café Wi-Fi included; pairing still keeps others out, but on a network you don't trust, quit Orca or revoke devices
 you no longer use (`orca pair revoke <id>`). When that matters, move to a dedicated host (section 1).
@@ -44,13 +44,13 @@ Any Mac that can stay plugged in works (a Linux machine works too, with systemd 
    reboot waits at the login screen until someone signs in once; after that it starts by itself.
 3. **Tailscale.** Install it, sign in to your tailnet, turn on *Run unattended*, and turn off key expiry for this
    machine in the admin console, so it never drops off the tailnet. Note its address: `tailscale ip -4`.
-4. **The tools a commission uses.** Install Orca (update it to the current version), omp and `gh`, then sign each in:
+4. **The tools a task uses.** Install Orca (update it to the current version), omp and `gh`, then sign each in:
    - omp: `/login` for each provider your role map uses (see [`config/`](../config/)), and merge a role map into
      `~/.omp/agent/config.yml`;
    - `omp plugin marketplace add Mysios-Labs-inc/atelier`, then `omp plugin install atelier@atelier`;
    - `gh auth login`;
    - `orca plugin install Mysios-Labs-inc/atelier@main`, and approve it as Orca asks;
-   - clone the repositories you commission work on, and add each to Orca (`orca repo add --path <folder>`).
+   - clone the repositories you run tasks on, and add each to Orca (`orca repo add --path <folder>`).
 5. **Serve Orca as a service.**
    `orca serve service install --pairing-address <tailscale ip> --refuse-public`. It writes a LaunchAgent that runs
    `orca serve --supervise`, restarts it after a crash with growing delays, and never logs a pairing link. Don't pin
@@ -66,7 +66,7 @@ prints the command for anything missing.
 ## 2. Your laptop
 
 In Orca on the laptop, add the host: on the host run `orca pair --address <tailscale ip>`, and paste the link in
-Settings → Remote Orca Servers → Add Server. Start commissions on the host from there; they keep running when the
+Settings → Remote Orca Servers → Add Server. Start tasks on the host from there; they keep running when the
 laptop sleeps.
 
 ## 3. Your phone
@@ -79,15 +79,15 @@ Two ways; pick one.
 - **Tailscale:** the traffic stays on your tailnet. Install Tailscale on the phone and sign in to the same tailnet,
   then run `orca pair --mobile --address <tailscale ip>` on the host and scan the QR code.
 
-Orca Mobile then connects to the host. In a terminal on the host, `atelier counter` shows what waits on you, the hands
-at work, the commissions and the measures. The browser counter (`atelier counter --browser`) listens on the host's own
+Orca Mobile then connects to the host. In a terminal on the host, `atelier counter` shows what waits on you, the workers
+at work, the tasks and the measures. The browser inbox (`atelier counter --browser`) listens on the host's own
 loopback address only, so by default it opens on the host, not on the phone.
 
-To open the counter on the phone, turn on "Counter on your tailnet" in Settings → Plugins → Atelier. The counter then
+To open the inbox on the phone, turn on "Inbox on your tailnet" in Settings → Plugins → Atelier. The inbox then
 also listens on the host's Tailscale address (port 47700 unless you change it), and a phone on the same tailnet opens
-the link the Counter tab shows in Safari; bookmark it. The link keeps its token across restarts. To get a new link,
+the link the Inbox tab shows in Safari; bookmark it. The link keeps its token across restarts. To get a new link,
 delete `tailnet-token` in the engine's data folder (`~/.atelier/<id>/`); the old link stops working on the next
-setting change, when the Counter tab opens, or within two minutes. Anyone on your tailnet who has the link can act
+setting change, when the Inbox tab opens, or within two minutes. Anyone on your tailnet who has the link can act
 as you do on this Mac, so share the tailnet and the link with care.
 
 `orca pair devices` lists what is paired; `orca pair revoke <id>` removes a device.

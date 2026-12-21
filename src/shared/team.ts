@@ -110,7 +110,7 @@ export const TeamSchema = z
       if (roleNames.has(key)) ctx.addIssue({ code: "custom", path: ["candidates", index, "name"], message: `candidate "${candidate.name}" has the name of a role` });
       candidateNames.add(key);
     });
-    if (!team.roles.length && !team.candidates.length) ctx.addIssue({ code: "custom", path: ["roles"], message: "a preset needs at least one role or one candidate hand" });
+    if (!team.roles.length && !team.candidates.length) ctx.addIssue({ code: "custom", path: ["roles"], message: "a preset needs at least one role or one candidate worker" });
   });
 
 export type Team = z.output<typeof TeamSchema>;

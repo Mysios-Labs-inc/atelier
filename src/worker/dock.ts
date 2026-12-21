@@ -254,7 +254,7 @@ export function createDock(deps: DockDeps) {
     const lanes: DockLane[] = new Array(names.length);
     const laneOf = async (name: string): Promise<DockLane> => {
       const count = named.get(name)!;
-      if (count > 1) return emptyLane(name, null, `${count} Orca projects are named "${name}"; rename one to see it on the dock.`);
+      if (count > 1) return emptyLane(name, null, `${count} Orca projects are named "${name}"; rename one to see it on the Repos page.`);
       if (!status.ok) return { ...(before.get(name) ?? emptyLane(name, null, null)), problem: status.message };
       return readLane(projects.find((entry) => entry.name === name)!, before.get(name));
     };
@@ -338,18 +338,18 @@ export function createDock(deps: DockDeps) {
     if (typeof name !== "string" || !Number.isInteger(number) || number < 1) return { ok: false, error: "Say which project and which issue number." };
     const lane = last?.lanes.find((entry) => entry.project === name);
     const place = where.get(name);
-    if (!lane || !place) return { ok: false, error: `The dock does not know a project called "${name}".` };
+    if (!lane || !place) return { ok: false, error: `The Repos page does not know a project called "${name}".` };
     if (!lane.repo) return { ok: false, error: `${name} has no GitHub repository: ${lane.problem ?? "no remote"}` };
     const repo = lane.repo;
     const issue = lane.issues.find((entry) => entry.number === number);
-    if (!issue) return { ok: false, error: `Issue #${number} was not in the dock's last read of ${repo}; it may be new, or already closed. Wait for the next read.` };
+    if (!issue) return { ok: false, error: `Issue #${number} was not in the Repos page's last read of ${repo}; it may be new, or already closed. Wait for the next read.` };
     const key = `${repo}#${number}`;
-    if (commissioning.has(key)) return { ok: false, error: `${key} is being commissioned right now.` };
+    if (commissioning.has(key)) return { ok: false, error: `${key} is already being started as a task.` };
     commissioning.add(key);
     try {
       await store.load();
       const ticket = ticketOf(commissionsOf({ name, path: place.path }), repo, { issue: number });
-      if (ticket) return { ok: false, error: `${key} is already on a commission: "${ticket.title}".` };
+      if (ticket) return { ok: false, error: `${key} is already on a task: "${ticket.title}".` };
       let now: { state: string; title: string };
       try {
         now = await gh.issueNow(repo, number);
@@ -359,16 +359,16 @@ export function createDock(deps: DockDeps) {
       if (now.state !== "OPEN") return { ok: false, error: `${key} is ${now.state.toLowerCase()} on GitHub.` };
       // The preset named exactly "fix", and only it: the phone can call this, so no near name is good enough.
       const fixes = (await deps.presets()).filter((preset) => teamTitle(preset.team).trim().toLowerCase() === "fix");
-      if (fixes.length !== 1) return { ok: false, error: fixes.length ? `${fixes.length} presets are named "fix"; keep one to commission an issue.` : `No preset named "fix" was found, so the issue was not commissioned. Check the Presets screen: it shows the presets, or why they could not be read.` };
+      if (fixes.length !== 1) return { ok: false, error: fixes.length ? `${fixes.length} presets are named "fix"; keep one to start a task from an issue.` : `No preset named "fix" was found, so no task was started for the issue. Check the Presets screen: it shows the presets, or why they could not be read.` };
       const title = now.title.replace(/\s+/g, " ").trim().slice(0, 200);
       try {
         const started = await deps.start({ workspacePath: place.path, team: { kind: "preset", presetId: fixes[0]!.id }, request: `Fix GitHub issue ${key}: ${title}\n${issue.url}`, issue: key });
-        deps.log(`dock: commissioned ${name} #${number}, foreman ${started.terminalId}`);
+        deps.log(`dock: started a task for ${name} #${number}, orchestrator ${started.terminalId}`);
         return { ok: true, leadId: started.terminalId };
       } catch (error) {
         // The foreman's terminal may have started before the failure: say so rather than invite a second one.
-        deps.log(`dock: commissioning ${name} #${number} failed: ${message(error)}`);
-        return { ok: false, error: `The commission could not start: ${message(error)}. A foreman may already be running for ${key}: check the floor before trying again.` };
+        deps.log(`dock: starting a task for ${name} #${number} failed: ${message(error)}`);
+        return { ok: false, error: `The task could not start: ${message(error)}. An orchestrator may already be running for ${key}: check the Agents page before trying again.` };
       }
     } finally {
       commissioning.delete(key);
@@ -379,11 +379,11 @@ export function createDock(deps: DockDeps) {
     const { project: name, runId } = input ?? {};
     if (typeof name !== "string" || !Number.isInteger(runId)) return { ok: false, error: "Say which project and which run." };
     const lane = last?.lanes.find((entry) => entry.project === name);
-    if (!lane) return { ok: false, error: `The dock does not know a project called "${name}".` };
+    if (!lane) return { ok: false, error: `The Repos page does not know a project called "${name}".` };
     if (!lane.repo) return { ok: false, error: `${name} has no GitHub repository: ${lane.problem ?? "no remote"}` };
     const repo = lane.repo;
     const run = lane.runs.find((entry) => entry.id === runId);
-    if (!run) return { ok: false, error: `Run ${runId} was not in the dock's last read of ${repo}.` };
+    if (!run) return { ok: false, error: `Run ${runId} was not in the Repos page's last read of ${repo}.` };
     if (run.conclusion !== "failure") return { ok: false, error: `Run ${runId} did not fail (${run.conclusion ?? run.status}); only a failed run is rerun.` };
     let shas: Set<string>;
     try {

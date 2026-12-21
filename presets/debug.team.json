@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "debug",
-  "goal": "Find the root cause of one failure. Write down each hypothesis and test it directly; when two fixes that share a premise fail, test the premise. Fix the cause where it starts, with a test that fails without the fix. House rules: docs/ATELIER.md in Mysios-Labs-inc/atelier. Check only what you changed: the typecheck of the package you touched and the tests of the files you changed. Heavy suites (the full test run, database-backed or end-to-end tests) run in CI or on a remote box, not on the shared machine. Each hand works in its own worktree: hand out pieces with `worktree` and `base` (the branch it merges into: `origin/main`, or `main` in a repository without a remote). Hands commit on their own branch and report; the foreman reviews each branch, then pushes it once and opens the PR. Never deploy, merge, or push to the default branch: the master merges.",
+  "goal": "Find the root cause of one failure. Write down each hypothesis and test it directly; when two fixes that share a premise fail, test the premise. Fix the cause where it starts, with a test that fails without the fix. House rules: docs/ATELIER.md in Mysios-Labs-inc/atelier. Check only what you changed: the typecheck of the package you touched and the tests of the files you changed. Heavy suites (the full test run, database-backed or end-to-end tests) run in CI or on a remote box, not on the shared machine. Each worker works in its own worktree: assign subtasks with `worktree` and `base` (the branch it merges into: `origin/main`, or `main` in a repository without a remote). Workers commit on their own branch and report; the orchestrator reviews each branch, then pushes it once and opens the PR. Never deploy, merge, or push to the default branch: you merge.",
   "mode": "team",
   "language": "en",
   "lead": {
@@ -16,14 +16,14 @@
       "agent": "omp",
       "model": "@task",
       "surface": "terminal",
-      "notes": "Good at: testing one stated hypothesis with a reproduction, a log or a minimal experiment, and reporting what the evidence shows.\nDo not give it: a fix before the hypothesis is proven, or work on another hand's hypothesis."
+      "notes": "Good at: testing one stated hypothesis with a reproduction, a log or a minimal experiment, and reporting what the evidence shows.\nDo not give it: a fix before the hypothesis is proven, or work on another worker's hypothesis."
     },
     {
       "name": "hypothesis-b",
       "agent": "omp",
       "model": "@task",
       "surface": "terminal",
-      "notes": "Good at: testing a competing hypothesis in parallel with hypothesis-a.\nDo not give it: a fix before the hypothesis is proven, or work on another hand's hypothesis."
+      "notes": "Good at: testing a competing hypothesis in parallel with hypothesis-a.\nDo not give it: a fix before the hypothesis is proven, or work on another worker's hypothesis."
     }
   ]
 }

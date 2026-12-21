@@ -82,7 +82,7 @@ function cases(): Array<[string, string, string]> {
     both("delegationTaskPrompt", (m) => m.delegationTaskPrompt, delegation, "Write the schema for users."),
     both("worktreeHeader", (m) => m.worktreeHeader, { path: "/work/auth-token", branch: "member/auth-token", issue: 12 }),
     both("sharedBenchHeader", (m) => m.sharedBenchHeader, { path: "/work/todo-a1b2", branch: "me/todo-a1b2" }),
-    both("teamKickoffPrompt", (m) => m.teamKickoffPrompt, plain, brief, [role, freeRole], role, "Your role in this commission: api."),
+    both("teamKickoffPrompt", (m) => m.teamKickoffPrompt, plain, brief, [role, freeRole], role, "Your role in this task: api."),
     both("teamKickoffPrompt (plan approval, nothing ready)", (m) => m.teamKickoffPrompt, gated, brief, [role, freeRole], freeRole),
     both("assignmentPrompt", (m) => m.assignmentPrompt, plain, { ...task, feedback: "Missing tests" }, "header"),
     both("assignmentPrompt (plan approval)", (m) => m.assignmentPrompt, gated, task),
@@ -205,7 +205,7 @@ describe("Chinese prompts", () => {
   it.each(cases())("%s uses the shop's words in both languages, never the old ones", (label, english, chinese) => {
     // Quoted field names and the "lead" address stay: they are JSON the agents type, not words the shop uses.
     const prose = (text: string) => text.replace(/`[^`\n]*`/g, "").replace(/"(lead|task|tasks|team|delegation)"/g, "");
-    expect(prose(english), label).not.toMatch(/\b(members?|tasks?|orchestrator|delegat\w*|team run|session)\b/i);
+    expect(prose(english), label).not.toMatch(/\b(commissions?|foremen|foreman|benches|bench|pieces?|shops?|tickets?|counters?|masters?|briefs?)\b/i);
     expect(chinese, label).not.toMatch(/协调器|成员|团队运行|委派|任务|会话/);
   });
 

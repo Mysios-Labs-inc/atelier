@@ -214,18 +214,18 @@ export async function teamOfLead(orca: OrcaWorker, lead: LeadSession): Promise<{
   if (source.kind === "file") {
     const parsed = parseTeam(await readFile(join(source.root ?? lead.path, source.file), "utf8").catch(() => ""));
     if (parsed.ok) return { team: parsed.team, source: source.file };
-    return { team: lead.team, source: `${source.file} (unreadable now; using the copy taken when the commission started)` };
+    return { team: lead.team, source: `${source.file} (unreadable now; using the copy taken when the task started)` };
   }
   if (source.kind === "preset") {
     const read = await readPresetsOrProblem(orca);
-    if (read.problem) return { team: lead.team, source: `the preset as it was when the commission started (${read.problem})` };
+    if (read.problem) return { team: lead.team, source: `the preset as it was when the task started (${read.problem})` };
     const preset = read.presets.find((entry) => entry.id === source.presetId);
     if (preset) return { team: { ...preset.team, preset: { id: preset.id, name: teamTitle(preset.team) } }, source: `the preset "${teamTitle(preset.team)}"` };
     const stuck = read.unreadable.find((entry) => entry.id === source.presetId);
-    if (stuck) return { team: lead.team, source: `the preset as it was when the commission started (${cannotRead(stuck)})` };
-    return { team: lead.team, source: "a preset that was deleted (using the copy taken when the commission started)" };
+    if (stuck) return { team: lead.team, source: `the preset as it was when the task started (${cannotRead(stuck)})` };
+    return { team: lead.team, source: "a preset that was deleted (using the copy taken when the task started)" };
   }
-  return { team: lead.team, source: "the preset chosen when the commission started" };
+  return { team: lead.team, source: "the preset chosen when the task started" };
 }
 
 /** The team a native `@atelier` start names: a team file of the checkout or a preset by title, else the only or default

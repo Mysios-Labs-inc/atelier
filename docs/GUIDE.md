@@ -3,23 +3,49 @@
 How to use Atelier day to day, on one page. The rules behind it are in [ATELIER.md](ATELIER.md), the design in
 [DESIGN.md](DESIGN.md), and the engine's manual in [ENGINE.md](ENGINE.md).
 
+## Formerly
+
+Earlier versions used other words. This table maps them to the current ones.
+
+| Earlier name | Now |
+|---|---|
+| Commission | Task |
+| Foreman | Orchestrator |
+| Hand | Worker |
+| Piece | Subtask |
+| Bench | Worktree |
+| Brief | Spec |
+| Counter | Inbox |
+| Ticket | Task page |
+| Floor | Agents |
+| Dock | Repos |
+| Ledger | Metrics |
+| Hand raised | Waiting on you |
+| Prove | Verify |
+| INTAKE / HANDS / PROVE | CLARIFY / BUILD / VERIFY |
+| Shared bench | Shared |
+| Master | you |
+
+Command names keep the old words: `atelier commissions`, `atelier counter`, `atelier ticket`, and
+`atelier-team brief|hand|piece`. So do the URLs `/floor`, `/dock` and `/ledger`.
+
 ```text
- ╔══════════════════════════════════════════════════════════════════════════╗
- ║                        ATELIER  ·  A  FIELD  GUIDE                       ║
- ║   You take a commission. A foreman plans it. A few hands build it at     ║
- ║   their own benches. You check what leaves the shop, and you merge.      ║
- ╚══════════════════════════════════════════════════════════════════════════╝
+ ╔════════════════════════════════════════════════════════════════════════╗
+ ║                     ATELIER  ·  A  FIELD  GUIDE                        ║
+ ║   You give a task. An orchestrator plans it. A few workers build it in ║
+ ║   their own worktrees. You check what leaves the workspace, and merge. ║
+ ╚════════════════════════════════════════════════════════════════════════╝
 
  0. WHO IS WHO
  ─────────────────────────────────────────────────────────────────────────────
-    YOU (the master) ─── decide, confirm, answer, merge
+    YOU ──────────────── decide, confirm, answer, merge
           │
           ▼
-    FOREMAN (@plan) ──── intake, brief, splits work into pieces, reviews
+    ORCHESTRATOR (@plan) ─ clarify, spec, splits work into subtasks, reviews
           │
-          ├──► HAND (@task) ── one piece, own worktree, proves it, reports
-          ├──► HAND (@task)
-          └──► …            at most maxHands at work across ALL commissions
+          ├──► WORKER (@task) ── one subtask, own worktree, verifies, reports
+          ├──► WORKER (@task)
+          └──► …            at most maxHands at work across ALL tasks
                             (Settings → Plugins → Atelier, default 4)
 
     Presets name ROLES (@plan @slow @task @review), never models.
@@ -40,11 +66,11 @@ How to use Atelier day to day, on one page. The rules behind it are in [ATELIER.
                                   → ~/.local/bin/atelier (needs it on PATH);
                                   it follows plugin updates by itself
     [5] Phone (optional)          Settings → Plugins → Atelier →
-                                  "Counter on your tailnet" → bookmark the link
-                                  the Counter tab shows
+                                  "Inbox on your tailnet" → bookmark the link
+                                  the Inbox tab shows
 
 
- 2. START A COMMISSION  (three doors, same shop)
+ 2. START A TASK  (three doors, same workspace)
  ─────────────────────────────────────────────────────────────────────────────
     ┌─ Sidebar ───────────┐  ┌─ New agent ────────────┐  ┌─ Any shell ─────────┐
     │ Atelier → Start     │  │ first line of prompt:  │  │ atelier start <path>│
@@ -58,44 +84,46 @@ How to use Atelier day to day, on one page. The rules behind it are in [ATELIER.
     PRESETS (shipped)   fix · feature · epic · review · debug · chore
                         + any project preset in .agents/teams/*.team.json
 
-    MODES               auto ........ foreman picks per request
-                        solo pieces . each hand alone on its piece, reports back
-                        shared bench  hands share a board of pieces, review each
-                                      other; you confirm the brief first
-                        foreman alone no hands
+    MODES               auto ........ orchestrator picks per request
+                        solo ........ each worker alone on its subtask,
+                                      reports back to the orchestrator
+                        shared ...... workers share a board of subtasks and
+                                      claim the files they edit; you confirm
+                                      the spec first
+                        orchestrator alone, no workers
 
 
- 3. THE LIFE OF A COMMISSION   (the punches on every ticket)
+ 3. THE LIFE OF A TASK   (the stages on every task)
  ─────────────────────────────────────────────────────────────────────────────
    ●───────●───────●───────●───────●───────●───────●───────●
- INTAKE   PLAN   HANDS   PROVE  REVIEW    CI    READY   CLOSE
+ CLARIFY  PLAN   BUILD  VERIFY REVIEW    CI    READY   CLOSE
    │        │       │       │       │       │       │       │
    │        │       │       │       │       │       │       └ frees terminals,
    │        │       │       │       │       │       │         prunes worktrees
    │        │       │       │       │       │       └ ONE item to you: PRs,
    │        │       │       │       │       │         SHAs, checks, findings
    │        │       │       │       │       └ watched; red goes back to the
-   │        │       │       │       │         hand that owns the piece
+   │        │       │       │       │         worker that owns the subtask
    │        │       │       │       └ @review agents; several lenses if big
-   │        │       │       └ checks that cover the change; hand commits,
+   │        │       │       └ checks that cover the change; worker commits,
    │        │       │         reports what it could NOT verify
-   │        │       └ one worktree per hand
-   │        └ pieces, data shape, dependencies; your decisions → Counter
-   └ brief → YOU confirm
+   │        │       └ solo: a worktree per worker; shared: one for all
+   │        └ subtasks, data shape, dependencies; your decisions → Inbox
+   └ spec → YOU confirm
 
 
- 4. WHAT WAITS ON YOU  →  the COUNTER  (most urgent first, five as cards)
+ 4. WHAT WAITS ON YOU  →  the INBOX  (most urgent first, five as cards)
  ─────────────────────────────────────────────────────────────────────────────
     ┌──────────────────────────────────────────────────────────────────────┐
-    │ ▮▮▮▯ 3/4 hands   9 wait on you   1 CI red   3 commissions   2 merged │
+    │ ▮▮▮▯ 3/4 workers   9 wait on you   1 CI red   3 tasks   2 merged     │
     ├──────────────────────────────────────────────────────────────────────┤
     │ [lock]  PERMISSION  builder#2 waits      [Allow once] [Deny] [Term.] │
-    │ [?]     QUESTION    foreman asks         [option A] [option B *] …   │
-    │ [v]     BRIEF       confirm the brief    [Confirm] [Correct it…]     │
+    │ [?]     QUESTION    orchestrator asks    [option A] [option B *] …   │
+    │ [v]     SPEC        confirm the spec     [Confirm] [Correct it…]     │
     │ [!]     CI          PR #41 failed again  [Open the checks] [Tell…]   │
     │ [merge] MERGE       PR #413 is green     [Open PR to merge]          │
     ├──────────────────────────────────────────────────────────────────────┤
-    │ Also waiting:  3 PRs to merge ˅    2 briefs to confirm ˅   …         │
+    │ Also waiting:  3 PRs to merge ˅    2 specs to confirm ˅   …         │
     └──────────────────────────────────────────────────────────────────────┘
     · Allow once only shows when the WHOLE command fits on the card;
       a cut prompt offers Deny + Open terminal.
@@ -106,28 +134,28 @@ How to use Atelier day to day, on one page. The rules behind it are in [ATELIER.
 
  5. THE PAGES   (sidebar tabs = full-screen pages = browser = phone)
  ─────────────────────────────────────────────────────────────────────────────
-    [Counter] Ticket  Floor  Dock  Ledger  Start  Presets
-       │       │       │      │      │       │      └ kinds of commission;
-       │       │       │      │      │       │        broken files say why
-       │       │       │      │      │       └ preset · request · where
-       │       │       │      │      └ 4 weeks: accepted, green→merged,
-       │       │       │      │        cost per change, steps failing most
-       │       │       │      └ per repo: issues, PRs, CI runs
-       │       │       │        "Commission it" on an issue · "Rerun once"
-       │       │       └ a room per project, a figure per agent:
-       │       │           ● working   ● hand raised (waits)   ● failed   ○ idle
-       │       │         tap a hand → its piece, "given work 7 min ago",
-       │       │         Terminal · Open the ticket · Its card on the Counter
-       │       └ one commission: punches, foreman's question, pieces by stage
-       │         (Waiting · Building · In CI · Done), flow, messages, brief,
-       │         Mode, End the commission…
+    [Inbox] Task  Agents  Repos  Metrics  Start  Presets
+       │       │      │      │       │       │      └ kinds of task;
+       │       │      │      │       │       │        broken files say why
+       │       │      │      │       │       └ preset · request · where
+       │       │      │      │       └ 4 weeks: accepted, green→merged,
+       │       │      │      │         cost per change, steps failing most
+       │       │      │      └ per repo: issues, PRs, CI runs
+       │       │      │        "Start a task" on an issue · "Rerun once"
+       │       │      └ a room per project, a figure per agent:
+       │       │          ● working   ● waiting on you   ● failed   ○ idle
+       │       │        tap a worker → its subtask, "given work 7 min ago",
+       │       │        Terminal · Open the task · Its card in the Inbox
+       │       └ one task: stages, orchestrator's question, subtasks by stage
+       │         (Waiting · Building · In CI · Done), flow, messages, spec,
+       │         Mode, End the task…
        └ always first; its count stays in view
 
     Elsewhere:  "Atelier: Open full screen"  ·  atelier counter --browser
                 phone: the tailnet link (anyone with it acts as you)
 
 
- 6. THE `atelier` COMMAND   (for you, or an agent driving commissions)
+ 6. THE `atelier` COMMAND   (for you, or an agent driving tasks)
  ─────────────────────────────────────────────────────────────────────────────
     PRESETS AND PROJECTS
     atelier projects                   projects + their presets (and problems)
@@ -135,52 +163,55 @@ How to use Atelier day to day, on one page. The rules behind it are in [ATELIER.
     atelier presets save <file>        project preset → stored preset
     atelier presets rm <name|id>       delete a stored preset
 
-    START                              (prints the foreman's id)
+    START                              (prints the orchestrator's id)
     atelier start <path> --preset X [--worktree N] [--mode M] [--wait] "request"
 
     FOLLOW
-    atelier counter [--browser]        what waits on you, as text
-    atelier commissions [--all]        commissions and their state
-    atelier status <foreman>           mode, hands, brief, last reply
-    atelier wait <foreman>             until it replies, a brief waits, or it
+    atelier counter [--browser]        what waits on you, as text (the Inbox)
+    atelier commissions [--all]        tasks and their state
+    atelier status <orchestrator>      mode, workers, spec, last reply
+    atelier wait <orchestrator>        until it replies, a spec waits, or it
                                        needs a permission (default 540 s)
-    atelier ticket <foreman> [--open]  brief, pieces, each hand's result
+    atelier ticket <orchestrator> [--open]
+                                       spec, subtasks, each worker's result
 
     STEER
-    atelier say <foreman> "message"    write to the foreman as the master
-    atelier confirm <foreman>          confirm the brief (shared bench)
-    atelier mode <foreman> <mode>      auto|shared|solo|none, until auto picks
-    atelier end <foreman>              end it  (agents stay open in Orca!)
+    atelier say <orchestrator> "message"  write to the orchestrator as you
+    atelier confirm <orchestrator>     confirm the spec (shared mode)
+    atelier mode <orchestrator> <mode> auto|shared|solo|none, until auto picks
+    atelier end <orchestrator>         end it  (agents stay open in Orca!)
 
-    --json on any command · <foreman> = the id start printed (a prefix will do)
+    --json on any command · <orchestrator> = the id start printed (prefix ok)
 
     AN AGENT DRIVING ONE
-    start … --wait ─► brief or question? show it to YOU; say / confirm only
+    start … --wait ─► spec or question? show it to YOU; say / confirm only
                       on your word ─► wait ─► ticket ─► you decide ─► end
 
 
- 7. WHAT THE AGENTS RUN   (`atelier-team`: Orca gives it to each foreman and
-                          hand; it survives plugin updates and refuses in a
-                          terminal that is not part of a commission)
+ 7. WHAT THE AGENTS RUN   (`atelier-team`: Orca gives it to each orchestrator
+                          and worker; it survives plugin updates and refuses
+                          in a terminal that is not part of a task)
  ─────────────────────────────────────────────────────────────────────────────
-    FOREMAN  status role hand brief kickoff pieces broadcast send wait
-             board close release ask
-    HAND     read piece post claim report
+    ORCHESTRATOR  status role hand brief kickoff pieces broadcast send wait
+                  board close release ask
+    WORKER        read piece post claim report
     `atelier-team ask` = one decision to you, 2–5 options, one open at a time.
+    Command names keep the old words: hand = start a worker, brief = record
+    the spec, piece/pieces = a subtask / the subtask board.
 
 
  8. END AND TIDY UP
  ─────────────────────────────────────────────────────────────────────────────
-    End the commission…  (ticket, Counter lane, or `atelier end`)
+    End the task…  (task page, Inbox lane, or `atelier end`)
        └─► the record closes, but its TERMINALS AND WORKTREES STAY
            → orca worktree rm --worktree id:<…>   (stops its terminals too)
-           → git branch -D <the hands' branches>  (if never pushed)
+           → git branch -D <the workers' branches>  (if never pushed)
 
 
  9. HOUSE HABITS
  ─────────────────────────────────────────────────────────────────────────────
-    · Decide on the Counter, not in chat: the foreman asks with options.
-    · A hand pushes once, after the checks that cover its change pass.
-    · Red CI goes back to the hand that owns the piece, not to a new one.
-    · Merge yourself. Nothing leaves the shop without you.
+    · Decide in the Inbox, not in chat: the orchestrator asks with options.
+    · A worker pushes once, after the checks that cover its change pass.
+    · Red CI goes back to the worker that owns the subtask, not to a new one.
+    · Merge yourself. Nothing leaves the workspace without you.
 ```

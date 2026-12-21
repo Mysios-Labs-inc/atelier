@@ -121,7 +121,7 @@ export async function nativeLead(deps: HookDeps, input: { terminalId: string; wo
     const lastWord = input.directive.name.split(/\s+/).at(-1)?.toLowerCase() ?? "";
     const now = renamedName(RENAMED_MODE_WORDS, lastWord);
     const renamed = now ? ` "${lastWord}" was renamed to "${now}" in 1.0: end the line with "${now}" to choose the mode.` : "";
-    note = found ? `${found.problem.replace(/\.$/, "")}.${renamed} The foreman works with one candidate hand, ${input.agent}.` : input.directive.name ? `No preset named "${input.directive.name}" was found;${renamed ? `${renamed} For now` : ""} the foreman works with one candidate hand, ${input.agent}.` : "No preset was chosen (this project has no single project preset and no default preset); the foreman works with one candidate hand.";
+    note = found ? `${found.problem.replace(/\.$/, "")}.${renamed} The orchestrator works with one candidate worker, ${input.agent}.` : input.directive.name ? `No preset named "${input.directive.name}" was found;${renamed ? `${renamed} For now` : ""} the orchestrator works with one candidate worker, ${input.agent}.` : "No preset was chosen (this project has no single project preset and no default preset); the orchestrator works with one candidate worker.";
     // The foreman reads the note; when the master named a preset that was not used, they hear why too.
     if (found || input.directive.name) {
       void Promise.resolve()

@@ -193,7 +193,7 @@ describe("api.ticket", () => {
     await store.create(finishedRun());
     const ticket = (await api().ticket({ leadId: "lead1" }))!;
     expect(ticket.stamp).not.toBe("ready");
-    expect(ticket.punches.find((punch) => punch.step === "ci")).toMatchObject({ state: "now", note: "1 hand reported with no PR yet" });
+    expect(ticket.punches.find((punch) => punch.step === "ci")).toMatchObject({ state: "now", note: "1 worker reported with no PR yet" });
     // Released after its work, the hand owes nothing.
     await store.create(finishedRun({ id: "R2", createdAt: "2026-12-01T11:00:00.000Z", updatedAt: "2026-12-01T11:00:00.000Z", members: [{ ...finishedRun().members[0]!, retired: true }] }));
     expect((await api().ticket({ leadId: "lead1" }))!.punches.find((punch) => punch.step === "ci")).toMatchObject({ state: "passed", note: "no PR" });
@@ -255,7 +255,7 @@ describe("api.openTicket", () => {
   it("says so, and opens nothing, for a session that is gone", async () => {
     const calls: string[][] = [];
     Object.assign(adapter, { runCli: async (args: string[]) => (calls.push(args), {}) });
-    expect(await api({ url: () => "http://127.0.0.1:9/token/c/x" }).openTicket({ leadId: "gone" })).toEqual({ ok: false, error: "That commission is gone." });
+    expect(await api({ url: () => "http://127.0.0.1:9/token/c/x" }).openTicket({ leadId: "gone" })).toEqual({ ok: false, error: "That task is gone." });
     expect(calls).toEqual([]);
   });
 

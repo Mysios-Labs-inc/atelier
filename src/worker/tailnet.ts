@@ -184,7 +184,7 @@ export function createTailnetCounter(deps: TailnetCounterDeps): TailnetCounter {
   };
   const failed = (error: unknown): PhoneUrl => {
     const message = error instanceof Error ? error.message : String(error);
-    note(`Counter on your tailnet: ${message}`);
+    note(`Inbox on your tailnet: ${message}`);
     return settle({ url: null, reason: "failed", error: message });
   };
 
@@ -196,7 +196,7 @@ export function createTailnetCounter(deps: TailnetCounterDeps): TailnetCounter {
     } catch (error) {
       // The server runs as it did: a settings read that fails once says nothing about the setting. The state stays too.
       const message = error instanceof Error ? error.message : String(error);
-      note(`Counter on your tailnet: the settings could not be read: ${message}`);
+      note(`Inbox on your tailnet: the settings could not be read: ${message}`);
       return { url: null, reason: "failed", error: message };
     }
     if (disposed) return state;
@@ -210,7 +210,7 @@ export function createTailnetCounter(deps: TailnetCounterDeps): TailnetCounter {
       const address = tailnetAddress(deps.interfaces());
       if (address === null) {
         stop();
-        note("Counter on your tailnet is on, but this Mac has no Tailscale address; it starts when Tailscale is up.");
+        note("Inbox on your tailnet is on, but this Mac has no Tailscale address; it starts when Tailscale is up.");
         return settle({ url: null, reason: "no-tailnet" });
       }
       const token = deps.loadToken();
@@ -228,7 +228,7 @@ export function createTailnetCounter(deps: TailnetCounterDeps): TailnetCounter {
         return failed(new Error(`it could not listen on ${address}:${port}: ${web.error() ?? "unknown error"}`));
       }
       running = { key, web };
-      note(`Counter on your tailnet: listening on ${address}:${port}`);
+      note(`Inbox on your tailnet: listening on ${address}:${port}`);
       return settle({ url: web.url() });
     } catch (error) {
       stop();
@@ -248,7 +248,7 @@ export function createTailnetCounter(deps: TailnetCounterDeps): TailnetCounter {
   } catch {
     subscription = null;
   }
-  if (subscription === null) deps.log("Counter on your tailnet: setting changes take effect within two minutes");
+  if (subscription === null) deps.log("Inbox on your tailnet: setting changes take effect within two minutes");
 
   return {
     refresh,

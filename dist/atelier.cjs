@@ -162,7 +162,7 @@ async function main() {
     return 2;
   }
   if (answer === "dropped") {
-    const message = `atelier: the plugin stopped answering during "${command}" (Orca may have reloaded it). Check with \`atelier commissions\` before trying again.`;
+    const message = `atelier: the plugin stopped answering during "${command}" (Orca may have reloaded it). Check with \`atelier commissions\` (the list of tasks) before trying again.`;
     process.stderr.write(json ? `${JSON.stringify({ ok: false, error: message })}
 ` : `${message}
 `);

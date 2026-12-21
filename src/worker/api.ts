@@ -312,7 +312,7 @@ export function createApi(deps: ApiDeps) {
 
   /** Refuses a workspace in WSL: the plugin leaves its agents' launches alone, so they have no `atelier-team`. */
   function notInWsl(path: string | null | undefined): void {
-    if ((deps.platform ?? process.platform) === "win32" && isWslPath(path)) throw new Error("Commissions can't run in a WSL workspace yet: its agents can't reach the plugin. Pick a Windows workspace.");
+    if ((deps.platform ?? process.platform) === "win32" && isWslPath(path)) throw new Error("Tasks can't run in a WSL workspace yet: its agents can't reach the plugin. Pick a Windows workspace.");
   }
 
   /** Starts a lead in a workspace (existing, or a new worktree of a project) on a team, with the user's request. */
@@ -444,9 +444,9 @@ export function createApi(deps: ApiDeps) {
     if (!mode) return { ok: false, error: `There is no mode "${String(input.mode)}": use auto, shared, solo or none.` };
     await store.load();
     const lead = store.lead(input.terminalId);
-    if (!lead) return { ok: false, error: "That commission is gone." };
-    if (lead.endedAt) return { ok: false, error: "That commission has ended." };
-    if (lead.locked) return { ok: false, error: lead.language === "zh" ? `本委托已锁定为${lead.locked === "team" ? "共享工作台" : "独立"}模式。` : `This commission is locked to ${modeWord(lead.locked)} mode.` };
+    if (!lead) return { ok: false, error: "That task is gone." };
+    if (lead.endedAt) return { ok: false, error: "That task has ended." };
+    if (lead.locked) return { ok: false, error: lead.language === "zh" ? `本委托已锁定为${lead.locked === "team" ? "共享工作台" : "独立"}模式。` : `This task is locked to ${modeWord(lead.locked)} mode.` };
     const { team } = await teamOfLead(orca, lead);
     const next = mode === team.mode ? null : mode;
     await store.setSessionMode(input.terminalId, next);
@@ -461,17 +461,17 @@ export function createApi(deps: ApiDeps) {
   async function confirmBrief(input: { terminalId: string }): Promise<{ ok: boolean; notified?: boolean; error?: string }> {
     await store.load();
     const lead = store.lead(input.terminalId);
-    if (!lead) return { ok: false, error: "That commission is gone." };
-    if (lead.endedAt) return { ok: false, error: "That commission has ended." };
-    if (!lead.brief || lead.brief.confirmedBy === "panel" || confirming.has(lead.terminalId)) return { ok: false, error: "No brief waits for confirmation in that commission." };
+    if (!lead) return { ok: false, error: "That task is gone." };
+    if (lead.endedAt) return { ok: false, error: "That task has ended." };
+    if (!lead.brief || lead.brief.confirmedBy === "panel" || confirming.has(lead.terminalId)) return { ok: false, error: "No spec waits for confirmation in that task." };
     confirming.add(lead.terminalId);
     try {
       await store.setPendingBrief(lead.terminalId, { ...lead.brief, confirmedBy: "panel" });
       const text = lead.language === "zh"
         ? `${PLUGIN_MESSAGE_PREFIX} 用户在 Atelier 里确认了需求简报和工件计划。现在运行 atelier-team kickoff，userConfirmation 填 "confirmed in panel"。`
-        : `${PLUGIN_MESSAGE_PREFIX} The user confirmed the brief and piece plan in Atelier. Run atelier-team kickoff now, with userConfirmation "confirmed in panel".`;
+        : `${PLUGIN_MESSAGE_PREFIX} The user confirmed the spec and subtask plan in Atelier. Run atelier-team kickoff now, with userConfirmation "confirmed in panel".`;
       const notified = await adapter.send(lead.terminalId, text);
-      if (!notified) return { ok: false, notified: false, error: "Confirmed, but the foreman's terminal did not take the kickoff message: open it and tell it to start." };
+      if (!notified) return { ok: false, notified: false, error: "Confirmed, but the orchestrator's terminal did not take the kickoff message: open it and tell it to start." };
       return { ok: true, notified: true };
     } finally {
       confirming.delete(lead.terminalId);
@@ -487,7 +487,7 @@ export function createApi(deps: ApiDeps) {
    *  default browser unless `open` is false. */
   async function openInBrowser(input: { runId?: string; open?: boolean }): Promise<{ ok: boolean; url?: string; error?: string }> {
     const run = input.runId === undefined ? undefined : store.get(input.runId);
-    if (input.runId !== undefined && !run) return { ok: false, error: "The commission was not found." };
+    if (input.runId !== undefined && !run) return { ok: false, error: "The task was not found." };
     const url = deps.browser?.url(run ? `c/${encodeURIComponent(run.leadAgentId)}` : undefined);
     if (!url) return { ok: false, error: browserMissing() };
     if (input.open === false) return { ok: true, url };
@@ -515,7 +515,7 @@ export function createApi(deps: ApiDeps) {
       focusedId = (await adapter.focusedWorkspace())?.workspaceId ?? null;
     } catch (error) {
       if (!fallbackPath) return { ok: false, url, error: `Orca did not say which workspace is open: ${String(error)}` };
-      deps.log?.(`open ${page}: Orca did not say which workspace is open (${String(error)}); opening it in the commission's checkout`);
+      deps.log?.(`open ${page}: Orca did not say which workspace is open (${String(error)}); opening it in the task's checkout`);
       focusedId = null;
     }
     // A list that fails still leaves a `<repo>::<path>` id readable (focusedOf).
@@ -539,7 +539,7 @@ export function createApi(deps: ApiDeps) {
   async function openTicket(input: { leadId: string }): Promise<{ ok: boolean; url?: string; error?: string }> {
     await store.load();
     const lead = store.lead(input.leadId);
-    if (!lead) return { ok: false, error: "That commission is gone." };
+    if (!lead) return { ok: false, error: "That task is gone." };
     return openTab(`c/${encodeURIComponent(input.leadId)}`, "ticket", lead.path);
   }
 
@@ -763,7 +763,7 @@ export function createApi(deps: ApiDeps) {
     if ("error" in screen) {
       if (!readFailureLogged.has(terminalId)) {
         readFailureLogged.add(terminalId);
-        deps.log?.(`counter: could not read the screen of ${terminalId}: ${screen.error}`);
+        deps.log?.(`Inbox: could not read the screen of ${terminalId}: ${screen.error}`);
       }
       return "unreadable";
     }
@@ -842,7 +842,7 @@ export function createApi(deps: ApiDeps) {
    * the tool call.
    */
   async function typeToForeman(lead: LeadSession, text: string): Promise<{ ok: boolean; error?: string }> {
-    const permissionWait = "The foreman waits on a permission; answer it first.";
+    const permissionWait = "The orchestrator waits on a permission; answer it first.";
     // An answer in flight has just sent a key there: typing now could land in the prompt it is waiting to see leave.
     if (answering.has(lead.terminalId) || adapter.stateOf(lead.terminalId) === "blocked") return { ok: false, error: permissionWait };
     const prompt = await promptOf(lead.terminalId);
@@ -851,9 +851,9 @@ export function createApi(deps: ApiDeps) {
     // finished its turn: "waiting" may be a prompt, and no state tells nothing.
     if (prompt === "unreadable") {
       const state = liveState(lead.terminalId);
-      if (state !== "working" && state !== "done") return { ok: false, error: "The foreman's screen could not be read; open its terminal and try again." };
+      if (state !== "working" && state !== "done") return { ok: false, error: "The orchestrator's screen could not be read; open its terminal and try again." };
     } else if (prompt) return { ok: false, error: permissionWait };
-    return (await adapter.send(lead.terminalId, text)) ? { ok: true } : { ok: false, error: "Orca did not take the message: the foreman's terminal may be gone." };
+    return (await adapter.send(lead.terminalId, text)) ? { ok: true } : { ok: false, error: "Orca did not take the message: the orchestrator's terminal may be gone." };
   }
 
   /**
@@ -863,7 +863,7 @@ export function createApi(deps: ApiDeps) {
   async function say(input: { terminalId: string; text: string }): Promise<{ ok: boolean; error?: string }> {
     await store.load();
     const lead = store.lead(input.terminalId);
-    if (!lead || lead.endedAt) return { ok: false, error: "That commission is gone." };
+    if (!lead || lead.endedAt) return { ok: false, error: "That task is gone." };
     if (typeof input.text === "string" && SAY_CONTROLS.test(input.text)) return { ok: false, error: "The message has control characters." };
     const text = typeof input.text === "string" ? input.text.replace(/[\n\t]/g, " ").replace(/ {2,}/g, " ").trim() : "";
     if (!text) return { ok: false, error: "The message is empty." };
@@ -884,7 +884,7 @@ export function createApi(deps: ApiDeps) {
     const run = async (): Promise<{ ok: boolean; error?: string }> => {
       await store.load();
       const lead = store.lead(input.terminalId);
-      if (!lead || lead.endedAt) return { ok: false, error: "That commission is gone." };
+      if (!lead || lead.endedAt) return { ok: false, error: "That task is gone." };
       const open = lead.question;
       if (!open) return { ok: false, error: "That question was already answered or replaced." };
       if (open.id !== input.questionId) return { ok: false, error: "That question was already answered or replaced." };
@@ -893,7 +893,7 @@ export function createApi(deps: ApiDeps) {
       // Labels are one line (checked when the foreman asked); the question text may not be, so it is flattened and cut.
       const flat = open.text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/ {2,}/g, " ").trim();
       const echo = flat.length > QUESTION_ECHO_MAX ? `${flat.slice(0, QUESTION_ECHO_MAX - 1).trimEnd()}…` : flat;
-      const sent = await typeToForeman(lead, `${PLUGIN_MESSAGE_PREFIX} The master answered your question "${echo}": ${chosen.label}`);
+      const sent = await typeToForeman(lead, `${PLUGIN_MESSAGE_PREFIX} The owner answered your question "${echo}": ${chosen.label}`);
       if (!sent.ok) return sent;
       forgetReads();
       try {
@@ -1072,8 +1072,8 @@ export function createApi(deps: ApiDeps) {
     endSession: async ({ terminalId }: { terminalId: string }): Promise<{ ok: boolean; error?: string }> => {
       await store.load();
       const lead = store.lead(terminalId);
-      if (!lead) return { ok: false, error: "That commission is gone." };
-      if (lead.endedAt) return { ok: false, error: "That commission has already ended." };
+      if (!lead) return { ok: false, error: "That task is gone." };
+      if (lead.endedAt) return { ok: false, error: "That task has already ended." };
       await endLeadSession(terminalId);
       return { ok: true };
     },

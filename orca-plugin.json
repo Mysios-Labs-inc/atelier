@@ -4,8 +4,8 @@
   "execution": "trusted-worker",
   "id": "atelier",
   "name": "Atelier",
-  "version": "1.2.9",
-  "description": "Run a commission with a foreman and a few hands: intake and a brief you confirm, hands in their own worktrees on the model role their preset names, review, CI watch, a ticket per commission, and a counter of what waits on you across every commission, answered from the sidebar, an Orca tab or the browser. Built on Ensemble by DueGin. Start from the panel, the atelier command, or @atelier in any new agent.",
+  "version": "1.3.0",
+  "description": "Run a task with an orchestrator and a few workers: clarify and a spec you confirm, workers in their own worktrees on the model role their preset names, review, CI watch, a page per task, and an inbox of what waits on you across every task, answered from the sidebar, an Orca tab or the browser. Built on Ensemble by DueGin. Start from the panel, the atelier command, or @atelier in any new agent.",
   "author": {
     "name": "Mysios Labs inc"
   },
@@ -14,20 +14,20 @@
   "repository": "https://github.com/Mysios-Labs-inc/atelier",
   "cover": {
     "path": "docs/images/ticket.png",
-    "alt": "A commission's ticket: the eight lifecycle punches, the foreman's question with its options, and the pieces by stage"
+    "alt": "A task's page: the eight lifecycle stages, the orchestrator's question with its options, and the subtasks by stage"
   },
   "screenshots": [
     {
       "path": "docs/images/ticket.png",
-      "alt": "A commission's ticket: the eight lifecycle punches, the foreman's question with its options, and the pieces by stage"
+      "alt": "A task's page: the eight lifecycle stages, the orchestrator's question with its options, and the subtasks by stage"
     },
     {
       "path": "docs/images/presets.png",
-      "alt": "The Presets screen: each preset's foreman, hands and models, and a preset that can't start saying why"
+      "alt": "The Presets screen: each preset's orchestrator, workers and models, and a preset that can't start saying why"
     },
     {
       "path": "docs/images/ticket-zh.png",
-      "alt": "A commission's ticket in Chinese"
+      "alt": "A task's page in Chinese"
     },
     {
       "path": "docs/images/presets-full-zh.png",
@@ -51,7 +51,7 @@
     "commands": [
       {
         "id": "atelier.openLatestReport",
-        "title": "Atelier: Open the latest ticket"
+        "title": "Atelier: Open the latest task"
       },
       {
         "id": "atelier.openFullScreen",
@@ -59,11 +59,11 @@
       },
       {
         "id": "atelier.installCommand",
-        "title": "Atelier: Install the atelier command (drive commissions from other agents)"
+        "title": "Atelier: Install the atelier command (drive tasks from other agents)"
       },
       {
         "id": "atelier.startHere",
-        "title": "Atelier: Start a commission"
+        "title": "Atelier: Start a task"
       }
     ],
     "statusBarItems": [
@@ -94,8 +94,8 @@
     "settings": [
       {
         "key": "maxHands",
-        "title": "Hands working at once",
-        "description": "How many hands may work at the same time across every commission. A foreman that would start or continue one more is told to wait.",
+        "title": "Workers running at once",
+        "description": "How many workers may run at the same time across every task. An orchestrator that would start or continue one more is told to wait.",
         "type": "integer",
         "default": 4,
         "minimum": 1,
@@ -104,21 +104,21 @@
       {
         "key": "notifyWaits",
         "title": "Notify me when something waits on me",
-        "description": "A desktop notification for each new thing that waits on you: a permission, a question, a brief to confirm, CI the plugin can't settle, a PR ready to merge. At most three per check, then one line for the rest.",
+        "description": "A desktop notification for each new thing that waits on you: a permission, a question, a spec to confirm, CI the plugin can't settle, a PR ready to merge. At most three per check, then one line for the rest.",
         "type": "boolean",
         "default": true
       },
       {
         "key": "tailnetCounter",
-        "title": "Counter on your tailnet",
-        "description": "The counter also listens on this Mac's Tailscale address, so a phone on the same tailnet can open it in Safari. Anyone on your tailnet who has the link can act as you do on this Mac: confirm, answer, message and end commissions. Takes effect right away; if it does not, restart the plugin.",
+        "title": "Inbox on your tailnet",
+        "description": "The inbox also listens on this Mac's Tailscale address, so a phone on the same tailnet can open it in Safari. Anyone on your tailnet who has the link can act as you do on this Mac: confirm, answer, message and end tasks. Takes effect right away; if it does not, restart the plugin.",
         "type": "boolean",
         "default": false
       },
       {
         "key": "tailnetPort",
-        "title": "Tailnet counter port",
-        "description": "The port the counter uses on the Tailscale address, when \"Counter on your tailnet\" is on.",
+        "title": "Tailnet inbox port",
+        "description": "The port the inbox uses on the Tailscale address, when \"Inbox on your tailnet\" is on.",
         "type": "integer",
         "default": 47700,
         "minimum": 1024,
@@ -127,7 +127,7 @@
       {
         "key": "language",
         "title": "Agent language",
-        "description": "The language of the instructions the plugin gives agents, and of their replies, briefs and board posts. A preset can set its own.",
+        "description": "The language of the instructions the plugin gives agents, and of their replies, specs and board posts. A preset can set its own.",
         "type": "string",
         "enum": [
           "auto",
@@ -143,8 +143,8 @@
       },
       {
         "key": "nativeDirective",
-        "title": "Start commissions with @atelier",
-        "description": "A new agent whose first prompt starts with @atelier becomes a commission's foreman: @atelier [preset name] [auto|shared|solo|none], then the request on the next lines.",
+        "title": "Start tasks with @atelier",
+        "description": "A new agent whose first prompt starts with @atelier becomes a task's orchestrator: @atelier [preset name] [auto|shared|solo|none], then the request on the next lines.",
         "type": "boolean",
         "default": true
       },

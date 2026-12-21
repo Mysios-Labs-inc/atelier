@@ -967,8 +967,8 @@ describe("which branch has no PR", () => {
     vi.setSystemTime(T0 + 91 * 60_000);
     await followPrs();
     expect(fake.toLead()).toHaveLength(1);
-    expect(fake.toLead()[0]).toContain("The commission has finished, and no PR shows up for its branch.");
-    expect(fake.toLead()[0]).toMatch(/No PR found for the commission's branch `member\/auth` in MRCORD\/app/);
+    expect(fake.toLead()[0]).toContain("The task has finished, and no PR shows up for its branch.");
+    expect(fake.toLead()[0]).toMatch(/No PR found for the task's branch `member\/auth` in MRCORD\/app/);
   });
 });
 
@@ -1042,7 +1042,7 @@ describe("a PR closed without merging", () => {
     prList(HEAD_A, "MERGED");
     await followPrs();
     expect(fake.toLead()).toHaveLength(1);
-    expect(fake.toLead()[0]).toMatch(/PR #12 was merged\. Release auth#1's bench/);
+    expect(fake.toLead()[0]).toMatch(/PR #12 was merged\. Release auth#1's worktree/);
     await followPrs();
     expect(fake.toLead()).toHaveLength(1);
   });

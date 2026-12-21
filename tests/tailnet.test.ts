@@ -238,7 +238,7 @@ describe("the tailnet counter", () => {
     onChange();
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(watched.starts).toHaveLength(1);
-    expect(harness().logs).toEqual(["Counter on your tailnet: setting changes take effect within two minutes"]);
+    expect(harness().logs).toEqual(["Inbox on your tailnet: setting changes take effect within two minutes"]);
     expect(harness({ watch: () => { throw new Error("no such event"); } }).logs).toHaveLength(1);
   });
 });

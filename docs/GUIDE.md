@@ -129,15 +129,34 @@ How to use Atelier day to day, on one page. The rules behind it are in [ATELIER.
 
  6. THE `atelier` COMMAND   (for you, or an agent driving commissions)
  ─────────────────────────────────────────────────────────────────────────────
+    PRESETS AND PROJECTS
     atelier projects                   projects + their presets (and problems)
     atelier presets                    stored presets
     atelier presets save <file>        project preset → stored preset
-    atelier start <path> --preset X [--worktree N] [--mode M] "request"
+    atelier presets rm <name|id>       delete a stored preset
+
+    START                              (prints the foreman's id)
+    atelier start <path> --preset X [--worktree N] [--mode M] [--wait] "request"
+
+    FOLLOW
     atelier counter [--browser]        what waits on you, as text
+    atelier commissions [--all]        commissions and their state
     atelier status <foreman>           mode, hands, brief, last reply
+    atelier wait <foreman>             until it replies, a brief waits, or it
+                                       needs a permission (default 540 s)
+    atelier ticket <foreman> [--open]  brief, pieces, each hand's result
+
+    STEER
     atelier say <foreman> "message"    write to the foreman as the master
-    atelier wait <foreman>             until it stops working
+    atelier confirm <foreman>          confirm the brief (shared bench)
+    atelier mode <foreman> <mode>      auto|shared|solo|none, until auto picks
     atelier end <foreman>              end it  (agents stay open in Orca!)
+
+    --json on any command · <foreman> = the id start printed (a prefix will do)
+
+    AN AGENT DRIVING ONE
+    start … --wait ─► brief or question? show it to YOU; say / confirm only
+                      on your word ─► wait ─► ticket ─► you decide ─► end
 
 
  7. WHAT THE AGENTS RUN   (`atelier-team`: Orca gives it to each foreman and

@@ -22,7 +22,7 @@ describe("the foreman's epic flow", () => {
     expect(flow).toMatch(/\n1\. .*`gh`[\s\S]*\n2\. [\s\S]*at most 4[\s\S]*\n3\. [\s\S]*\n4\. [\s\S]*\n5\. [\s\S]*\n6\. /);
     for (const needle of ["`worktree`", "`base`", "`origin/main`", "`issue`", "**URL**", "`paths`", "Closes #<issue>", "atelier-reviewer", "atelier-team release"]) expect(flow, needle).toContain(needle);
     const chinese = zh.orchestratorPrompt(teamIn(mode), "web");
-    const zhFlow = chinese.slice(chinese.indexOf(FLOW.zh), chinese.indexOf("## 共享工作台模式"));
+    const zhFlow = chinese.slice(chinese.indexOf(FLOW.zh), chinese.indexOf("## 共享模式"));
     expect(zhFlow).toMatch(/\n1\. [\s\S]*\n2\. [\s\S]*\n3\. [\s\S]*\n4\. [\s\S]*\n5\. [\s\S]*\n6\. /);
     for (const needle of ["`worktree`", "`base`", "`origin/main`", "`issue`", "**URL**", "`paths`", "Closes #<issue>", "atelier-reviewer", "atelier-team release"]) expect(zhFlow, needle).toContain(needle);
   });
@@ -32,7 +32,7 @@ describe("the foreman's epic flow", () => {
     const chinese = zh.orchestratorPrompt(teamIn("delegation"), "web");
     const step = (text: string, from: string, to: string) => text.slice(text.indexOf(from), text.indexOf(to));
     const enStep = step(english, "4. When a worker reports", "5. When the plugin tells you the PR merged");
-    const zhStep = step(chinese, "4. 帮手汇报后", "5. 插件告诉你 PR 已合并");
+    const zhStep = step(chinese, "4. 工作者汇报后", "5. 插件告诉你 PR 已合并");
     expect(enStep).toContain("and end your turn");
     expect(english).toContain("Never wait for the checks yourself (no watch command, no sleep loop)");
     expect(enStep).toContain(LEAD_TOOLS.send);
@@ -47,7 +47,7 @@ describe("the foreman's epic flow", () => {
     const team = teamIn("delegation");
     const english = en.orchestratorPrompt(team, "web");
     const chinese = zh.orchestratorPrompt(team, "web");
-    for (const commands of [named(english, FLOW.en, "## Shared mode"), named(chinese, FLOW.zh, "## 共享工作台模式")]) {
+    for (const commands of [named(english, FLOW.en, "## Shared mode"), named(chinese, FLOW.zh, "## 共享模式")]) {
       expect(commands).toContain(LEAD_TOOLS.hand);
       expect(commands).toContain(LEAD_TOOLS.release);
       // The run is closed last, after the final release, so it doesn't stay active once the epic is done.
@@ -70,7 +70,7 @@ describe("the foreman's epic flow", () => {
     const english = en.orchestratorPrompt(teamIn("delegation"), "web");
     const chinese = zh.orchestratorPrompt(teamIn("delegation"), "web");
     expect(english.slice(english.indexOf(FLOW.en), english.indexOf("## Shared mode"))).toContain("`git log <base>..<branch>`");
-    expect(chinese.slice(chinese.indexOf(FLOW.zh), chinese.indexOf("## 共享工作台模式"))).toContain("`git log <base>..<branch>`");
+    expect(chinese.slice(chinese.indexOf(FLOW.zh), chinese.indexOf("## 共享模式"))).toContain("`git log <base>..<branch>`");
   });
 });
 
@@ -90,7 +90,7 @@ describe("the worker rules of a subtask on its own worktree", () => {
     expect(english).toContain("Your worktree: `/work/auth-token`");
     for (const rule of ["Commit on this branch; don't push and don't open a PR.", "Work only in this worktree.", "Verify your work before you report", "integration tests", "never the whole suite on this machine", "If you have the atelier-prove skill", "The orchestrator pushes and opens the PR after review.", "the checks you ran and their results, what you could not verify", "report again with the new commits"]) expect(english, rule).toContain(rule);
     const chinese = zh.worktreeHeader(WORKTREE);
-    for (const rule of ["在这个分支上提交；不要推送，也不要创建 PR。", "只在这个工作台里工作。", "汇报前先证明你的工作", "集成测试", "绝不在这台机器上运行整个测试套件", "如果你有 atelier-prove 技能", "审查之后由工头推送并创建 PR。", "汇报前先提交全部工作", "无法验证的部分", "带上新的提交再汇报一次"]) expect(chinese, rule).toContain(rule);
+    for (const rule of ["在这个分支上提交；不要推送，也不要创建 PR。", "只在这个工作树里工作。", "汇报前先证明你的工作", "集成测试", "绝不在这台机器上运行整个测试套件", "如果你有 atelier-prove 技能", "审查之后由协调器推送并创建 PR。", "汇报前先提交全部工作", "无法验证的部分", "带上新的提交再汇报一次"]) expect(chinese, rule).toContain(rule);
   });
 
   it("are not in what a hand without a bench gets", () => {
@@ -102,8 +102,8 @@ describe("the worker rules of a subtask on its own worktree", () => {
       expect(text).not.toContain("this worktree");
     }
     for (const text of [zh.memberSystemPrompt(team, role), zh.delegationTaskPrompt(run, "Write the schema."), zh.roleHeader(role)]) {
-      expect(text).not.toContain("只在这个工作台里工作");
-      expect(text).not.toContain("工作台（worktree）");
+      expect(text).not.toContain("只在这个工作树里工作");
+      expect(text).not.toContain("工作树（worktree）");
     }
   });
 });

@@ -446,7 +446,7 @@ export function createApi(deps: ApiDeps) {
     const lead = store.lead(input.terminalId);
     if (!lead) return { ok: false, error: "That task is gone." };
     if (lead.endedAt) return { ok: false, error: "That task has ended." };
-    if (lead.locked) return { ok: false, error: lead.language === "zh" ? `本委托已锁定为${lead.locked === "team" ? "共享工作台" : "独立"}模式。` : `This task is locked to ${modeWord(lead.locked)} mode.` };
+    if (lead.locked) return { ok: false, error: lead.language === "zh" ? `本任务已锁定为${lead.locked === "team" ? "共享" : "独立"}模式。` : `This task is locked to ${modeWord(lead.locked)} mode.` };
     const { team } = await teamOfLead(orca, lead);
     const next = mode === team.mode ? null : mode;
     await store.setSessionMode(input.terminalId, next);
@@ -468,7 +468,7 @@ export function createApi(deps: ApiDeps) {
     try {
       await store.setPendingBrief(lead.terminalId, { ...lead.brief, confirmedBy: "panel" });
       const text = lead.language === "zh"
-        ? `${PLUGIN_MESSAGE_PREFIX} 用户在 Atelier 里确认了需求简报和工件计划。现在运行 atelier-team kickoff，userConfirmation 填 "confirmed in panel"。`
+        ? `${PLUGIN_MESSAGE_PREFIX} 用户在 Atelier 里确认了需求规格和子任务计划。现在运行 atelier-team kickoff，userConfirmation 填 "confirmed in panel"。`
         : `${PLUGIN_MESSAGE_PREFIX} The user confirmed the spec and subtask plan in Atelier. Run atelier-team kickoff now, with userConfirmation "confirmed in panel".`;
       const notified = await adapter.send(lead.terminalId, text);
       if (!notified) return { ok: false, notified: false, error: "Confirmed, but the orchestrator's terminal did not take the kickoff message: open it and tell it to start." };

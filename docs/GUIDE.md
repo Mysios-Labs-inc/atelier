@@ -26,6 +26,10 @@ Earlier versions used other words. This table maps them to the current ones.
 | Shared bench | Shared |
 | Master | you |
 
+The Chinese UI and prompts follow the same renaming: 委托 → 任务, 工头 → 协调器, 帮手 → 工作者,
+工件 → 子任务, 工作台 → 工作树, 简报 → 规格, 柜台 → 收件箱, 工单 → 任务页, 车间 → 智能体,
+码头 → 仓库, 账本 → 指标, 接单 / 执行 / 结单 → 澄清 / 构建 / 收尾.
+
 Command names keep the old words: `atelier commissions`, `atelier counter`, `atelier ticket`, and
 `atelier-team brief|hand|piece`. So do the URLs `/floor`, `/dock` and `/ledger`.
 

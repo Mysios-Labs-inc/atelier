@@ -4,7 +4,7 @@
   "execution": "trusted-worker",
   "id": "atelier",
   "name": "Atelier",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Run a task with an orchestrator and a few workers: clarify and a spec you confirm, workers in their own worktrees on the model role their preset names, review, CI watch, a page per task, and an inbox of what waits on you across every task, answered from the sidebar, an Orca tab or the browser. Built on Ensemble by DueGin. Start from the panel, the atelier command, or @atelier in any new agent.",
   "author": {
     "name": "Mysios Labs inc"

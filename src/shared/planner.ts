@@ -25,7 +25,7 @@ export function plannerPrompt(goal: string, file: string, language: PromptLangua
   const agents = KNOWN_AGENTS.join(" ");
   if (language === "zh") {
     return [
-      "[atelier] 请为这个项目设计一个预设，并把它写成项目预设文件。委托由一个工头带领，帮手在工头的工作区里各自运行在自己的 agent CLI 和模型上。",
+      "[atelier] 请为这个项目设计一个预设，并把它写成项目预设文件。任务由一个协调器带领，工作者在协调器的工作区里各自运行在自己的 agent CLI 和模型上。",
       given ? `目标：${given}` : "没有给出目标：请先阅读项目（README、目录结构、主要源码），弄清它是什么、需要哪些工作，再写出目标。",
       "",
       "## 步骤",
@@ -38,8 +38,8 @@ export function plannerPrompt(goal: string, file: string, language: PromptLangua
       "4. 最后用一两句话说明预设的组成和模式，然后结束。不要改动项目里的其他文件。",
       "",
       "## 规则",
-      `- mode："delegation"（独立，${MODE_SPECS.delegation.pattern}：拆分需求，帮手各自独立完成）适合能拆成职责清晰、互不依赖的工作；"team"（共享工作台，${MODE_SPECS.team.pattern}：先与用户确认需求简报，帮手共用工件板并互相评审）适合相互依赖、需要统一约定或需求尚不清楚的工作；"auto" 由工头按需求选择；"none" 不启动帮手。除非目标明显需要某一种，否则用 "auto"。`,
-      "- 固定角色负责项目中稳定的区域（文件夹），2 到 6 个，职责不重叠；候选帮手是模型池，工头按描述分工，2 到 4 个，能力有差异。两者都可以有，但不能都为空。",
+      `- mode："delegation"（独立，${MODE_SPECS.delegation.pattern}：拆分需求，工作者各自独立完成）适合能拆成职责清晰、互不依赖的工作；"team"（共享，${MODE_SPECS.team.pattern}：先与用户确认需求规格，工作者共用子任务板并互相评审）适合相互依赖、需要统一约定或需求尚不清楚的工作；"auto" 由协调器按需求选择；"none" 不启动工作者。除非目标明显需要某一种，否则用 "auto"。`,
+      "- 固定角色负责项目中稳定的区域（文件夹），2 到 6 个，职责不重叠；候选工作者是模型池，协调器按描述分工，2 到 4 个，能力有差异。两者都可以有，但不能都为空。",
       "- model 可以留空（用该 CLI 的默认模型）；要写就写该 CLI 认得的模型 id，例如 claude 的 opus / sonnet / haiku。",
       "- 文字内容（goal、instructions、notes）用简体中文；name、角色名用小写英文。",
     ].join("\n");

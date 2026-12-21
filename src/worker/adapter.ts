@@ -571,7 +571,7 @@ export class OrcaAdapter {
     const note = [
       "Atelier: this terminal carries messages to the orchestrator and workers that run as chats.",
       "Keep it open while a task is running; closing it is safe, it comes back when needed.",
-      "Atelier：这个终端用来给以图形界面（聊天）运行的工头和帮手转发消息。委托进行时请保留它；关掉也没关系，需要时会重新打开。",
+      "Atelier：这个终端用来给以图形界面（聊天）运行的协调器和工作者转发消息。任务进行时请保留它；关掉也没关系，需要时会重新打开。",
     ].join("\n");
     const created = await this.runCli<{ terminal: { handle: string } }>(["terminal", "create", "--worktree", `path:${path}`, "--title", "Atelier", "--command", `printf '%b\n' '${note.replace(/'/g, "")}'; exec tail -f /dev/null`], 60_000);
     this.senders.set(path, created.terminal.handle);

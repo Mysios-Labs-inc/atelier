@@ -203,7 +203,7 @@ export function waitTitle(item: WaitItem, lang: PromptLanguage): string {
     case "question":
       return zh ? "协调器有问题要你决定" : "The orchestrator asks you to decide";
     case "brief":
-      return zh ? `确认需求简报：${item.brief}` : `Confirm the spec: ${item.brief}`;
+      return zh ? `确认需求规格：${item.brief}` : `Confirm the spec: ${item.brief}`;
     case "ci":
       return item.ci === "rerun-failed"
         ? zh ? `PR #${item.pr}：插件重跑后 CI 仍然失败` : `PR #${item.pr}: CI failed again after the plugin's rerun`

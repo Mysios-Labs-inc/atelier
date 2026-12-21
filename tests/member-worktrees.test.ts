@@ -330,7 +330,7 @@ describe("a task in its own worktree", () => {
     await store.setLead(lead("zh"));
     await delegate([{ role: "api", worktree: "auth-token", base: "fork/main", issue: 12, task: "x" }]);
     const packet = fake.launched[0]!.prompt;
-    expect(packet).toContain("你的工作台（worktree）：`/worktrees/auth-token`\n分支：`member/auth-token`\n议题（issue）：#12\n在这个分支上提交；不要推送，也不要创建 PR。");
+    expect(packet).toContain("你的工作树（worktree）：`/worktrees/auth-token`\n分支：`member/auth-token`\n议题（issue）：#12\n在这个分支上提交；不要推送，也不要创建 PR。");
   });
 });
 

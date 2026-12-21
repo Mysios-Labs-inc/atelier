@@ -178,7 +178,7 @@ describe("Chinese prompts", () => {
     const team = makeTeam();
     for (const text of [zh.orchestratorPrompt(team, "web"), zh.memberSystemPrompt(team, role), zh.memberStartPrompt(team, role, "work")]) {
       expect(text).toContain("始终用简体中文回复");
-      expect(text).toMatch(/计划、工件结果和黑板帖子也都用简体中文写/);
+      expect(text).toMatch(/计划、子任务结果和黑板帖子也都用简体中文写/);
       expect(text).toContain("保持原样");
     }
     expect(zh.leadStartPrompt(team, "web", "")).toContain("请用简体中文回复");
@@ -191,14 +191,14 @@ describe("Chinese prompts", () => {
     const kickoff = zh.teamKickoffPrompt(run, brief, [role], role);
     expect(kickoff).toContain("验收标准：");
     expect(kickoff).toContain("待办");
-    expect(kickoff).toContain("现在可以由你做的就绪工件：T1, T3。");
+    expect(kickoff).toContain("现在可以由你做的就绪子任务：T1, T3。");
     const post = addPost(run, { author: "fast", agentId: "f1", kind: "question", text: "?", to: ["api"], files: [] }, NOW).post;
     expect(zh.mentionPrompt(run, [post])).toContain("你有 1 条新消息");
   });
 
-  it("names the foreman 工头 and keeps a role author as it is", () => {
+  it("names the foreman 协调器 and keeps a role author as it is", () => {
     const run = makeRun(false);
-    expect(zh.broadcastPrompt(run, "hi")).toContain("来自工头的消息");
+    expect(zh.broadcastPrompt(run, "hi")).toContain("来自协调器的消息");
     expect(zh.broadcastPrompt(run, "hi", "api")).toContain("来自 api 的消息");
   });
 
@@ -206,7 +206,7 @@ describe("Chinese prompts", () => {
     // Quoted field names and the "lead" address stay: they are JSON the agents type, not words the shop uses.
     const prose = (text: string) => text.replace(/`[^`\n]*`/g, "").replace(/"(lead|task|tasks|team|delegation)"/g, "");
     expect(prose(english), label).not.toMatch(/\b(commissions?|foremen|foreman|benches|bench|pieces?|shops?|tickets?|counters?|masters?|briefs?)\b/i);
-    expect(chinese, label).not.toMatch(/协调器|成员|团队运行|委派|任务|会话/);
+    expect(chinese, label).not.toMatch(/委托|工头|帮手|工件|工作台|简报|柜台|工单|车间|码头|账本|工坊|打卡/);
   });
 
   it("has no em dash pair anywhere in the source", () => {

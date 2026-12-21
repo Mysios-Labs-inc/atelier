@@ -46,7 +46,7 @@ describe("what waits on the master", () => {
     expect(items.map((item) => `${item.kind}:${item.leadId}`)).toEqual(["permission:L2", "brief:L3", "ci:L4", "merge:L4", "merge:L1"]);
     expect(items.find((item) => item.pr === 5)!.since).toBe(ago(90));
     expect(waitTitle(items[0]!, "en")).toBe("The orchestrator waits for you");
-    expect(waitTitle(items[1]!, "zh")).toBe("确认需求简报：Dark mode");
+    expect(waitTitle(items[1]!, "zh")).toBe("确认需求规格：Dark mode");
   });
 
   it("puts a foreman's open question after permissions and before briefs, dated from when it was asked, and one per lead", () => {

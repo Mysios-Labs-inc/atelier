@@ -173,7 +173,7 @@ describe("Hands", () => {
 
   it("writes its notes in the session's language", () => {
     const run = worked({ tasks: [task("T1", { state: "done", owner: "api" }), task("T2", { state: "doing", owner: "ui" })], members: [member("api", { state: "done" }), member("ui")] });
-    expect(noteOf(lifecycleOf(input({ run, language: "zh" })), "hands")).toBe("2 个工件完成了 1 个");
+    expect(noteOf(lifecycleOf(input({ run, language: "zh" })), "hands")).toBe("2 个子任务完成了 1 个");
     expect(noteOf(lifecycleOf(input({ run })), "hands")).toBe("1 of 2 subtasks done");
   });
 

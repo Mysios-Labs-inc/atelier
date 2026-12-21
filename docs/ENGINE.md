@@ -52,7 +52,7 @@ Everything the team does is recorded as a **data flow**: who wrote into which pa
 
 ![The Presets screen: preset cards with their orchestrator, workers and models, a preset that can't start saying why, and a project's own preset](images/presets.png)
 
-<sub>Some screenshots show a generated demo run; the Chinese ones below were taken in Orca during real runs.</sub>
+<sub>All screenshots, English and Chinese, show the generated demo run of `dev/app-harness.html` (see `dev/build-app-harness.mjs`), not a real run.</sub>
 
 ### What you get in Orca
 

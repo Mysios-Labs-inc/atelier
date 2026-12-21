@@ -323,7 +323,7 @@ const demo: Record<string, DemoTicket> = {
     leadId: "lead-team-1", runId: team.run.id, project: "acme-api", title: "Dark mode for the settings page", team: "Settings team",
     mode: "auto", round: 1, rounds: 2, stamp: "working", ended: false, createdAt: ticketAt(0),
     punches: punchRow([
-      ["intake", "passed", "brief from the master"], ["plan", "passed", "plan approved"], ["hands", "now", "2 of 4 pieces done"],
+      ["intake", "passed", "spec from the owner"], ["plan", "passed", "plan approved"], ["hands", "now", "2 of 4 subtasks done"],
       ["prove", "ahead", null], ["review", "ahead", null], ["ci", "ahead", null], ["ready", "ahead", null], ["close", "ahead", null],
     ]),
     foreman: { terminalId: "t-fore-team1", agent: "omp", model: "claude-opus-5-5", state: "working" },
@@ -335,7 +335,7 @@ const demo: Record<string, DemoTicket> = {
     leadId: "lead-web-1", runId: ciDemo.run.id, project: "acme-web", title: "Fix the checkout totals", team: "Web team",
     mode: "auto", round: 2, rounds: 3, stamp: "in-ci", ended: false, createdAt: ticketAt(5),
     punches: punchRow([
-      ["intake", "passed", null], ["plan", "passed", "plan approved"], ["hands", "passed", "3 of 3 pieces done"], ["prove", "passed", "tests green locally"],
+      ["intake", "passed", null], ["plan", "passed", "plan approved"], ["hands", "passed", "3 of 3 subtasks done"], ["prove", "passed", "tests green locally"],
       ["review", "passed", "reviewer approved"], ["ci", "now", "PR #412 red: 1 failed check"], ["ready", "ahead", null], ["close", "ahead", null],
     ]),
     foreman: { terminalId: "t-fore-web1", agent: "omp", model: "claude-opus-5-5", state: "waiting" },
@@ -347,7 +347,7 @@ const demo: Record<string, DemoTicket> = {
     leadId: "lead-deleg-1", runId: delegation.run.id, project: "acme-api", title: "Delegated export refactor", team: "API team",
     mode: "delegation", round: 1, rounds: null, stamp: "working", ended: false, createdAt: ticketAt(10),
     punches: punchRow([
-      ["intake", "passed", null], ["plan", "passed", "delegated by the foreman"], ["hands", "now", "1 hand running"],
+      ["intake", "passed", null], ["plan", "passed", "delegated by the orchestrator"], ["hands", "now", "1 worker running"],
       ["prove", "ahead", null], ["review", "ahead", null], ["ci", "ahead", null], ["ready", "ahead", null], ["close", "ahead", null],
     ]),
     foreman: { terminalId: "t-fore-deleg1", agent: "omp", model: "claude-sonnet-5-5", state: "working" },
@@ -359,7 +359,7 @@ const demo: Record<string, DemoTicket> = {
     leadId: "lead-api-1", runId: null, project: "acme-api", title: "Rate-limit the export endpoint", team: "API team",
     mode: "auto", round: null, rounds: 2, stamp: "waits", ended: false, createdAt: ticketAt(15),
     punches: punchRow([
-      ["intake", "passed", null], ["plan", "now", "brief waits on the master"], ["hands", "ahead", null], ["prove", "ahead", null],
+      ["intake", "passed", null], ["plan", "now", "spec waits on the owner"], ["hands", "ahead", null], ["prove", "ahead", null],
       ["review", "ahead", null], ["ci", "ahead", null], ["ready", "ahead", null], ["close", "ahead", null],
     ]),
     foreman: { terminalId: "lead-api-1", agent: "omp", model: "claude-opus-5-5", state: "waiting" },

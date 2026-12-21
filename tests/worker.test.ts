@@ -380,6 +380,145 @@ describe("team mode through atelier-team", () => {
   });
 });
 
+/** A shared-bench commission past kickoff: the brief confirmed in the panel, its writer and checker hands started. */
+async function kickedOff(): Promise<{ runId: string; writer: string; checker: string }> {
+  await store.setLead(lead("team"));
+  await shim("lead1", "brief", {
+    brief: { title: "Todo", goal: "A todo list", requirements: ["three items"], acceptance: ["three lines"] },
+    tasks: [{ title: "Write the list", role: "writer" }, { title: "Write the checks", role: "checker" }],
+  });
+  await store.setPendingBrief("lead1", { ...store.pendingBrief("lead1")!, confirmedBy: "panel" });
+  expect((await shim("lead1", "kickoff", { userConfirmation: "confirmed in panel" })).isError).toBe(false);
+  const hand = (role: string) => fake.launched.find((entry) => entry.prompt.includes(`You are "${role}"`))!.terminalId;
+  return { runId: store.leadRun("lead1", true)!.id, writer: hand("writer"), checker: hand("checker") };
+}
+
+describe("atelier-team role", () => {
+  it("refuses without candidate hands, and forms, updates and removes a role on a candidate", async () => {
+    await store.setLead(lead("delegation"));
+    const fixed = await shim("lead1", "role", { name: "api", candidate: "fast" });
+    expect(fixed.isError).toBe(true);
+    expect(fixed.text).toContain("no candidate hands, so it uses its fixed roles: writer, checker");
+
+    await store.setLead({ ...lead("delegation"), team: pooled("delegation") });
+    expect((await shim("lead1", "role", { name: "lead", candidate: "fast" })).text).toContain('"lead" is reserved');
+    expect((await shim("lead1", "role", { name: "fast", candidate: "fast" })).text).toContain('"fast" is a candidate\'s name, not a job');
+    expect((await shim("lead1", "role", { name: "api" })).text).toContain("Pick a candidate for the new role. Candidates: fast (");
+    expect((await shim("lead1", "role", { name: "api", candidate: "slow" })).text).toContain('There is no candidate "slow"');
+    expect(store.sessionRoles("lead1")).toEqual([]);
+
+    const formed = await shim("lead1", "role", { name: "api", candidate: "fast", folders: [" src/api ", ""], instructions: "Owns the API." });
+    expect(formed.isError).toBe(false);
+    expect(formed.text).toContain("Formed api on fast (");
+    expect(formed.text).toContain("folders src/api");
+    expect(store.sessionRoles("lead1")).toMatchObject([{ name: "api", candidate: "fast", agent: "claude", model: "haiku", folders: ["src/api"], instructions: "Owns the API." }]);
+
+    // Named in any case, it updates the same role and keeps what it isn't given.
+    expect((await shim("lead1", "role", { name: "API", instructions: "Owns the HTTP API." })).text).toContain("Updated api on fast (");
+    expect(store.sessionRoles("lead1")).toMatchObject([{ name: "api", candidate: "fast", folders: ["src/api"], instructions: "Owns the HTTP API." }]);
+    expect(store.sessionRoles("lead1")).toHaveLength(1);
+
+    expect((await shim("lead1", "role", { name: "api", remove: true })).text).toContain("Removed api.");
+    expect(store.sessionRoles("lead1")).toEqual([]);
+    expect((await shim("lead1", "role", { name: "api", remove: true })).text).toContain('There is no role "api" you formed.');
+    // Forming a role starts nobody: a hand starts when the role is given work.
+    expect(fake.launched).toEqual([]);
+  });
+
+  it("moves a role to another candidate only once its hand has reported, and retires that hand", async () => {
+    await store.setLead({ ...lead("delegation"), team: pooled("delegation") });
+    // The foreman's own terminal, as Orca lists it, so the test can end its turn below.
+    fake.agents.set("lead1", { terminalId: "lead1", title: null, agent: "claude", state: "working", stateStartedAt: Date.now(), workspaceId: "w", at: Date.now() });
+    await shim("lead1", "role", { name: "api", candidate: "fast" });
+    expect((await shim("lead1", "hand", { tasks: [{ role: "api", task: "Add the endpoint" }] })).isError).toBe(false);
+    const [hand] = fake.launched.map((entry) => entry.terminalId) as [string];
+
+    const busy = await shim("lead1", "role", { name: "api", candidate: "gpt-5.5" });
+    expect(busy.isError).toBe(true);
+    expect(busy.text).toContain("A hand of api is still working on fast");
+    expect(store.sessionRoles("lead1")).toMatchObject([{ name: "api", candidate: "fast" }]);
+
+    // The foreman ends its turn, so the hand's report reaches it at once.
+    fake.idle("lead1");
+    await shim(hand, "report", { result: "Added the endpoint" });
+    const moved = await shim("lead1", "role", { name: "api", candidate: "gpt-5.5" });
+    expect(moved.isError).toBe(false);
+    expect(moved.text).toContain("Updated api on gpt-5.5 (");
+    expect(moved.text).toContain("Its earlier hand is retired.");
+    expect(store.sessionRoles("lead1")).toMatchObject([{ name: "api", candidate: "gpt-5.5", agent: "codex", model: "gpt-5.5" }]);
+    expect(store.leadRun("lead1", false)!.members.map((member) => [member.agentId, member.retired])).toEqual([[hand, true]]);
+  });
+});
+
+describe("atelier-team broadcast", () => {
+  it("is for a shared bench only", async () => {
+    await store.setLead(lead("delegation"));
+    const reply = await shim("lead1", "broadcast", { message: "Use ISO dates." });
+    expect(reply.isError).toBe(true);
+    expect(reply.text).toContain("There is no commission");
+  });
+
+  it("posts on the board, sends it to the idle hands now and to busy ones with their next command", async () => {
+    const { runId, writer, checker } = await kickedOff();
+    fake.idle(writer);
+    fake.sent = [];
+    const reply = await shim("lead1", "broadcast", { message: "Use ISO dates." });
+    expect(reply.isError).toBe(false);
+    expect(reply.text).toContain("Sent to: writer.");
+    expect(reply.text).toContain("Still working, it reaches them with their next tool result: checker.");
+    expect(store.get(runId)!.posts.at(-1)).toMatchObject({ author: "lead", kind: "note", text: "Use ISO dates.", to: ["all"] });
+    expect(fake.sent.filter((entry) => entry.terminalId === writer).map((entry) => entry.text).join("\n")).toContain("Use ISO dates.");
+    expect(fake.sent.some((entry) => entry.terminalId === checker)).toBe(false);
+    // The busy hand gets it with its next command.
+    expect((await shim(checker, "read")).text).toContain("Use ISO dates.");
+  });
+
+  it("sends only to the roles given, and says so when no hand matches", async () => {
+    const { runId, writer, checker } = await kickedOff();
+    fake.idle(writer);
+    fake.idle(checker);
+    fake.sent = [];
+    const reply = await shim("lead1", "broadcast", { message: "Checks first.", roles: ["Checker"] });
+    expect(reply.text).toContain("Sent to: checker.");
+    expect(fake.sent.map((entry) => entry.terminalId)).toEqual([checker]);
+    expect(store.get(runId)!.posts.at(-1)).toMatchObject({ text: "Checks first.", to: ["Checker"] });
+
+    const posts = store.get(runId)!.posts.length;
+    const none = await shim("lead1", "broadcast", { message: "Anyone?", roles: ["designer"] });
+    expect(none.isError).toBe(true);
+    expect(none.text).toContain("matches designer");
+    expect(store.get(runId)!.posts).toHaveLength(posts);
+  });
+});
+
+describe("atelier-team claim", () => {
+  it("is for a shared bench only", async () => {
+    await store.setLead(lead("delegation"));
+    await shim("lead1", "hand", { tasks: [{ role: "writer", task: "Write notes/a.txt" }] });
+    expect((await shim(fake.launched[0]!.terminalId, "claim", { paths: ["notes/a.txt"] })).isError).toBe(true);
+  });
+
+  it("lets one hand at a time hold overlapping paths, and frees them on release", async () => {
+    const { runId, writer, checker } = await kickedOff();
+    const claimsOf = (agentId: string) => store.get(runId)!.claims.filter((claim) => claim.agentId === agentId).map((claim) => claim.path);
+
+    expect((await shim(writer, "claim", { paths: ["notes/a.txt"] })).text).toContain("Claimed notes/a.txt.");
+    expect(claimsOf(writer)).toEqual(["notes/a.txt"]);
+
+    // A folder holding the writer's file overlaps it: nothing is claimed, and the conflict is logged.
+    const refused = await shim(checker, "claim", { paths: ["checks/a.check", "notes"] });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("Nothing claimed: notes overlaps notes/a.txt, held by writer");
+    expect(claimsOf(checker)).toEqual([]);
+    expect(store.get(runId)!.events.some((event) => event.component === "claims" && event.action === "conflict" && event.from === checker)).toBe(true);
+
+    expect((await shim(writer, "claim", { paths: ["notes/a.txt"], release: true })).text).toContain("Released notes/a.txt.");
+    expect(claimsOf(writer)).toEqual([]);
+    expect((await shim(checker, "claim", { paths: ["notes"] })).isError).toBe(false);
+    expect(claimsOf(checker)).toEqual(["notes"]);
+  });
+});
+
 describe("the 1.0 command names", () => {
   it("refuse the 0.x names with the new one, and the help lists only the new names", async () => {
     await store.setLead(lead("delegation"));

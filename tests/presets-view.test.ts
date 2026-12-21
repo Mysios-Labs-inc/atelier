@@ -157,7 +157,7 @@ describe("starting a commission", () => {
     const commissions = createCommission({ presets: async () => ({ presets, unreadable }), projects: async () => projects, start: async () => Promise.reject(new Error("the index could not be written")), foremanSince: (_, path) => (path === projects[0]!.path ? "term_late" : null), log: () => undefined });
     const result = await commissions.commission(ask());
     expect(result).toMatchObject({ ok: false, leadId: "term_late" });
-    expect(result.error).toMatch(/its foreman is running: open its ticket/);
+    expect(result.error).toMatch(/its orchestrator is running: open its task/);
   });
 
   it("drops control characters from the request before it reaches a terminal, a carriage return among them", async () => {
@@ -185,7 +185,7 @@ describe("starting a commission", () => {
     const commissions = createCommission({ presets: async () => ({ presets, unreadable }), projects: async () => projects, start: async () => Promise.reject(new Error("Orca is not running.")), foremanSince: () => null, log: (message) => logs.push(message) });
     const result = await commissions.commission(ask());
     // No foreman found: the reason, and where to look in case one did open.
-    expect(result).toEqual({ ok: false, error: "The commission could not start: Orca is not running. If a foreman did open, it shows on the floor: check there before trying again." });
+    expect(result).toEqual({ ok: false, error: "The task could not start: Orca is not running. If an orchestrator did open, it shows on the Agents page: check there before trying again." });
     expect((await commissions.commission(ask())).error).not.toMatch(/already starting/);
   });
 });
@@ -212,7 +212,7 @@ describe("what a commission refuses", () => {
 
   it("an empty request and a huge one", async () => {
     await refused({ request: "  \n " }, /request is empty/);
-    await refused({ request: "x".repeat(MAX_REQUEST_CHARS + 1) }, /most a commission takes is 20000/);
+    await refused({ request: "x".repeat(MAX_REQUEST_CHARS + 1) }, /most a task takes is 20000/);
     expect((await build().commission(ask({ request: "x".repeat(MAX_REQUEST_CHARS) }))).ok).toBe(true);
   });
 

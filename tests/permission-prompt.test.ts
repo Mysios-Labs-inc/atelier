@@ -295,7 +295,7 @@ describe("saying something to a foreman from the counter", () => {
   });
 
   it("refuses while the foreman waits on a permission: typing there would deny the call", async () => {
-    const waits = { ok: false, error: "The foreman waits on a permission; answer it first." };
+    const waits = { ok: false, error: "The orchestrator waits on a permission; answer it first." };
     states.set("lead1", "blocked");
     expect(await api().say({ terminalId: "lead1", text: "hi" })).toEqual(waits);
     // A state that has not caught up: the screen itself shows the prompt.
@@ -325,7 +325,7 @@ describe("saying something to a foreman from the counter", () => {
     await keyOut;
     states.set("lead1", "working");
     onRead = null;
-    expect(await worker.say({ terminalId: "lead1", text: "hi" })).toEqual({ ok: false, error: "The foreman waits on a permission; answer it first." });
+    expect(await worker.say({ terminalId: "lead1", text: "hi" })).toEqual({ ok: false, error: "The orchestrator waits on a permission; answer it first." });
     release();
     expect(await answering).toEqual({ ok: true });
     expect(said).toEqual([]);
@@ -354,7 +354,7 @@ describe("saying something to a foreman from the counter", () => {
     readError = "Orca returned no rendered screen";
     states.delete("lead1");
     const worker = api();
-    const refused = { ok: false, error: "The foreman's screen could not be read; open its terminal and try again." };
+    const refused = { ok: false, error: "The orchestrator's screen could not be read; open its terminal and try again." };
     expect(await worker.say({ terminalId: "lead1", text: "one" })).toEqual(refused);
     expect(await worker.say({ terminalId: "lead1", text: "two" })).toEqual(refused);
     expect(said).toEqual([]);
@@ -383,28 +383,28 @@ describe("confirming a brief from the counter", () => {
 
   it("sends nothing for a commission that is gone, has ended, or has no brief waiting", async () => {
     const worker = api();
-    expect(await worker.confirmBrief({ terminalId: "lead1" })).toMatchObject({ ok: false, error: "No brief waits for confirmation in that commission." });
-    expect(await worker.confirmBrief({ terminalId: "nobody" })).toMatchObject({ ok: false, error: "That commission is gone." });
+    expect(await worker.confirmBrief({ terminalId: "lead1" })).toMatchObject({ ok: false, error: "No spec waits for confirmation in that task." });
+    expect(await worker.confirmBrief({ terminalId: "nobody" })).toMatchObject({ ok: false, error: "That task is gone." });
     await withBrief({ endedAt: new Date().toISOString() });
-    expect(await worker.confirmBrief({ terminalId: "lead1" })).toMatchObject({ ok: false, error: "That commission has ended." });
+    expect(await worker.confirmBrief({ terminalId: "lead1" })).toMatchObject({ ok: false, error: "That task has ended." });
     expect(said).toEqual([]);
   });
 
   it("says when the foreman's terminal did not take the kickoff", async () => {
     await withBrief();
     accept = false;
-    expect(await api().confirmBrief({ terminalId: "lead1" })).toEqual({ ok: false, notified: false, error: "Confirmed, but the foreman's terminal did not take the kickoff message: open it and tell it to start." });
+    expect(await api().confirmBrief({ terminalId: "lead1" })).toEqual({ ok: false, notified: false, error: "Confirmed, but the orchestrator's terminal did not take the kickoff message: open it and tell it to start." });
   });
 });
 
 describe("ending a commission and showing a terminal from the counter", () => {
   it("ends only the lead of an open commission", async () => {
     const worker = api();
-    expect(await worker.endSession({ terminalId: "m1" })).toEqual({ ok: false, error: "That commission is gone." });
+    expect(await worker.endSession({ terminalId: "m1" })).toEqual({ ok: false, error: "That task is gone." });
     expect(await worker.endSession({ terminalId: "nobody" })).toMatchObject({ ok: false });
     expect(await worker.endSession({ terminalId: "lead1" })).toEqual({ ok: true });
     expect(store.lead("lead1")?.endedAt).toBeTruthy();
-    expect(await worker.endSession({ terminalId: "lead1" })).toEqual({ ok: false, error: "That commission has already ended." });
+    expect(await worker.endSession({ terminalId: "lead1" })).toEqual({ ok: false, error: "That task has already ended." });
   });
 
   it("says when Orca could not show the terminal", async () => {
@@ -452,7 +452,7 @@ describe("answering a foreman's question from the counter", () => {
     expect(said).toHaveLength(1);
     const text = said[0]!.text;
     expect(said[0]!.terminalId).toBe("lead1");
-    expect(text).toMatch(/^\[atelier\] The master answered your question "Which way\? Which way\?/);
+    expect(text).toMatch(/^\[atelier\] The owner answered your question "Which way\? Which way\?/);
     expect(text).not.toMatch(/[\n\t]/);
     expect(text.endsWith('…": Skip: it is not needed')).toBe(true);
     const echoed = text.slice(text.indexOf('"') + 1, text.indexOf('…": ') + 1);
@@ -466,7 +466,7 @@ describe("answering a foreman's question from the counter", () => {
     readError = "terminal gone";
     // Nor does Orca know its state: nothing tells a pending permission prompt apart.
     states.delete("lead1");
-    expect(await api().answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "The foreman's screen could not be read; open its terminal and try again." });
+    expect(await api().answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "The orchestrator's screen could not be read; open its terminal and try again." });
     expect(said).toEqual([]);
     expect(store.lead("lead1")!.question?.id).toBe("q1");
   });
@@ -474,7 +474,7 @@ describe("answering a foreman's question from the counter", () => {
   it("keeps a short question whole and double spaces in a label as they are", async () => {
     await ask({ options: [{ label: "Yes,  both", detail: null }, { label: "No", detail: null }] });
     expect(await api().answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: true });
-    expect(said[0]!.text).toBe('[atelier] The master answered your question "Ship the migration with the release or after it?": Yes,  both');
+    expect(said[0]!.text).toBe('[atelier] The owner answered your question "Ship the migration with the release or after it?": Yes,  both');
   });
 
   it("refuses a second answer, an answer to a replaced question, and an option out of range, and sends nothing for them", async () => {
@@ -503,9 +503,9 @@ describe("answering a foreman's question from the counter", () => {
   it("refuses a lead that is unknown or ended", async () => {
     await ask();
     const worker = api();
-    expect(await worker.answerQuestion({ terminalId: "nobody", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "That commission is gone." });
+    expect(await worker.answerQuestion({ terminalId: "nobody", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "That task is gone." });
     await store.patchLead("lead1", { endedAt: new Date().toISOString() });
-    expect(await worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "That commission is gone." });
+    expect(await worker.answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "That task is gone." });
     expect(said).toEqual([]);
   });
 
@@ -523,7 +523,7 @@ describe("answering a foreman's question from the counter", () => {
   it("does not type into a foreman that waits on a permission, and keeps the question", async () => {
     await ask();
     states.set("lead1", "blocked");
-    expect(await api().answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "The foreman waits on a permission; answer it first." });
+    expect(await api().answerQuestion({ terminalId: "lead1", questionId: "q1", option: 0 })).toEqual({ ok: false, error: "The orchestrator waits on a permission; answer it first." });
     expect(said).toEqual([]);
     expect(store.lead("lead1")!.question?.id).toBe("q1");
   });

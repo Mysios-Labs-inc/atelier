@@ -59,7 +59,7 @@ describe("Intake", () => {
   it("is now while a brief waits for the master, and the stamp says intake", () => {
     const over = { pendingBrief: { confirmed: false }, run: null };
     expect(stripOf(over)).toBe("NAAAAAAA");
-    expect(noteOf(lifecycleOf(input(over)), "intake")).toBe("the brief waits for you to confirm it");
+    expect(noteOf(lifecycleOf(input(over)), "intake")).toBe("the spec waits for you to confirm it");
     expect(stampFor(over)).toBe("intake");
   });
 
@@ -71,12 +71,12 @@ describe("Intake", () => {
 
   it("is now before the foreman has recorded any brief", () => {
     expect(stripOf({ run: null })).toBe("NAAAAAAA");
-    expect(noteOf(lifecycleOf(input({ run: null })), "intake")).toBe("the foreman has not recorded a brief yet");
+    expect(noteOf(lifecycleOf(input({ run: null })), "intake")).toBe("the orchestrator has not recorded a spec yet");
   });
 
   it("is passed once a run exists, with the note for the mode", () => {
-    expect(noteOf(lifecycleOf(input()), "intake")).toBe("brief confirmed");
-    expect(noteOf(lifecycleOf(input({ run: newRun({ mode: "delegation", brief: null }) })), "intake")).toBe("no brief when solo");
+    expect(noteOf(lifecycleOf(input()), "intake")).toBe("spec confirmed");
+    expect(noteOf(lifecycleOf(input({ run: newRun({ mode: "delegation", brief: null }) })), "intake")).toBe("no spec when solo");
   });
 
   it("starts the strip again when a new brief waits after an earlier run, even if that run's CI had failed", () => {
@@ -94,13 +94,13 @@ describe("Intake", () => {
 describe("Plan", () => {
   it("is now while the board has no pieces", () => {
     expect(stripOf({})).toBe("PNAAAAAA");
-    expect(noteOf(lifecycleOf(input()), "plan")).toBe("no pieces on the board yet");
+    expect(noteOf(lifecycleOf(input()), "plan")).toBe("no subtasks on the board yet");
   });
 
-  it("is now while pieces wait to be handed out", () => {
+  it("is now while subtasks wait to be handed out", () => {
     const run = newRun({ tasks: [task("T1"), task("T2")], members: [member("api")] });
     expect(stripOf({ run })).toBe("PNAAAAAA");
-    expect(noteOf(lifecycleOf(input({ run })), "plan")).toBe("2 pieces, none handed out yet");
+    expect(noteOf(lifecycleOf(input({ run })), "plan")).toBe("2 subtasks, none handed out yet");
   });
 
   it("is now while a plan waits for a verdict, and again when one was sent back", () => {
@@ -116,18 +116,18 @@ describe("Plan", () => {
     const run = newRun({ tasks: [task("T1", { state: "doing", owner: "api" }), task("T2", { deps: ["T1"] })], members: [member("api")] });
     const punches = lifecycleOf(input({ run }));
     expect(strip(punches)).toBe("PPNAAAAA");
-    expect(noteOf(punches, "plan")).toBe("2 pieces on the board");
+    expect(noteOf(punches, "plan")).toBe("2 subtasks on the board");
   });
 
   it("does not count dropped pieces", () => {
     const run = newRun({ tasks: [task("T1", { state: "dropped" })], members: [member("api")] });
-    expect(noteOf(lifecycleOf(input({ run })), "plan")).toBe("no pieces on the board yet");
+    expect(noteOf(lifecycleOf(input({ run })), "plan")).toBe("no subtasks on the board yet");
   });
 
   it("in delegation is passed once the split exists", () => {
     const delegation = newRun({ mode: "delegation", brief: null, members: [member("a")] });
     expect(stripOf({ run: delegation })).toBe("PNAAAAAA");
-    expect(noteOf(lifecycleOf(input({ run: delegation })), "plan")).toBe("waiting for the foreman's split");
+    expect(noteOf(lifecycleOf(input({ run: delegation })), "plan")).toBe("waiting for the orchestrator's split");
     const split = addBatch(delegation, { title: "Split", reason: "", warnings: [], followUp: false }, NOW);
     expect(strip(lifecycleOf(input({ run: { ...split, batches: [{ ...split.batches[0]!, taskIds: ["T1", "T2", "T3"] }] } })))).toBe("PPNAAAAA");
   });
@@ -138,13 +138,13 @@ describe("Hands", () => {
     const run = newRun({ members: [member("api"), member("ui")], tasks: [task("T1", { state: "done", owner: "api" }), task("T2", { state: "doing", owner: "ui" }), task("T3", { state: "doing", owner: "ui" })] });
     const punches = lifecycleOf(input({ run }));
     expect(strip(punches)).toBe("PPNAAAAA");
-    expect(noteOf(punches, "hands")).toBe("1 of 3 pieces done");
+    expect(noteOf(punches, "hands")).toBe("1 of 3 subtasks done");
   });
 
   it("is now while the last hand is still finishing after every piece is done", () => {
     const run = worked({ members: [member("api", { state: "done" }), member("ui", { state: "working" })] });
     expect(stripOf({ run })).toBe("PPNAAAAA");
-    expect(noteOf(lifecycleOf(input({ run })), "hands")).toBe("the last hands are finishing");
+    expect(noteOf(lifecycleOf(input({ run })), "hands")).toBe("the last workers are finishing");
   });
 
   it("is now while a hand waits on a permission", () => {
@@ -152,7 +152,7 @@ describe("Hands", () => {
   });
 
   it("is passed when every piece is done and every hand reported", () => {
-    expect(noteOf(lifecycleOf(input({ run: worked() })), "hands")).toBe("2 pieces done");
+    expect(noteOf(lifecycleOf(input({ run: worked() })), "hands")).toBe("2 subtasks done");
   });
 
   it("does not wait for a hand that was replaced", () => {
@@ -174,14 +174,14 @@ describe("Hands", () => {
   it("writes its notes in the session's language", () => {
     const run = worked({ tasks: [task("T1", { state: "done", owner: "api" }), task("T2", { state: "doing", owner: "ui" })], members: [member("api", { state: "done" }), member("ui")] });
     expect(noteOf(lifecycleOf(input({ run, language: "zh" })), "hands")).toBe("2 个工件完成了 1 个");
-    expect(noteOf(lifecycleOf(input({ run })), "hands")).toBe("1 of 2 pieces done");
+    expect(noteOf(lifecycleOf(input({ run })), "hands")).toBe("1 of 2 subtasks done");
   });
 
   it("goes back when a hand failed: the engine drops its pieces, which must not read as done", () => {
     const run = worked({ members: [member("api", { state: "failed" }), member("ui", { state: "done", result: "done" })] });
     const punches = lifecycleOf(input({ run }));
     expect(strip(punches).slice(0, 3)).toBe("PPF");
-    expect(noteOf(punches, "hands")).toBe("1 hand failed");
+    expect(noteOf(punches, "hands")).toBe("1 worker failed");
   });
 
   it("moves on once a new hand of the failed one's role took over: the engine starts another and never retires the old", () => {
@@ -202,7 +202,7 @@ describe("Hands", () => {
     const split = { ...run, batches: [{ round: 1, title: "s", reason: "", at: NOW, taskIds: ["T1", "T2"], warnings: [], followUp: false, summary: "", summaryAt: null }] };
     const punches = lifecycleOf(input({ run: split }));
     expect(strip(punches)).toBe("PPNAAAAA");
-    expect(noteOf(punches, "hands")).toBe("1 of 2 hands reported");
+    expect(noteOf(punches, "hands")).toBe("1 of 2 workers reported");
   });
 });
 
@@ -268,7 +268,7 @@ describe("Review", () => {
     const run = worked({ rounds: 2, round: 2, tasks: [task("T1", { state: "done", owner: "api" }), task("T2", { state: "todo", feedback: "Handle the empty list." })], members: [member("api", { state: "done" }), member("ui", { state: "working" })] });
     const punches = lifecycleOf(input({ run }));
     expect(strip(punches)).toBe("PPPPFAAA");
-    expect(noteOf(punches, "review")).toBe("changes requested on 1 piece");
+    expect(noteOf(punches, "review")).toBe("changes requested on 1 subtask");
     expect(noteOf(punches, "hands")).toBe("rework under way");
   });
 
@@ -290,7 +290,7 @@ describe("CI", () => {
     const over = { run: worked(), hands: [hand("api", undefined, null, true), hand("ui")] };
     const punches = lifecycleOf(input(over));
     expect(strip(punches).slice(4, 7)).toBe("PNA");
-    expect(noteOf(punches, "ci")).toBe("1 hand reported with no PR yet");
+    expect(noteOf(punches, "ci")).toBe("1 worker reported with no PR yet");
     expect(stampFor(over)).not.toBe("ready");
   });
 
@@ -352,7 +352,7 @@ describe("Ready and Close", () => {
     const run = worked({ members: [member("api", { state: "done", result: "x", roundOwed: 1 }), member("ui", { state: "done", result: "x" })] });
     const punches = lifecycleOf(input({ run }));
     expect(strip(punches)).toBe("PPPPPPNA");
-    expect(noteOf(punches, "ready")).toBe("the foreman is wrapping up");
+    expect(noteOf(punches, "ready")).toBe("the orchestrator is wrapping up");
   });
 
   it("Ready is passed when the run finished and CI passed, and Close is now: the stamp says ready", () => {
@@ -371,14 +371,14 @@ describe("Ready and Close", () => {
     const over = { run: worked(), ended: true };
     const punches = lifecycleOf(input(over));
     expect(strip(punches)).toBe("PPPPPPPP");
-    expect(noteOf(punches, "close")).toBe("commission ended");
+    expect(noteOf(punches, "close")).toBe("task ended");
     expect(stampFor(over)).toBe("closed");
   });
 
   it("Close is passed when the run is closed, though the session lives", () => {
     const punches = lifecycleOf(input({ run: worked({ status: "closed" }) }));
     expect(strip(punches)).toBe("PPPPPPPP");
-    expect(noteOf(punches, "close")).toBe("commission closed");
+    expect(noteOf(punches, "close")).toBe("task closed");
   });
 
   it("a session ended early leaves the steps it never reached ahead and nothing now", () => {
@@ -458,7 +458,7 @@ describe("replay of the team fixture run", () => {
     expect(strip(lifecycleOf(hands()))).toBe("PNAAAAAA");
 
     run = ok(addTasks(run, [{ title: "Preferences API", role: "api" }, { title: "Toggle", role: "ui", after: ["1"] }, { title: "E2E test", role: "tester", after: ["2"] }], "lead", NOW));
-    expect(noteOf(lifecycleOf(hands()), "plan")).toBe("3 pieces, none handed out yet");
+    expect(noteOf(lifecycleOf(hands()), "plan")).toBe("3 subtasks, none handed out yet");
 
     run = ok(claimTask(run, "term_api", "T1", NOW));
     run = ok(submitPlan(run, "term_api", "T1", "Add theme to the schema.", NOW));
@@ -470,7 +470,7 @@ describe("replay of the team fixture run", () => {
     run = ok(submitPlan(run, "term_api", "T1", "Use the existing tokens.", NOW));
     run = ok(reviewPlan(run, "T1", true, "", NOW));
     expect(strip(lifecycleOf(hands()))).toBe("PPNAAAAA");
-    expect(noteOf(lifecycleOf(hands()), "hands")).toBe("0 of 3 pieces done");
+    expect(noteOf(lifecycleOf(hands()), "hands")).toBe("0 of 3 subtasks done");
 
     // Round 1: every piece done, every hand idle. The strip waits at Review, as the plugin starts round 2.
     for (const [id, agent] of [["T1", "term_api"], ["T2", "term_ui"], ["T3", "term_test"]] as const) {
@@ -509,7 +509,7 @@ describe("replay of the delegation fixture run", () => {
       run = attachPacket(next, `T${index + 1}`);
     }
     expect(strip(lifecycleOf(input({ run })))).toBe("PPNAAAAA");
-    expect(noteOf(lifecycleOf(input({ run })), "plan")).toBe("split into 3 pieces");
+    expect(noteOf(lifecycleOf(input({ run })), "plan")).toBe("split into 3 subtasks");
 
     for (const [, agentId] of packets) run = finishMember(run, agentId, "completed", "Added the timeouts.", NOW);
     const reported = lifecycleOf(input({ run }));

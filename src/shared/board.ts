@@ -199,11 +199,11 @@ export function waitTitle(item: WaitItem, lang: PromptLanguage): string {
   const zh = lang === "zh";
   switch (item.kind) {
     case "permission":
-      return item.who ? (zh ? `${item.who} 在等你` : `${item.who} waits for you`) : zh ? "协调器在等你" : "The foreman waits for you";
+      return item.who ? (zh ? `${item.who} 在等你` : `${item.who} waits for you`) : zh ? "协调器在等你" : "The orchestrator waits for you";
     case "question":
-      return zh ? "协调器有问题要你决定" : "The foreman asks you to decide";
+      return zh ? "协调器有问题要你决定" : "The orchestrator asks you to decide";
     case "brief":
-      return zh ? `确认需求简报：${item.brief}` : `Confirm the brief: ${item.brief}`;
+      return zh ? `确认需求简报：${item.brief}` : `Confirm the spec: ${item.brief}`;
     case "ci":
       return item.ci === "rerun-failed"
         ? zh ? `PR #${item.pr}：插件重跑后 CI 仍然失败` : `PR #${item.pr}: CI failed again after the plugin's rerun`

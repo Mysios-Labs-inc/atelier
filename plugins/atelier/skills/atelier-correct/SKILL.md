@@ -26,7 +26,7 @@ Try these in order and use the first that can express the rule:
 6. **Docs:** only when none of the above can express it. Then keep it to one line in the project's
    agent instructions, next to the reason.
 
-## 3. Prove the check works
+## 3. Verify the check works
 
 Reproduce the original mistake and confirm the new check fails on it, then confirm it passes on the
 correct code. A check that never failed has not been shown to catch anything.

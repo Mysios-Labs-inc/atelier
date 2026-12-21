@@ -100,7 +100,7 @@ describe("starting a commission", () => {
     const { run, started } = harness();
     const answer = await run("start", "/code/app", "--preset", "docs", "--mode", "solo", "Write", "the", "docs");
     expect(answer.isError).toBe(false);
-    expect(answer.text).toContain("Foreman: term_new");
+    expect(answer.text).toContain("Orchestrator: term_new");
     expect(answer.text).toContain("Started the project preset docs");
     expect(started).toEqual([{ workspacePath: "/code/app", team: { kind: "file", file: ".agents/teams/docs.team.json", root: "/code/app" }, request: "Write the docs", mode: "delegation" }]);
   });
@@ -192,7 +192,7 @@ describe("starting from a preset", () => {
   it("lists the presets with their foreman, roles and candidates", async () => {
     const { run } = harness();
     const answer = await run("presets");
-    expect(answer.text).toContain("Fast pair (p-9) · auto · foreman claude · 0 roles · candidates codex/gpt-5.5");
+    expect(answer.text).toContain("Fast pair (p-9) · auto · orchestrator claude · 0 roles · candidates codex/gpt-5.5");
     expect((answer.data as { presets: { id: string }[] }).presets.map((preset) => preset.id)).toEqual(["p-9", "p-7", "p-5"]);
   });
 });
@@ -237,8 +237,8 @@ describe("the old names", () => {
     const { run } = harness();
     const help = (await run("help")).text;
     for (const old of ["atelier sessions", "atelier board", "atelier report", "--team", "--mode auto|team|delegation"]) expect(help, old).not.toContain(old);
-    for (const word of ["atelier commissions", "atelier counter", "atelier ticket", "--preset <name|id|file>", "--mode auto|shared|solo|none", "foreman"]) expect(help, word).toContain(word);
-    expect(help).not.toMatch(/\b(lead|members?|tasks?|team session|team file)\b/i);
+    for (const word of ["atelier commissions", "atelier counter", "atelier ticket", "--preset <name|id|file>", "--mode auto|shared|solo|none", "orchestrator"]) expect(help, word).toContain(word);
+    expect(help).not.toMatch(/\b(lead|members?|team session|team file)\b/i);
     // The order a preset name is looked up in is stated.
     expect(help).toMatch(/project preset of the\s+project[\s\S]*then a stored preset/);
   });
@@ -256,7 +256,7 @@ describe("the mode words", () => {
 
   it("switches a commission's mode by the same words, and says which it is in", async () => {
     const { run, modes } = harness({ leads: [lead()] });
-    expect((await run("mode", "term_abc", "solo")).text).toContain("The commission runs in solo mode now.");
+    expect((await run("mode", "term_abc", "solo")).text).toContain("The task runs in solo mode now.");
     expect((await run("mode", "term_abc", "shared")).text).toContain("shared mode");
     expect(modes.map((input) => Reflect.get(Object(input), "mode"))).toEqual(["delegation", "team"]);
     expect((await run("mode", "term_abc", "delegation")).text).toBe('"delegation" was renamed to "solo" in 1.0.');
@@ -268,7 +268,7 @@ describe("waiting for the foreman", () => {
   it("returns once the foreman stopped working after it worked, with its last reply", async () => {
     const { run } = harness({ leads: [lead()], states: ["working", "working", "done"] });
     const answer = await run("wait", "term_abc");
-    expect(answer.text).toContain("The foreman finished its turn.");
+    expect(answer.text).toContain("The orchestrator finished its turn.");
     expect(answer.text).toContain("Done: added the toggle.");
     expect((answer.data as { outcome: string }).outcome).toBe("replied");
   });
@@ -278,7 +278,7 @@ describe("waiting for the foreman", () => {
     const waiting = harness({ leads: [lead({ pendingBrief: brief })], states: ["done"] });
     const answer = await waiting.run("wait", "term_abc123");
     expect((answer.data as { outcome: string }).outcome).toBe("brief");
-    expect(answer.text).toContain("Brief (waiting for confirmation");
+    expect(answer.text).toContain("Spec (waiting for confirmation");
     expect(answer.text).toContain("Toggle (ui)");
     const blocked = harness({ leads: [lead()], states: ["blocked"] });
     expect(((await blocked.run("wait", "term_abc123")).data as { outcome: string }).outcome).toBe("blocked");
@@ -310,7 +310,7 @@ describe("waiting while the foreman is idle and its hands work", () => {
     const { run } = harness({ leads: [lead({ run: active })], states: ["done"], members: [[{ state: "attention", collected: false }]] });
     const answer = await run("wait", "term_abc123");
     expect((answer.data as { outcome: string }).outcome).toBe("member");
-    expect(answer.text).toContain("A hand waits for a person in Orca");
+    expect(answer.text).toContain("A worker waits for a person in Orca");
   });
 
   it("times out rather than calling a commission with uncollected results done at once", async () => {
@@ -326,7 +326,7 @@ describe("talking to a commission", () => {
     expect((await run("say", "term_ab", "Keep", "it", "simple")).isError).toBe(false);
     expect(sent).toEqual([["term_abc123", "Keep it simple"]]);
     expect((await run("confirm", "term_abc")).text).toContain('Confirmed "Dark mode"');
-    expect((await run("say", "term_q", "hi")).text).toContain('No commission "term_q"');
+    expect((await run("say", "term_q", "hi")).text).toContain('No task "term_q"');
     // One open commission: no id needed.
     expect((await run("status")).text).toContain("term_abc123");
   });
@@ -399,7 +399,7 @@ describe("saving presets from a project preset", () => {
     write("roles.team.json", { ...fileTeam, name: "roles only", candidates: [] });
     const refused = await run("presets", "save", "roles.team.json", "--no-roles");
     expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("a preset needs at least one role or one candidate hand");
+    expect(refused.text).toContain("a preset needs at least one role or one candidate worker");
     expect(await api.presets()).toHaveLength(1);
   });
 

@@ -67,53 +67,53 @@ const text = (value: string | true | undefined): string | undefined => (typeof v
 const ok = (lines: (string | null | false | undefined)[], data: unknown): ShimResponse => ({ isError: false, text: lines.filter((line): line is string => typeof line === "string").join("\n"), data });
 const fail = (message: string): ShimResponse => ({ isError: true, text: message, data: { error: message } });
 
-export const CLIENT_HELP = `${CLIENT_BIN}: start and follow Atelier commissions in Orca, from any shell.
+export const CLIENT_HELP = `${CLIENT_BIN}: start and follow Atelier tasks in Orca, from any shell.
 
   ${CLIENT_BIN} projects                         Orca's projects, their project presets, and the stored presets
-  ${CLIENT_BIN} presets                          The stored presets: foreman, roles, candidates, mode
+  ${CLIENT_BIN} presets                          The stored presets: orchestrator, roles, candidates, mode
   ${CLIENT_BIN} presets save <project preset> [--name <name>] [--no-roles]
                                                  Save a project preset (a .team.json file) as a stored preset,
                                                  checked as the Presets screen checks it; a preset of that name is
                                                  updated. --no-roles leaves out the fixed roles (their folders
                                                  belong to one project)
   ${CLIENT_BIN} presets rm <name|id>             Delete a stored preset, named in full or by id
-  ${CLIENT_BIN} start <path> [options] <request> Start a commission on the request; prints the foreman's id
+  ${CLIENT_BIN} start <path> [options] <request> Start a task on the request; prints the orchestrator's id
       --preset <name|id|file>     the preset to start from. Looked up in this order: a project preset of the
                                   project (its name or its .agents/teams/… path), then a stored preset (its id,
                                   its name, or a name only it starts with). A name that is both a project preset
                                   and an unrelated stored preset is refused: give the file or the id. Default: the
                                   project's only project preset, else the "Default preset" setting
-      --mode auto|shared|solo|none   this commission's mode (default: the preset's): hands share one bench
-                                  (shared), or work solo and report to the foreman (solo)
+      --mode auto|shared|solo|none   this task's mode (default: the preset's): workers share one worktree
+                                  (shared), or work solo and report to the orchestrator (solo)
       --language zh|en            the agents' language (default: the preset's, else Orca's)
-      --worktree <name>           work on a new bench (a worktree) of the project instead of <path> itself
+      --worktree <name>           work in a new worktree of the project instead of <path> itself
       --wait [seconds]            then wait as \`wait\` does
-  ${CLIENT_BIN} counter [--browser]              What waits on you across every commission (five first), the hands at
-                                                 work, the commissions by project and the measures; --browser opens
-                                                 the counter, live, in a tab of your default browser
-  ${CLIENT_BIN} commissions [--all] [--browser]  The commissions and their state (--all: ended ones too);
-                                                 --browser opens the counter
-  ${CLIENT_BIN} status <foreman>                 A commission: mode, hands, pending brief, the foreman's last reply
-  ${CLIENT_BIN} wait <foreman> [--timeout seconds]  Wait until the foreman stops working (default 540 s): it
-                                                 replied, a brief waits for confirmation, or it needs a permission
-  ${CLIENT_BIN} say <foreman> <message>          Send the foreman a message, as the person it works for
-  ${CLIENT_BIN} confirm <foreman>                Confirm the brief and piece plan waiting on a shared bench (as
+  ${CLIENT_BIN} counter [--browser]              What waits on you across every task (five first), the workers at work,
+                                                 the tasks by project and the measures; --browser opens the Inbox,
+                                                 live, in a tab of your default browser
+  ${CLIENT_BIN} commissions [--all] [--browser]  The tasks and their state (--all: ended ones too); --browser opens the
+                                                 Inbox
+  ${CLIENT_BIN} status <orchestrator>            A task: mode, workers, pending spec, the orchestrator's last reply
+  ${CLIENT_BIN} wait <orchestrator> [--timeout seconds]  Wait until the orchestrator stops working (default 540 s): it
+                                                 replied, a spec waits for confirmation, or it needs a permission
+  ${CLIENT_BIN} say <orchestrator> <message>     Send the orchestrator a message, as the person it works for
+  ${CLIENT_BIN} confirm <orchestrator>           Confirm the spec and subtask plan waiting on a shared worktree (as
                                                  Confirm in Atelier does)
-  ${CLIENT_BIN} mode <foreman> <auto|shared|solo|none>   Switch the commission's mode (until auto has chosen)
-  ${CLIENT_BIN} ticket <foreman|commission> [--open] [--browser]   The commission's ticket: brief, pieces, hands and
-                                                 their results; --open shows it in Orca, --browser in a tab of your
+  ${CLIENT_BIN} mode <orchestrator> <auto|shared|solo|none>   Switch the task's mode (until auto has chosen)
+  ${CLIENT_BIN} ticket <orchestrator|task> [--open] [--browser]   The task's page: spec, subtasks, workers and their
+                                                 results; --open shows it in Orca, --browser in a tab of your
                                                  default browser (live)
-  ${CLIENT_BIN} end <foreman>                    End the commission (its agents keep running in Orca)
+  ${CLIENT_BIN} end <orchestrator>               End the task (its agents keep running in Orca)
 
-  Add --json to any command for JSON. <path> is a project or workspace folder Orca knows; <foreman> is the id \`start\`
-  printed (a prefix is enough).
+  Add --json to any command for JSON. <path> is a project or workspace folder Orca knows; <orchestrator> is the id
+  \`start\` printed (a prefix is enough).
 
-A typical commission, for an agent driving it:
+A typical task, for an agent driving it:
   ${CLIENT_BIN} start ~/code/app --preset web "Add a dark mode toggle to the settings page" --wait
   ${CLIENT_BIN} start ~/code/app --preset "Fast pair" "Fix the flaky login test"
-  # shared bench: the foreman first asks questions and records a brief; answer with \`say\`, confirm with \`confirm\`
-  ${CLIENT_BIN} wait <foreman>        # until the foreman reports
-  ${CLIENT_BIN} ticket <foreman>      # what each hand did`;
+  # shared worktree: the orchestrator first asks questions and records a spec; answer with \`say\`, confirm with \`confirm\`
+  ${CLIENT_BIN} wait <orchestrator>   # until the orchestrator reports
+  ${CLIENT_BIN} ticket <orchestrator> # what each worker did`;
 
 type PresetEntry = { id: string; team: { name?: string; mode: string; lead: { agent: string; model?: string }; roles: unknown[]; candidates: { agent: string; model?: string }[] } };
 
@@ -131,17 +131,17 @@ function pickPreset<P extends PresetEntry>(presets: P[], given: string): P | str
 const presetLine = (preset: PresetEntry) => {
   const team = preset.team;
   const runtime = (entry: { agent: string; model?: string }) => `${entry.agent}${entry.model ? `/${entry.model}` : ""}`;
-  return `${teamTitle(team as never)} (${preset.id}) · ${modeWord(team.mode as TeamMode)} · foreman ${runtime(team.lead)} · ${team.roles.length} roles · ${team.candidates.length ? `candidates ${team.candidates.map(runtime).join(", ")}` : "no candidates"}`;
+  return `${teamTitle(team as never)} (${preset.id}) · ${modeWord(team.mode as TeamMode)} · orchestrator ${runtime(team.lead)} · ${team.roles.length} roles · ${team.candidates.length ? `candidates ${team.candidates.map(runtime).join(", ")}` : "no candidates"}`;
 };
 
-/** The commission a foreman's id (or a unique prefix of one) names. */
+/** The task an orchestrator's id (or a unique prefix of one) names. */
 function pickLead(leads: LeadView[], given: string | undefined): LeadView | string {
-  if (!given) return leads.filter((lead) => !lead.ended).length === 1 ? leads.find((lead) => !lead.ended)! : "Name the commission: its foreman's id, from `atelier commissions`.";
+  if (!given) return leads.filter((lead) => !lead.ended).length === 1 ? leads.find((lead) => !lead.ended)! : "Name the task: its orchestrator's id, from `atelier commissions`.";
   const exact = leads.find((lead) => lead.terminalId === given);
   if (exact) return exact;
   const matches = leads.filter((lead) => lead.terminalId.startsWith(given) || lead.terminalId.includes(given));
   if (matches.length === 1) return matches[0]!;
-  return matches.length ? `"${given}" matches ${matches.length} commissions: ${matches.map((lead) => lead.terminalId).join(", ")}.` : `No commission "${given}". \`atelier commissions\` lists them.`;
+  return matches.length ? `"${given}" matches ${matches.length} tasks: ${matches.map((lead) => lead.terminalId).join(", ")}.` : `No task "${given}". \`atelier commissions\` lists them.`;
 }
 
 const normalized = (path: string) => path.replace(/\/+$/, "");
@@ -182,20 +182,20 @@ export function boardLines(view: BoardView): string[] {
     lines.push(`- ${waitTitle(item, "en")} · ${item.project} · ${item.commission}${item.url ? ` · ${item.url}` : ""}`);
   }
   if (waiting.length > DECIDE_NOW) lines.push(`  and ${waiting.length - DECIDE_NOW} more`);
-  lines.push("", `Hands working: ${hands.working} of ${hands.cap}${hands.byModel.length ? ` (${hands.byModel.map(({ model, count }) => `${count} ${model}`).join(", ")})` : ""}`);
-  lines.push("", lanes.length ? "Commissions:" : "No open commissions.");
+  lines.push("", `Workers working: ${hands.working} of ${hands.cap}${hands.byModel.length ? ` (${hands.byModel.map(({ model, count }) => `${count} ${model}`).join(", ")})` : ""}`);
+  lines.push("", lanes.length ? "Tasks:" : "No open tasks.");
   for (const lane of lanes) {
     lines.push(`${lane.project}:`);
     for (const commission of lane.commissions) {
       const total = commission.tasks.todo + commission.tasks.doing + commission.tasks.done;
       const prs = commission.prs.map((pr) => `#${pr.number} ${pr.state === "open" ? pr.verdict : pr.state}`).join(", ");
-      lines.push(`- ${commission.title} · ${commission.state} · ${commission.tasks.done}/${total} pieces${prs ? ` · PRs ${prs}` : ""}${commission.waiting ? ` · ${commission.waiting} waiting on you` : ""} · foreman ${commission.leadId}`);
+      lines.push(`- ${commission.title} · ${commission.state} · ${commission.tasks.done}/${total} subtasks${prs ? ` · PRs ${prs}` : ""}${commission.waiting ? ` · ${commission.waiting} waiting on you` : ""} · orchestrator ${commission.leadId}`);
     }
   }
   const { accepted, readyToMerge, ci, reverts } = metrics;
   lines.push(
     "",
-    `Measures (last 28 days${metrics.since ? `, counted since ${metrics.since.slice(0, 10)} when the ledger started` : ""}):`,
+    `Measures (last 28 days${metrics.since ? `, counted since ${metrics.since.slice(0, 10)} when the metrics started` : ""}):`,
     `- Accepted changes: ${accepted.week} this week, ${accepted.month} in 28 days`,
     `- Per accepted change: ${metrics.costPerAccepted === null ? "no data" : `$${metrics.costPerAccepted.toFixed(2)} at API prices, ${(metrics.tokensPerAccepted ?? 0).toLocaleString("en-US")} fresh tokens (cache reads left out)`}`,
     `- From ready to merged: ${readyToMerge.medianMinutes === null ? "no data" : `median ${minutesText(readyToMerge.medianMinutes)} over ${readyToMerge.samples} PRs`}`,
@@ -209,8 +209,8 @@ function sessionLines(lead: LeadView): string[] {
   const run = lead.run;
   return [
     `${lead.terminalId}  ${lead.teamTitle} · ${modeWord(lead.effective)}${lead.locked ? " (locked)" : ""} · ${lead.ended ? "ended" : lead.state} · ${lead.path}`,
-    run ? `  commission ${run.id}: ${run.title} · ${modeWord(run.mode)} · ${run.status} · round ${run.round}/${run.rounds}` : "  no work started yet",
-    lead.pendingBrief && !lead.pendingBrief.confirmed ? `  a brief waits for confirmation: ${lead.pendingBrief.brief.title}` : null,
+    run ? `  task ${run.id}: ${run.title} · ${modeWord(run.mode)} · ${run.status} · round ${run.round}/${run.rounds}` : "  no work started yet",
+    lead.pendingBrief && !lead.pendingBrief.confirmed ? `  a spec waits for confirmation: ${lead.pendingBrief.brief.title}` : null,
   ].filter((line): line is string => !!line);
 }
 
@@ -220,13 +220,13 @@ function briefLines(lead: LeadView): string[] {
   const { brief } = pending;
   const list = (title: string, items: string[]) => (items.length ? [title, ...items.map((item) => `  - ${item}`)] : []);
   return [
-    `Brief${pending.confirmed ? " (confirmed)" : " (waiting for confirmation: `atelier confirm`, or `say` what to change)"}: ${brief.title}`,
+    `Spec${pending.confirmed ? " (confirmed)" : " (waiting for confirmation: `atelier confirm`, or `say` what to change)"}: ${brief.title}`,
     `Goal: ${brief.goal}`,
     ...list("Requirements:", brief.requirements),
     ...list("Acceptance:", brief.acceptance),
     ...list("Constraints:", brief.constraints),
     ...list("Out of scope:", brief.outOfScope),
-    ...list("Piece plan:", pending.tasks.map((task) => `${task.title}${task.role ? ` (${task.role})` : ""}${task.after.length ? ` after ${task.after.join(", ")}` : ""}`)),
+    ...list("Subtask plan:", pending.tasks.map((task) => `${task.title}${task.role ? ` (${task.role})` : ""}${task.after.length ? ` after ${task.after.join(", ")}` : ""}`)),
     `Roles: ${pending.roles.join(", ") || "-"} · rounds: ${pending.rounds}${pending.planApproval ? " · plans need approval" : ""}`,
   ];
 }
@@ -234,22 +234,22 @@ function briefLines(lead: LeadView): string[] {
 function statusLines(lead: LeadView, reply: string | null): string[] {
   return [
     ...sessionLines(lead),
-    lead.members.length ? `Hands: ${lead.members.map((member) => `${member.title} (${member.agent}${member.model ? `/${member.model}` : ""}, ${member.state})`).join("; ")}` : "Hands: none started yet",
+    lead.members.length ? `Workers: ${lead.members.map((member) => `${member.title} (${member.agent}${member.model ? `/${member.model}` : ""}, ${member.state})`).join("; ")}` : "Workers: none started yet",
     ...briefLines(lead),
-    reply ? `\nThe foreman's last reply:\n${reply}` : null,
+    reply ? `\nThe orchestrator's last reply:\n${reply}` : null,
   ].filter((line): line is string => typeof line === "string");
 }
 
 function reportLines(run: RunDetail): string[] {
-  const lines = [`Commission ${run.id}: ${run.title} · ${modeWord(run.mode)} · ${run.status} · round ${run.round}/${run.rounds}`];
+  const lines = [`Task ${run.id}: ${run.title} · ${modeWord(run.mode)} · ${run.status} · round ${run.round}/${run.rounds}`];
   if (run.reason) lines.push(`Why this mode: ${run.reason}`);
-  if (run.brief) lines.push(`Brief: ${run.brief.goal}`, ...run.brief.acceptance.map((item) => `  ✓ ${item}`));
+  if (run.brief) lines.push(`Spec: ${run.brief.goal}`, ...run.brief.acceptance.map((item) => `  ✓ ${item}`));
   for (const batch of run.batches) if (batch.summary) lines.push(`Summary (batch ${batch.round}): ${batch.summary}`);
   if (run.tasks.length) {
-    lines.push("Pieces:");
+    lines.push("Subtasks:");
     for (const task of run.tasks) lines.push(`  ${task.id} [${task.state}] ${task.title}${task.ownerTitle ? ` — ${task.ownerTitle}` : task.role ? ` (${task.role})` : ""}${task.result ? `: ${task.result}` : ""}`);
   }
-  lines.push("Hands:");
+  lines.push("Workers:");
   for (const member of run.members) {
     lines.push(`  ${member.title} (${member.role}, ${member.agent ?? "?"}${member.model ? `/${member.model}` : ""}) ${member.state}${member.result ? `\n    ${member.result.replace(/\n/g, "\n    ")}` : ""}`);
     if (member.pr) lines.push(`    PR ${prText(member.pr, false)}`);
@@ -289,7 +289,7 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
     let idleSince: number | null = null;
     for (;;) {
       const view = await api.session({ terminalId });
-      if (!view) return fail(`The commission ${terminalId} is gone.`);
+      if (!view) return fail(`The task ${terminalId} is gone.`);
       const state = deps.state(terminalId) ?? view.state;
       const leadWorking = state === "working";
       // The foreman doesn't wait for its hands: it ends its turn while they work and is woken when they report. So the
@@ -320,12 +320,12 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       if (outcome) {
         const reply = await deps.lastReply(terminalId).catch(() => null);
         const head = {
-          ended: "The commission has ended.",
-          blocked: "The foreman is waiting for a permission in Orca: allow or deny it there, then wait again.",
-          member: `A hand waits for a person in Orca (a permission prompt in its terminal or chat): ${membersBlocked.map((member) => member.title).join(", ")}. Answer it there, then wait again.`,
-          brief: "The foreman recorded a brief and waits for confirmation: `confirm` it, or `say` what to change.",
-          replied: "The foreman finished its turn.",
-          timeout: `Still working after ${seconds} s (the foreman or its hands): wait again.`,
+          ended: "The task has ended.",
+          blocked: "The orchestrator is waiting for a permission in Orca: allow or deny it there, then wait again.",
+          member: `A worker waits for a person in Orca (a permission prompt in its terminal or chat): ${membersBlocked.map((member) => member.title).join(", ")}. Answer it there, then wait again.`,
+          brief: "The orchestrator wrote a spec and waits for confirmation: `confirm` it, or `say` what to change.",
+          replied: "The orchestrator finished its turn.",
+          timeout: `Still working after ${seconds} s (the orchestrator or its workers): wait again.`,
         }[outcome];
         return ok([head, "", ...statusLines(view, reply)], { outcome, session: view, lastReply: reply });
       }
@@ -378,7 +378,7 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
     const removed = await api.deletePreset({ id: found.id });
     if (!removed.ok) return fail(`The preset "${teamTitle(found.team)}" (${found.id}) was already deleted.`);
     const name = teamTitle(found.team);
-    return ok([`Deleted the preset "${name}" (${found.id}). Commissions started from it keep their copy of it.`], { deleted: { id: found.id, name } });
+    return ok([`Deleted the preset "${name}" (${found.id}). Tasks started from it keep their copy of it.`], { deleted: { id: found.id, name } });
   };
 
   switch (command) {
@@ -418,10 +418,10 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
     case "commissions": {
       const list = await leads();
       const shown = flags.all ? list : list.filter((entry) => !entry.ended);
-      const lines = shown.length ? shown.flatMap(sessionLines) : ["No commissions. Start one with `atelier start <path> <request>`."];
+      const lines = shown.length ? shown.flatMap(sessionLines) : ["No tasks. Start one with `atelier start <path> <request>`."];
       if (flags.browser) {
         const opened = await api.openInBrowser({});
-        if (!opened.ok) return fail(opened.error ?? "The counter could not be opened in the browser.");
+        if (!opened.ok) return fail(opened.error ?? "The Inbox could not be opened in the browser.");
         return ok([...lines, "", `Opened in the browser: ${opened.url}`], { sessions: shown, url: opened.url });
       }
       return ok(lines, { sessions: shown });
@@ -432,7 +432,7 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       const lines = boardLines(view);
       if (flags.browser) {
         const opened = await api.openInBrowser({});
-        if (!opened.ok) return fail(opened.error ?? "The counter could not be opened in the browser.");
+        if (!opened.ok) return fail(opened.error ?? "The Inbox could not be opened in the browser.");
         return ok([...lines, "", `Opened in the browser: ${opened.url}`], { board: view, url: opened.url });
       }
       return ok(lines, { board: view });
@@ -506,7 +506,7 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
         ...(language ? { language: language as "zh" | "en" } : {}),
       };
       const started = await api.start(input);
-      const head = [`Started ${file ? `the project preset ${file.title}` : preset ? `the preset ${teamTitle(preset.team)}` : started.team} in ${started.path}.`, `Foreman: ${started.terminalId}`];
+      const head = [`Started ${file ? `the project preset ${file.title}` : preset ? `the preset ${teamTitle(preset.team)}` : started.team} in ${started.path}.`, `Orchestrator: ${started.terminalId}`];
       if (flags.wait) {
         const waited = await waitFor(started.terminalId, Number(text(flags.wait) ?? 540) || 540);
         return { ...waited, text: [...head, "", waited.text].join("\n"), data: { started, ...(waited.data as object) } };
@@ -533,18 +533,18 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       const message = rest.join(" ").trim();
       const found = await lead(given);
       if (typeof found === "string") return fail(found);
-      if (!message) return fail(`Usage: ${CLIENT_BIN} say <foreman> <message>`);
-      if (found.ended) return fail("That commission has ended.");
+      if (!message) return fail(`Usage: ${CLIENT_BIN} say <orchestrator> <message>`);
+      if (found.ended) return fail("That task has ended.");
       const sent = await deps.send(found.terminalId, message);
-      return sent ? ok([`Sent to ${found.terminalId}. \`${CLIENT_BIN} wait ${found.terminalId}\` waits for its answer.`], { sent: true }) : fail("Orca did not take the message: the foreman's terminal may be gone.");
+      return sent ? ok([`Sent to ${found.terminalId}. \`${CLIENT_BIN} wait ${found.terminalId}\` waits for its answer.`], { sent: true }) : fail("Orca did not take the message: the orchestrator's terminal may be gone.");
     }
 
     case "confirm": {
       const found = await lead(words[0]);
       if (typeof found === "string") return fail(found);
-      if (!found.pendingBrief || found.pendingBrief.confirmed) return fail("No brief waits for confirmation in that commission.");
+      if (!found.pendingBrief || found.pendingBrief.confirmed) return fail("No spec waits for confirmation in that task.");
       const result = await api.confirmBrief({ terminalId: found.terminalId });
-      return result.ok ? ok([`Confirmed "${found.pendingBrief.brief.title}". The foreman starts the hands now.`], result) : fail(result.error ?? "The brief could not be confirmed.");
+      return result.ok ? ok([`Confirmed "${found.pendingBrief.brief.title}". The orchestrator starts the workers now.`], result) : fail(result.error ?? "The spec could not be confirmed.");
     }
 
     case "mode": {
@@ -552,9 +552,9 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       const found = await lead(given);
       if (typeof found === "string") return fail(found);
       const chosen = modeOfWord(mode);
-      if (!chosen) return fail(renamedMode(mode) ?? `Usage: ${CLIENT_BIN} mode <foreman> <auto|shared|solo|none>`);
+      if (!chosen) return fail(renamedMode(mode) ?? `Usage: ${CLIENT_BIN} mode <orchestrator> <auto|shared|solo|none>`);
       const result = await api.setMode({ terminalId: found.terminalId, mode: chosen });
-      return result.ok ? ok([`The commission runs in ${modeWord(chosen)} mode now.`], result) : fail(result.error ?? "The mode could not be changed.");
+      return result.ok ? ok([`The task runs in ${modeWord(chosen)} mode now.`], result) : fail(result.error ?? "The mode could not be changed.");
     }
 
     case "ticket": {
@@ -564,19 +564,19 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       // --open shows the commission's ticket, which a commission still at its brief has too.
       if (flags.open && typeof found !== "string" && !found.run) {
         const opened = await api.openTicket({ leadId: found.terminalId });
-        return opened.ok ? ok(["Opened the commission's ticket in Orca."], opened) : fail(opened.error ?? "The ticket could not be opened.");
+        return opened.ok ? ok(["Opened the task's page in Orca."], opened) : fail(opened.error ?? "The task's page could not be opened.");
       }
       const runId = typeof found === "string" ? given : found.run?.id;
-      if (!runId) return fail(typeof found === "string" ? found : "That commission has no work started yet.");
+      if (!runId) return fail(typeof found === "string" ? found : "That task has no work started yet.");
       const run = await api.runDetail({ runId });
-      if (!run) return fail(typeof found === "string" ? found : `No commission ${runId}.`);
+      if (!run) return fail(typeof found === "string" ? found : `No task ${runId}.`);
       if (flags.open) {
         const opened = await api.openTicket({ leadId: run.leadAgentId });
-        if (!opened.ok) return fail(opened.error ?? "The ticket could not be opened.");
+        if (!opened.ok) return fail(opened.error ?? "The task's page could not be opened.");
       }
       if (flags.browser) {
         const opened = await api.openInBrowser({ runId: run.id });
-        if (!opened.ok) return fail(opened.error ?? "The ticket could not be opened in the browser.");
+        if (!opened.ok) return fail(opened.error ?? "The task's page could not be opened in the browser.");
         return ok([...reportLines(run), "", `Opened in the browser: ${opened.url}`], { run, url: opened.url });
       }
       return ok(reportLines(run), { run });
@@ -586,8 +586,8 @@ export async function handleClient(request: ShimRequest, deps: ClientDeps): Prom
       const found = await lead(words[0]);
       if (typeof found === "string") return fail(found);
       const ended = await api.endSession({ terminalId: found.terminalId });
-      if (!ended.ok) return fail(ended.error ?? "The commission could not be ended.");
-      return ok([`Ended the commission ${found.terminalId}. Its agents stay open in Orca.`], { ended: true });
+      if (!ended.ok) return fail(ended.error ?? "The task could not be ended.");
+      return ok([`Ended the task ${found.terminalId}. Its agents stay open in Orca.`], { ended: true });
     }
 
     default:

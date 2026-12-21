@@ -59,7 +59,7 @@ export function plainProblem(raw: string): PlainProblem | null {
   if (duplicate) return { kind: duplicate[1] === "role" ? "dupRole" : "dupCandidate", name: duplicate[2]! };
   const clash = /^candidate "([\s\S]*)" has the name of a role$/.exec(message);
   if (clash) return { kind: "candidateIsRole", name: clash[1]! };
-  if (message === "a preset needs at least one role or one candidate hand") return { kind: "noHands" };
+  if (message === "a preset needs at least one role or one candidate worker") return { kind: "noHands" };
 
   const place = placeOf(path);
   if (!place) return null;

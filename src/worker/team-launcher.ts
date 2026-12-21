@@ -12,7 +12,7 @@ export const TEAM_LAUNCHER = [
   "# agent keeps its command when an update moves the plugin to a new folder.",
   'target=$(cat "$(dirname "$0")/current" 2>/dev/null)',
   'if [ -z "$target" ] || [ ! -e "$target" ]; then',
-  "  echo \"atelier-team: the Atelier plugin is not running in Orca (enable it in Settings → Plugins), so its commission can't be reached.\" >&2",
+  "  echo \"atelier-team: the Atelier plugin is not running in Orca (enable it in Settings → Plugins), so its task can't be reached.\" >&2",
   "  exit 2",
   "fi",
   'if [ ! -x "$target" ]; then',

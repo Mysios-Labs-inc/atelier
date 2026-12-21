@@ -1,13 +1,14 @@
 ---
 name: atelier-prove
-description: Prove a piece of work before pushing it. Use when you are a hand (a worker agent) that finished a piece and is about to push, or when asked to "prove", "verify before push" or "push once".
+description: Verify a subtask before pushing it. Use when you are a worker agent that finished a subtask and is about to push, or when asked to "verify", "verify before push" or "push once".
 ---
 
-# Prove a piece before pushing
+# Verify a subtask before pushing
 
-Your piece is pushed once, after the checks that cover your change pass. Each push restarts CI, so a
-push that fails a check you could have run first costs everyone a CI cycle. If your piece says the foreman
-pushes (a piece on its own bench, from the Atelier engine), commit and report instead of pushing.
+Your subtask is pushed once, after the checks that cover your change pass. Each push restarts CI, so a
+push that fails a check you could have run first costs everyone a CI cycle. If your subtask says the
+orchestrator pushes (a subtask on its own worktree, from the Atelier engine), commit and report instead
+of pushing.
 
 ## 1. Find the checks that cover what you touched
 
@@ -25,18 +26,18 @@ From `git diff --name-only <base>...HEAD`:
 - Heavy suites (full test runs, database-backed or end-to-end tests): don't run them on a shared
   machine. Run only the files that cover your change, on a remote box or in a container; where you
   push yourself, you may push to a draft PR and let CI run them. Say which you did, or list them under
-  "Not verified" for the foreman.
+  "Not verified" for the orchestrator.
 
 A check that fails: fix the cause and run it again. Don't skip it, weaken it, or mark it as expected
 to fail.
 
 ## 3. Push once (or commit) and report evidence
 
-When every check that covers your change has passed, push, or commit only if the foreman pushes. Then
-report:
+When every check that covers your change has passed, push, or commit only if the orchestrator pushes.
+Then report:
 
 ```
-Piece: <one line>
+Subtask: <one line>
 Branch / PR: <name or link>
 Head SHA: <sha>
 Checks run: <command> → <result>, one per line

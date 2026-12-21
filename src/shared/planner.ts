@@ -45,7 +45,7 @@ export function plannerPrompt(goal: string, file: string, language: PromptLangua
     ].join("\n");
   }
   return [
-    "[atelier] Design a preset for this project and write it as a project preset file. A foreman runs each commission; each hand runs in the foreman's workspace on its own agent CLI and model.",
+    "[atelier] Design a preset for this project and write it as a project preset file. An orchestrator runs each task; each worker runs in the orchestrator's workspace on its own agent CLI and model.",
     given ? `Goal: ${given}` : "No goal was given: first read the project (README, layout, main sources) to work out what it is and what work it needs, then write the goal yourself.",
     "",
     "## Steps",
@@ -58,8 +58,8 @@ export function plannerPrompt(goal: string, file: string, language: PromptLangua
     "4. End with one or two sentences on the preset and its mode. Change no other file of the project.",
     "",
     "## Rules",
-    `- mode: "delegation" = solo (${MODE_SPECS.delegation.pattern}: the foreman splits each request into pieces and hands work alone) when ${MODE_SPECS.delegation.fit}; "team" = shared bench (${MODE_SPECS.team.pattern}: intake with the user, then a shared board of pieces and review) when ${MODE_SPECS.team.fit}; "auto" to let the foreman pick per request; "none" for no hands. Prefer "auto" unless the goal clearly calls for one.`,
-    "- Fixed roles own stable areas of the project (folders): 2 to 6, with separate work. Candidates are a pool of models the foreman assigns work to by their notes: 2 to 4 that differ in strengths. Use either or both, never neither.",
+    `- mode: "delegation" = solo (${MODE_SPECS.delegation.pattern}: the orchestrator splits each request into subtasks and does the work alone) when ${MODE_SPECS.delegation.fit}; "team" = shared (${MODE_SPECS.team.pattern}: clarify with the user, then a shared board of subtasks and review) when ${MODE_SPECS.team.fit}; "auto" to let the orchestrator pick per request; "none" for no workers. Prefer "auto" unless the goal clearly calls for one.`,
+    "- Fixed roles own stable areas of the project (folders): 2 to 6, with separate work. Candidates are a pool of models the orchestrator assigns work to by their notes: 2 to 4 that differ in strengths. Use either or both, never neither.",
     "- model may be empty (the CLI's default); otherwise use a model id that CLI accepts, such as opus / sonnet / haiku for claude.",
   ].join("\n");
 }

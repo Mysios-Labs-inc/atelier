@@ -180,7 +180,7 @@ describe("delegation through atelier-team", () => {
     await store.setLead(lead("delegation"));
     const status = await shim("lead1", "status");
     expect(status.isError).toBe(false);
-    expect(status.text).toContain("You are the foreman of a commission in Orca");
+    expect(status.text).toContain("You are the orchestrator of a task in Orca");
     expect((await shim("lead1", "status")).text).not.toContain("You are the foreman of a commission in Orca");
 
     const delegated = await shim("lead1", "hand", { tasks: [{ role: "writer", task: "Write notes/a.txt" }, { role: "checker", task: "Write checks/a.check" }], title: "Docs" });
@@ -188,7 +188,7 @@ describe("delegation through atelier-team", () => {
     expect(fake.launched.map((entry) => [entry.agent, entry.model])).toEqual([["claude", "haiku"], ["codex", "gpt-5.5"]]);
     // Each launch carries the marker the launch hook ties to its terminal; codex gets its standing instructions inline.
     expect(fake.launched.every((entry) => LAUNCH_MARKER.test(entry.prompt))).toBe(true);
-    expect(fake.launched[1]!.prompt).toContain('You are the "checker" hand');
+    expect(fake.launched[1]!.prompt).toContain('You are the "checker" worker');
     expect(store.members().map((member) => member.role).sort()).toEqual(["checker", "writer"]);
 
     const [writer, checker] = fake.launched.map((entry) => entry.terminalId) as [string, string];
@@ -200,7 +200,7 @@ describe("delegation through atelier-team", () => {
     expect(run.members.map((member) => [member.title, member.state, member.result])).toEqual([["writer", "done", "Wrote notes/a.txt"], ["checker", "done", "Wrote checks/a.check"]]);
 
     const waited = await shim("lead1", "wait", { timeoutSeconds: 5 });
-    expect(waited.text).toContain("Every hand has finished");
+    expect(waited.text).toContain("Every worker has finished");
     expect(waited.text).toContain("Wrote checks/a.check");
     const flow = store.get(run.id)!.events.map((event) => `${event.component}:${event.action}`);
     expect(flow).toEqual(expect.arrayContaining(["split:split", "split:assign", "contexts:start", "reports:report", "reports:collect"]));
@@ -337,7 +337,7 @@ describe("atelier-team help", () => {
     await store.setLead(lead("team"));
     const help = (await shim("lead1", "help", { command: "brief" })).text;
     expect(help).toContain("  tasks?: object[]");
-    expect(help).toMatch(/\n      after\?: \(integer \| string\)\[\]  Earlier pieces in this list it waits for: by position \(1 is the first piece\) or by id \(the first piece becomes T1\)/);
+    expect(help).toMatch(/\n      after\?: \(integer \| string\)\[\]  Earlier subtasks in this list it waits for: by position \(1 is the first subtask\) or by id \(the first subtask becomes T1\)/);
     expect((await shim("lead1", "help", { command: "pieces" })).text).toContain("a bare 2 is T2");
   });
 });
@@ -345,7 +345,7 @@ describe("atelier-team help", () => {
 describe("team mode through atelier-team", () => {
   it("needs a brief and the user's confirmation, then fills the board and starts the roles", async () => {
     await store.setLead(lead("team"));
-    expect((await shim("lead1", "kickoff", { userConfirmation: "yes" })).text).toContain("No brief is recorded");
+    expect((await shim("lead1", "kickoff", { userConfirmation: "yes" })).text).toContain("No spec is recorded");
     const recorded = await shim("lead1", "brief", {
       brief: { title: "Todo", goal: "A todo list", requirements: ["three items"], acceptance: ["three lines"] },
       tasks: [{ title: "Write the list", role: "writer", files: ["notes/todo.txt"] }, { title: "Write the checks", role: "checker", after: [1] }],
@@ -376,7 +376,7 @@ describe("team mode through atelier-team", () => {
     expect((await shim(writer, "read", { task: "T1" })).text).toContain("Result:\n  wrote three lines");
     expect((await shim(writer, "piece", { action: "show", id: "T1" })).text).toContain("Result:\n  wrote three lines");
     expect((await shim(writer, "piece", { action: "show" })).isError).toBe(true);
-    expect((await shim("lead1", "board", { task: "T9" })).text).toContain("There is no piece T9. Pieces: T1, T2.");
+    expect((await shim("lead1", "board", { task: "T9" })).text).toContain("There is no subtask T9. Subtasks: T1, T2.");
   });
 });
 
@@ -398,7 +398,7 @@ describe("atelier-team role", () => {
     await store.setLead(lead("delegation"));
     const fixed = await shim("lead1", "role", { name: "api", candidate: "fast" });
     expect(fixed.isError).toBe(true);
-    expect(fixed.text).toContain("no candidate hands, so it uses its fixed roles: writer, checker");
+    expect(fixed.text).toContain("no candidate workers, so it uses its fixed roles: writer, checker");
 
     await store.setLead({ ...lead("delegation"), team: pooled("delegation") });
     expect((await shim("lead1", "role", { name: "lead", candidate: "fast" })).text).toContain('"lead" is reserved');
@@ -435,7 +435,7 @@ describe("atelier-team role", () => {
 
     const busy = await shim("lead1", "role", { name: "api", candidate: "gpt-5.5" });
     expect(busy.isError).toBe(true);
-    expect(busy.text).toContain("A hand of api is still working on fast");
+    expect(busy.text).toContain("A worker for api is still working on fast");
     expect(store.sessionRoles("lead1")).toMatchObject([{ name: "api", candidate: "fast" }]);
 
     // The foreman ends its turn, so the hand's report reaches it at once.
@@ -444,7 +444,7 @@ describe("atelier-team role", () => {
     const moved = await shim("lead1", "role", { name: "api", candidate: "gpt-5.5" });
     expect(moved.isError).toBe(false);
     expect(moved.text).toContain("Updated api on gpt-5.5 (");
-    expect(moved.text).toContain("Its earlier hand is retired.");
+    expect(moved.text).toContain("Its earlier worker is retired.");
     expect(store.sessionRoles("lead1")).toMatchObject([{ name: "api", candidate: "gpt-5.5", agent: "codex", model: "gpt-5.5" }]);
     expect(store.leadRun("lead1", false)!.members.map((member) => [member.agentId, member.retired])).toEqual([[hand, true]]);
   });
@@ -455,7 +455,7 @@ describe("atelier-team broadcast", () => {
     await store.setLead(lead("delegation"));
     const reply = await shim("lead1", "broadcast", { message: "Use ISO dates." });
     expect(reply.isError).toBe(true);
-    expect(reply.text).toContain("There is no commission");
+    expect(reply.text).toContain("There is no task");
   });
 
   it("posts on the board, sends it to the idle hands now and to busy ones with their next command", async () => {
@@ -523,7 +523,7 @@ describe("the 1.0 command names", () => {
   it("refuse the 0.x names with the new one, and the help lists only the new names", async () => {
     await store.setLead(lead("delegation"));
     const leadHelp = (await shim("lead1", "help")).text;
-    expect(leadHelp).toMatch(/^ {2}hand {2}Hand out pieces$/m);
+    expect(leadHelp).toMatch(/^ {2}hand {2}Hand out subtasks$/m);
     expect(leadHelp).toMatch(/^ {2}pieces {2}/m);
     expect(leadHelp).not.toMatch(/^ {2}(delegate|tasks) /m);
     // A removed name is refused with the new one, and runs nothing, even with a payload the new command takes.
@@ -570,12 +570,12 @@ describe("the 1.0 command names", () => {
     expect(made[0]).toMatchObject({ parentPath: root, base: "main" });
     const bench = `/work/${made[0]!.name}`;
     expect(made[0]!.name).toMatch(/^two-helpers-[a-z0-9]{4}$/);
-    expect(started.text).toContain(`The hands work in the commission's worktree ${bench}, on the branch me/${made[0]!.name}`);
+    expect(started.text).toContain(`The workers work in the task's worktree ${bench}, on the branch me/${made[0]!.name}`);
     // Staffed on a later pass, both hands start in it (never in the checkout), told that it is shared.
     fake.launch = launch;
     await advance(store.leadRun("lead1", true)!.id);
     expect(fake.launched.map((entry) => entry.path)).toEqual([bench, bench]);
-    expect(fake.launched.every((entry) => entry.prompt.includes("the commission's worktree, shared with the other hands"))).toBe(true);
+    expect(fake.launched.every((entry) => entry.prompt.includes("the task's worktree, shared with the other workers"))).toBe(true);
     // Released through either hand once both are done: the worktree goes once, and both retire.
     const ids = fake.launched.map((entry) => entry.terminalId);
     const run = store.leadRun("lead1", true)!;
@@ -583,7 +583,7 @@ describe("the 1.0 command names", () => {
     for (const id of ids) fake.idle(id);
     const released = await shim("lead1", "release", { member: "writer" });
     expect(released.isError).toBe(false);
-    expect(released.text).toContain(`Removed the commission's worktree ${made[0]!.name} (${bench}); writer, checker are retired.`);
+    expect(released.text).toContain(`Removed the task's worktree ${made[0]!.name} (${bench}); writer, checker are retired.`);
     expect(removed).toEqual([bench]);
     expect(store.leadRun("lead1", true)!.members.every((member) => member.retired)).toBe(true);
     // Pieces still open after the release wait: no hand starts anywhere. The foreman is told once its message goes
@@ -650,10 +650,10 @@ describe("the 1.0 command names", () => {
     expect((await shim("lead1", "kickoff", { userConfirmation: "confirmed in panel" })).text).toContain("- writer: not started: Orca refused");
     const name = store.leadRun("lead1", true)!.bench!.name;
     // The refusal for an unknown name lists it among what can be released.
-    expect((await shim("lead1", "release", { member: "nope" })).text).toContain(`Hands and worktrees with a bench: ${name}.`);
+    expect((await shim("lead1", "release", { member: "nope" })).text).toContain(`Workers and worktrees: ${name}.`);
     const released = await shim("lead1", "release", { member: name });
     expect(released.isError).toBe(false);
-    expect(released.text).toContain(`Removed the commission's worktree ${name} (/work/${name}); no hand had started in it.`);
+    expect(released.text).toContain(`Removed the task's worktree ${name} (/work/${name}); no worker had started in it.`);
     expect(removed).toEqual([`/work/${name}`]);
     expect(store.leadRun("lead1", true)!.bench!.removedAt).toBeDefined();
   });
@@ -787,7 +787,7 @@ describe("members that ride Orca's orchestration", () => {
     await store.mutate(run.id, (current) => finishMember(current, "term_d4", "completed", "done", new Date().toISOString()));
     const reply = await shim("lead1", "close", { closeMembers: true });
     expect(reply.isError).toBe(false);
-    expect(reply.text).toContain("Stopped 1 hand worker");
+    expect(reply.text).toContain("Stopped 1 worker");
     expect(on.calls.some((args) => args.slice(0, 2).join(" ") === "orchestration worker-stop" && args.join(" ").includes("ctx_stop"))).toBe(true);
     expect(closed).toHaveBeenCalledWith("term_d4");
     expect(store.get(run.id)!.status).toBe("closed");
@@ -929,7 +929,7 @@ describe("members that ride Orca's orchestration", () => {
     await store.setLead(lead("delegation"));
     const delegated = await shim("lead1", "hand", { tasks: [{ role: "writer", task: "Write notes/a.txt" }], title: "Docs" });
     expect(delegated.isError).toBe(false);
-    expect(delegated.text).toContain("writer: Orca's orchestration did not take this hand; the plugin dispatches it itself.");
+    expect(delegated.text).toContain("writer: Orca's orchestration did not take this worker; the plugin dispatches it itself.");
     const writer = on.launched[0]!.terminalId;
     expect(store.member(writer)?.dispatchId).toBeUndefined();
     expect(store.leadRun("lead1", true)!.members[0]!.state).toBe("working");
@@ -1009,7 +1009,7 @@ describe("members that ride Orca's orchestration", () => {
     offline.idle("lead1");
     expect((await shim(writer, "report", { result: "Added the title line" })).isError).toBe(false);
     const waited = await shim("lead1", "wait", { timeoutSeconds: 5 });
-    expect(waited.text).toContain("Every hand has finished");
+    expect(waited.text).toContain("Every worker has finished");
     expect(waited.text).toContain("Added the title line");
 
     offline.idle(writer);
@@ -1120,7 +1120,7 @@ describe("the launch hook", () => {
     expect(parseDirective("@atelier Fast pair Shared\nAdd a toggle")).toEqual({ name: "Fast pair", mode: "team", request: "Add a toggle" });
     const event = await onAgentLaunch(deps(), { agent: "claude", workspaceId: `p::${repo}`, terminalId: "t5", command: `claude '@atelier web solo\nAdd a dark mode toggle'`, env: {} });
     const words = shellWords(event.command);
-    expect(words.at(-1)).toContain("You are the foreman of the commission");
+    expect(words.at(-1)).toContain("You are the orchestrator of the task");
     expect(words.at(-1)).toContain("Add a dark mode toggle");
     expect(words).toContain("--append-system-prompt");
     const session = store.lead("t5")!;
@@ -1192,7 +1192,7 @@ describe("team members whose turn ends before their work does", () => {
     expect(fake.sent.filter((entry) => entry.terminalId === checker)).toEqual([]);
     await backdate(runId, checker);
     await turnEnds(checker);
-    expect(fake.sent.filter((entry) => entry.terminalId === checker).map((entry) => entry.text.split("\n")[0])).toEqual(["[atelier] Commission run_turns, round 2 of 2: review."]);
+    expect(fake.sent.filter((entry) => entry.terminalId === checker).map((entry) => entry.text.split("\n")[0])).toEqual(["[atelier] Task run_turns, round 2 of 2: review."]);
     expect(member(runId, checker)).toMatchObject({ state: "working", roundOwed: 0 });
     expect(store.get(runId)!.posts.some((post) => /could not start round/.test(post.text))).toBe(false);
   });

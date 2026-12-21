@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "fix",
-  "goal": "Fix one reported defect: reproduce it, find the root cause, fix it there, and prove the fix with a test that fails without it. House rules: docs/ATELIER.md in Mysios-Labs-inc/atelier. Check only what you changed: the typecheck of the package you touched and the tests of the files you changed. Heavy suites (the full test run, database-backed or end-to-end tests) run in CI or on a remote box, not on the shared machine. Each hand works in its own worktree: hand out pieces with `worktree` and `base` (the branch it merges into: `origin/main`, or `main` in a repository without a remote). Hands commit on their own branch and report; the foreman reviews each branch, then pushes it once and opens the PR. Never deploy, merge, or push to the default branch: the master merges.",
+  "goal": "Fix one reported defect: reproduce it, find the root cause, fix it there, and verify the fix with a test that fails without it. House rules: docs/ATELIER.md in Mysios-Labs-inc/atelier. Check only what you changed: the typecheck of the package you touched and the tests of the files you changed. Heavy suites (the full test run, database-backed or end-to-end tests) run in CI or on a remote box, not on the shared machine. Each worker works in its own worktree: assign subtasks with `worktree` and `base` (the branch it merges into: `origin/main`, or `main` in a repository without a remote). Workers commit on their own branch and report; the orchestrator reviews each branch, then pushes it once and opens the PR. Never deploy, merge, or push to the default branch: you merge.",
   "mode": "delegation",
   "language": "en",
   "lead": {
@@ -16,7 +16,7 @@
       "agent": "omp",
       "model": "@task",
       "surface": "terminal",
-      "notes": "Good at: one bounded piece with a clear spec inside one package: a fix with a reproduction, a field added end to end, test updates, renames, reading code or logs to report back.\nDo not give it: ambiguous or judgment-heavy work, design decisions, changes spanning several packages, database migrations, CI or deploy configuration. The foreman keeps those."
+      "notes": "Good at: one bounded subtask with a clear spec inside one package: a fix with a reproduction, a field added end to end, test updates, renames, reading code or logs to report back.\nDo not give it: ambiguous or judgment-heavy work, design decisions, changes spanning several packages, database migrations, CI or deploy configuration. The orchestrator keeps those."
     }
   ]
 }

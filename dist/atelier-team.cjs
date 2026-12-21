@@ -216,7 +216,7 @@ async function main() {
 `);
       return 3;
     }
-    process.stderr.write("atelier-team: the Atelier plugin is not running in Orca (enable it in Settings → Plugins), so its commission can't be reached.\n");
+    process.stderr.write("atelier-team: the Atelier plugin is not running in Orca (enable it in Settings → Plugins), so its task can't be reached.\n");
     return 2;
   }
 }

@@ -105,7 +105,7 @@ export function createCommission(deps: CommissionDeps) {
     if (typeof asked !== "string") return fail("Write what you want done.");
     const request = asked.replace(/\r\n?/g, "\n").replace(CONTROL, "").trim();
     if (!request) return fail("Write what you want done: the request is empty.");
-    if (request.length > MAX_REQUEST_CHARS) return fail(`The request is ${request.length} characters; the most a commission takes is ${MAX_REQUEST_CHARS}. Put the long part in a file in the project and point to it.`);
+    if (request.length > MAX_REQUEST_CHARS) return fail(`The request is ${request.length} characters; the most a task takes is ${MAX_REQUEST_CHARS}. Put the long part in a file in the project and point to it.`);
 
     let wantedWorktree: string | null = null;
     if (worktree !== undefined && worktree !== null) {
@@ -130,7 +130,7 @@ export function createCommission(deps: CommissionDeps) {
 
     const team: StartInput["team"] = card.kind === "preset" ? { kind: "preset", presetId: card.id! } : { kind: "file", file: card.file!, root: project.path };
     const lock = createHash("sha256").update(`${projectName}\0${card.key}\0${request}`).digest("hex");
-    if (starting.has(lock)) return fail("This commission is already starting. Wait for it to appear on the floor before sending it again.");
+    if (starting.has(lock)) return fail("This task is already starting. Wait for it to appear on the Agents page before sending it again.");
     starting.add(lock);
     const since = Date.now();
     try {
@@ -141,17 +141,17 @@ export function createCommission(deps: CommissionDeps) {
         ...(mode ? { mode } : {}),
         ...(language ? { language } : {}),
       });
-      deps.log(`commission: started in ${projectName} with ${card.key}${wantedWorktree ? ` in worktree ${wantedWorktree}` : ""}, foreman ${started.terminalId}`);
+      deps.log(`task: started in ${projectName} with ${card.key}${wantedWorktree ? ` in worktree ${wantedWorktree}` : ""}, orchestrator ${started.terminalId}`);
       return { ok: true, leadId: started.terminalId };
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
-      deps.log(`commission: could not start in ${projectName} with ${card.key}: ${why}`);
+      deps.log(`task: could not start in ${projectName} with ${card.key}: ${why}`);
       // A foreman whose terminal opened before the failure is running anyway: say so, rather than invite a second one.
       // None found yet: its record may still be on its way, so the master looks before trying again.
       const running = deps.foremanSince(since, project.path);
       return running
-        ? { ok: false, leadId: running, error: `The commission did not finish starting (${why}), but its foreman is running: open its ticket before trying again.` }
-        : fail(`The commission could not start: ${why} If a foreman did open, it shows on the floor: check there before trying again.`);
+        ? { ok: false, leadId: running, error: `The task did not finish starting (${why}), but its orchestrator is running: open its task before trying again.` }
+        : fail(`The task could not start: ${why} If an orchestrator did open, it shows on the Agents page: check there before trying again.`);
     } finally {
       starting.delete(lock);
     }

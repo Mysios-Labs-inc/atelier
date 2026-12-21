@@ -285,7 +285,7 @@ describe("commissionIssue", () => {
     await store.setLead(lead({ terminalId: "newlead", issue: "acme/web#12" }));
     const restarted = await ready();
     expect((await restarted.dock()).lanes[0]!.issues[0]!.ticket).toMatchObject({ leadId: "newlead" });
-    expect((await restarted.commissionIssue({ project: "web", number: 12 })).error).toMatch(/already on a commission/);
+    expect((await restarted.commissionIssue({ project: "web", number: 12 })).error).toMatch(/already on a task/);
     await store.patchLead("newlead", { endedAt: T0 });
     expect((await restarted.dock()).lanes[0]!.issues[0]!.ticket).toBeNull();
     expect((await restarted.commissionIssue({ project: "web", number: 12 })).ok).toBe(true);
@@ -309,7 +309,7 @@ describe("commissionIssue", () => {
     await twins.refresh();
     const view = await twins.dock();
     expect(view.lanes).toHaveLength(1);
-    expect(view.lanes[0]).toMatchObject({ project: "web", repo: null, issues: [], problem: '2 Orca projects are named "web"; rename one to see it on the dock.' });
+    expect(view.lanes[0]).toMatchObject({ project: "web", repo: null, issues: [], problem: '2 Orca projects are named "web"; rename one to see it on the Repos page.' });
     expect((await twins.commissionIssue({ project: "web", number: 12 })).ok).toBe(false);
     expect(started).toEqual([]);
   });
@@ -318,7 +318,7 @@ describe("commissionIssue", () => {
     const dock = await ready();
     expect((await dock.commissionIssue({ project: "nope", number: 12 })).error).toMatch(/does not know a project called "nope"/);
     expect((await dock.commissionIssue({ project: "notes", number: 12 })).error).toMatch(/no GitHub repository/);
-    expect((await dock.commissionIssue({ project: "web", number: 99 })).error).toMatch(/#99 was not in the dock's last read of acme\/web/);
+    expect((await dock.commissionIssue({ project: "web", number: 99 })).error).toMatch(/#99 was not in the Repos page's last read of acme\/web/);
     expect((await dock.commissionIssue({ project: "web", number: 1.5 })).ok).toBe(false);
     expect((await dock.commissionIssue({ project: "web", number: "12" as unknown as number })).ok).toBe(false);
     expect(started).toEqual([]);
@@ -335,7 +335,7 @@ describe("commissionIssue", () => {
     await store.setLead(lead());
     await store.create(createRun({ id: "R1", leadAgentId: "lead1", workspaceId: "w", mode: "team", title: "Fix #12", language: "en", now: T0 }));
     const dock = await ready();
-    expect((await dock.commissionIssue({ project: "web", number: 12 })).error).toMatch(/already on a commission: "Fix #12"/);
+    expect((await dock.commissionIssue({ project: "web", number: 12 })).error).toMatch(/already on a task: "Fix #12"/);
     expect(started).toEqual([]);
   });
 
@@ -363,7 +363,7 @@ describe("commissionIssue", () => {
     // Let the first reach its start before the second taps.
     await new Promise((resolve) => setImmediate(resolve));
     const second = await slow.commissionIssue({ project: "web", number: 12 });
-    expect(second.error).toMatch(/being commissioned/);
+    expect(second.error).toMatch(/already being started as a task/);
     open();
     expect(await first).toEqual({ ok: true, leadId: "newlead" });
     expect(started).toHaveLength(1);
@@ -372,7 +372,7 @@ describe("commissionIssue", () => {
   it("tells why a start failed, and that a foreman may already be running", async () => {
     const dock = createDock({ gh: fake.gh, store, dir: join(dir, "data"), projects: async () => [{ name: "web", path: "/repos/web", kind: "git" }], presets: async () => presets, start: async () => { throw new Error("Orca refused"); }, log: () => undefined });
     await dock.refresh();
-    expect(await dock.commissionIssue({ project: "web", number: 12 })).toEqual({ ok: false, error: "The commission could not start: Orca refused. A foreman may already be running for acme/web#12: check the floor before trying again." });
+    expect(await dock.commissionIssue({ project: "web", number: 12 })).toEqual({ ok: false, error: "The task could not start: Orca refused. An orchestrator may already be running for acme/web#12: check the Agents page before trying again." });
   });
 
   it("says why the projects could not be read, instead of waiting for a first read forever", async () => {
@@ -424,7 +424,7 @@ describe("rerunOnce", () => {
     const dock = await ready();
     expect((await dock.rerunOnce({ project: "web", runId: 8 })).error).toMatch(/did not fail \(success\)/);
     expect((await dock.rerunOnce({ project: "web", runId: 9 })).error).toMatch(/did not fail \(in_progress\)/);
-    expect((await dock.rerunOnce({ project: "web", runId: 1000 })).error).toMatch(/Run 1000 was not in the dock's last read/);
+    expect((await dock.rerunOnce({ project: "web", runId: 1000 })).error).toMatch(/Run 1000 was not in the Repos page's last read/);
     expect((await dock.rerunOnce({ project: "nope", runId: 7 })).error).toMatch(/does not know a project/);
     expect(fake.state.reruns).toEqual([]);
     expect(() => readFileSync(join(dir, "data", "dock-reruns.json"), "utf8")).toThrow();

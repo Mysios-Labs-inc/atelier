@@ -211,7 +211,7 @@ describe("release", () => {
     await finish(fake.launched[0]!.terminalId);
     const reply = await release("api");
     expect(reply.isError).toBe(true);
-    expect(reply.text).toContain("no bench of its own");
+    expect(reply.text).toContain("no worktree of its own");
     expect(fake.removals()).toEqual([]);
   });
 

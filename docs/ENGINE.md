@@ -137,7 +137,7 @@ Orca plugins can't give agents new tools, so the plugin puts a command, `atelier
 ### Install
 
 ```sh
-orca plugin install https://github.com/DueGin/orca-ensemble
+orca plugin install https://github.com/Mysios-Labs-inc/atelier
 ```
 
 or Orca → Settings → Plugins → install from the Git URL above. Review and enable it: it asks for workspace, agent, terminal, notification and storage access. `dist/` is committed, so a Git install needs no build.
@@ -294,7 +294,7 @@ Orca 插件不能给 agent 加工具，所以插件通过 `agent.launch.before` 
 ### 安装
 
 ```sh
-orca plugin install https://github.com/DueGin/orca-ensemble
+orca plugin install https://github.com/Mysios-Labs-inc/atelier
 ```
 
 或在 Orca → 设置 → 插件 里用上面的 Git 地址安装，查看并启用（它会请求工作区、agent、终端、通知和存储权限）。`dist/` 已提交到仓库，从 Git 安装无需构建。

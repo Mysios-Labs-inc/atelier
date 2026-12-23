@@ -1,90 +1,137 @@
 # Atelier
 
-A way to build software with coding agents on your own machine and your own subscriptions: you give
-a task to an orchestrator agent, it plans the work, and a few worker agents build it in their own git
-worktrees. You confirm the spec, check what comes out, and merge it. The name comes from a workshop.
-
-Atelier is the opposite of a software factory. Nothing starts work on a schedule, compute comes from
-flat subscriptions instead of metered tokens, and humans steer the whole time instead of guarding the
-ends of a pipeline.
+**Build software with coding agents on your own machine and your own subscriptions.** You give a task
+to an orchestrator agent, it plans the work, and a few worker agents build it in their own git
+worktrees. You confirm the spec, check what comes out, and merge it.
 
 It runs on [Orca](https://orca.dev) for worktrees, terminals and orchestration, and on
 [omp](https://github.com/can1357/oh-my-pi) as the agent harness, so one setup can use any provider
 omp supports.
 
-## What is here
+![The Atelier Inbox: permission prompts and a spec to confirm on the left, open tasks and the week's measures on the right](docs/images/inbox.png)
 
-| Path | What it is |
-|---|---|
-| [`docs/GUIDE.md`](docs/GUIDE.md) | A one-page field guide: who is who, starting a task, its lifecycle, the Inbox and pages, the commands, tidying up |
-| [`docs/ATELIER.md`](docs/ATELIER.md) | The house rules: roles, the eight rules, how a task flows, what to measure |
-| [`docs/DESIGN.md`](docs/DESIGN.md) | The design: five layers, the task lifecycle, running several tasks at once, the roadmap |
-| [`docs/REACH.md`](docs/REACH.md) | An always-on host and your phone: `orca serve` as a service on Tailscale, and `scripts/check-host.sh` |
-| [`presets/`](presets/) | Task presets (fix, feature, epic, review, debug, chore) as `.team.json` files that become stored presets on first start |
-| [`config/`](config/) | Example omp role maps: Claude only, and Anthropic → Codex → Grok |
-| [`plugins/atelier/`](plugins/atelier/) | The omp plugin: skills and a reviewer agent for each step of a task |
-| `orca-plugin.json`, [`src/`](src/), [`dist/`](dist/) | The engine: the Atelier Orca plugin that runs tasks (a fork of Ensemble) |
+<sub>Screenshots show the real UI with invented demo data.</sub>
 
-## Install the engine (Orca)
+## Why
+
+Atelier is the opposite of a software factory. The name comes from a workshop.
+
+- **You start every task.** Nothing starts work on a schedule.
+- **Flat subscriptions** pay for the compute, not metered tokens.
+- **You steer the whole time**, not only at the two ends of a pipeline.
+- **Nothing leaves without you.** You do the merging.
+
+## How a task flows
+
+```mermaid
+flowchart LR
+  A[Clarify] -- "you confirm the spec" --> B[Plan] --> C[Build] --> D[Verify] --> E[Review] --> F[CI] --> G[Ready] -- "you merge" --> H[Close]
+  F -. "red: back to the worker" .-> C
+```
+
+The orchestrator writes the spec, splits it into subtasks and reviews the results. Each worker takes a
+subtask, verifies it with the checks that cover it, and reports what it could not verify. At most
+`maxHands` workers (default 4) run at once across all your tasks.
+
+## Quick start
+
+You need:
+
+- Orca 1.4.274 or later, with local workspaces (SSH and remote Orca servers are not supported yet)
+- [omp](https://github.com/can1357/oh-my-pi), signed in to at least one provider
+- Node.js, and `gh` signed in (for pull requests and CI)
+
+**1. Install the engine** (the Orca plugin). Orca shows what the plugin is granted and the command to
+approve it.
 
 ```sh
 orca plugin install Mysios-Labs-inc/atelier
 ```
 
-Orca shows what the plugin is granted and the command to approve it. The engine is a hard fork of
-[Ensemble](https://github.com/DueGin/orca-ensemble) with these changes:
-
-- **Named Atelier:** start a task from the Atelier panel, with `@atelier` as the first line of a
-  new agent's prompt, or from any shell with the `atelier` command (Command palette → "Atelier:
-  Install the atelier command"). Agents reach it through `atelier-team`. `@team` no longer starts a
-  task. It uses its own plugin id, state folder and socket, but running it next to Ensemble is
-  untested: both hook agent launches, so disable one while you try the other.
-- **Never skips permissions:** workers keep the permission mode Orca launches them with (Settings →
-  Agents). Ensemble ran terminal workers with full access.
-- **Ships the presets:** each preset in `presets/` is added once, on the first start that finds it; a
-  preset you delete stays deleted, and a preset of the same name you already have is kept for good.
-  A plugin update never changes a preset you already have.
-- **Caps workers across tasks:** at most `maxHands` workers work at once over every open task
-  (Settings → Plugins → Atelier, default 4). An orchestrator that would go over is told to wait.
-- **The Inbox:** what waits on you across every task (five first), answered where it shows:
-  allow or deny an omp permission prompt the engine recognizes on screen, answer an orchestrator's question
-  (`atelier-team ask`: a question with 2 to 5 options), confirm a spec, write to an orchestrator, end a
-  task behind a confirm. Above it the workspace strip (workers against the cap, waits,
-  red CI now, tasks, merges this week); beside it the tasks by project and the week's
-  measures. In the panel's Inbox tab, full screen in an Orca tab ("Atelier: Open full screen") or any
-  browser on this machine (`atelier counter --browser`), and as text (`atelier counter`). See
-  [`docs/DESIGN.md`](docs/DESIGN.md#the-inbox).
-- **The Agents page:** a room per project, a figure per orchestrator and worker (working, waiting on you, failed,
-  idle) with its provider's mark, and the workers against the cap; pick one to open its terminal or
-  task page. The panel's Agents tab, or `/floor` full screen.
-- **The Repos page:** each git project's open issues, open pull requests and latest CI run per branch, the
-  workspace's and everyone else's, read through `gh` each minute while the Repos page is open and every 15 minutes
-  otherwise, with ETags so an unchanged repository costs nothing. "Start a task" starts the `fix` preset
-  on an open issue (from the panel, a browser or the phone, after a confirm; one task per issue);
-  "Rerun once" reruns a red run's failed jobs once per commit. The panel's Repos tab, or `/dock`.
-- **Metrics:** the last four weeks drawn week by week (changes accepted, CI heads failed), from
-  green to merged, cost per accepted change, and the CI steps that failed most. `/ledger`, or the
-  Metrics button on the Inbox tab.
-- **Tells you what waits:** the status bar counts what waits on you, and each new wait sends one
-  desktop notification (setting "Notify me when something waits on me", on by default).
-- **Reads omp's session files:** an omp agent's last reply and turn end come from its session file
-  (omp draws in the alternate screen, so its terminal shows only the status bar).
-- **Verify and review:** workers verify their work with the checks that cover it, integration tests
-  included, and report what they could not verify; orchestrators review with a review agent when they have
-  one (`atelier-reviewer` from the omp plugin below), otherwise themselves.
-
-The rest of Ensemble's design (the shared and solo modes, the board of subtasks, workers on their own worktrees, CI watch,
-the pages the task page shows) is unchanged; its manual is in [`docs/ENGINE.md`](docs/ENGINE.md).
-
-Develop: `npm ci`, then `npm run typecheck`, `npm test` and `npm run build` (the built `dist/` is
-committed so Orca can install from Git).
-
-## Install the skills (omp)
+**2. Install the skills** (the omp plugin).
 
 ```sh
 omp plugin marketplace add Mysios-Labs-inc/atelier
 omp plugin install atelier@atelier
 ```
+
+**3. Map roles to models.** Merge a role map from [`config/`](config/) into `~/.omp/agent/config.yml`.
+
+**4. Start a task** from the Atelier panel, with `@atelier` as the first line of a new terminal agent's
+prompt, or from any shell (first run "Atelier: Install the atelier command" from the Command palette):
+
+```sh
+atelier start ~/code/app --preset fix "The waitlist asks for a date it does not need"
+```
+
+The [field guide](docs/GUIDE.md) covers daily use on one page.
+
+## A tour
+
+The same pages open in Orca's sidebar, in a full-screen tab, in a browser on this machine
+(`atelier counter --browser`) and on your phone.
+
+### Inbox: what waits on you
+
+Permission prompts, the orchestrator's questions, specs to confirm, stuck CI and pull requests ready
+to merge, across every task, answered where they show. The status bar counts them and each new one
+sends a desktop notification.
+
+### Task: one task, start to close
+
+The eight stages, the orchestrator's question with its options, and subtasks by stage, plus the flow,
+messages and spec.
+
+![A task page: the eight lifecycle stages, the orchestrator's question with three options, and subtasks in Waiting, Building, In CI and Done columns](docs/images/ticket.png)
+
+### Agents: who is doing what
+
+A room per project and a figure per agent: working, waiting on you, failed or idle. Pick one to open
+its terminal or task.
+
+![The Agents page: six projects with their tasks, and a figure for each orchestrator and worker](docs/images/agents.png)
+
+### Repos: issues, pull requests and CI
+
+Each project's GitHub state, read through `gh`. Start a `fix` task from an open issue, or rerun a red
+run's failed jobs once.
+
+![The Repos page: per project, open issues, pull requests with check status, and the latest CI run per branch](docs/images/repos.png)
+
+### Metrics: is it working?
+
+Four weeks of accepted changes, failed CI, time from green to merged, cost per accepted change, and
+the steps that fail most.
+
+![The Metrics page: four summary numbers, a weekly bar chart and the CI steps that failed most](docs/images/metrics.png)
+
+### On your phone
+
+Turn on "Inbox on your tailnet" in Settings → Plugins → Atelier and open the link the Inbox tab shows
+on any device on your Tailscale network. It is off by default, because anyone on your tailnet who has
+the link can act as you. For a host that stays on, see [`docs/REACH.md`](docs/REACH.md).
+
+<img src="docs/images/phone.png" alt="The Inbox on a phone-sized screen, with Allow once, Deny and Open terminal buttons" width="320">
+
+## Presets name roles, not models
+
+A preset says which omp **role** runs each agent, never a model. Your omp `config.yml` decides which
+model each role runs and what it falls back to, so you change providers in one place and every preset
+follows.
+
+| Preset | For | Orchestrator | Workers |
+|---|---|---|---|
+| [`fix`](presets/fix.team.json) | One defect: reproduce, fix at the root, add a test | `@plan` | `@task` |
+| [`feature`](presets/feature.team.json) | One feature, split into independent subtasks | `@plan` | `@task` |
+| [`epic`](presets/epic.team.json) | One change across several repositories | `@plan` | `@task` |
+| [`review`](presets/review.team.json) | One change, only verified findings kept | `@plan` | `@task`, `@review` |
+| [`debug`](presets/debug.team.json) | Find a root cause by testing hypotheses | `@slow` | `@task` |
+| [`chore`](presets/chore.team.json) | One mechanical change | `@task` | `@task` |
+
+The engine adds them on its first start. It never overwrites a preset you already have, and one you
+delete stays deleted.
+
+## Skills (omp plugin)
 
 | Skill or agent | Use |
 |---|---|
@@ -94,36 +141,46 @@ omp plugin install atelier@atelier
 | `atelier-correct` | Turn a correction made twice into a check |
 | `atelier-reviewer` (agent) | Reviews a diff with the rubric on the `@review` role; finds, never fixes |
 
-## Presets name roles, not models
+## The engine
 
-Every preset says which omp **role** runs each agent (`@plan`, `@slow`, `@task`, `@review`), never a
-model. Orca passes the role to omp (`orca agent launch --agent omp --model @task`), and your omp
-`config.yml` decides which model each role runs and what it falls back to. Change providers in one
-place and every preset follows. Use whatever providers you have: the roles stay the same.
+The engine is a hard fork of [Ensemble](https://github.com/DueGin/orca-ensemble). Its manual is
+[`docs/ENGINE.md`](docs/ENGINE.md). What Atelier changes:
 
-The engine adds the presets on its first start. Start a task with one:
+- **Never skips permissions.** Workers keep the permission mode Orca launches them with (Settings →
+  Agents). Ensemble ran terminal workers with full access.
+- **Caps workers across tasks**, not per task.
+- **Adds** the presets, the Inbox, the Agents, Repos and Metrics pages, and notifications.
+- **Reads omp's session files** for an agent's last reply and turn end.
+- **Has its own identity:** plugin id, state folder, socket and the `@atelier` trigger (`@team` no
+  longer starts a task). Running it next to Ensemble is untested: both hook agent launches, so disable
+  one while you try the other.
 
-```sh
-atelier start ~/code/app --preset fix "The waitlist asks for a date it does not need"
-```
+To develop it, run `npm ci`, then `npm run typecheck`, `npm test` and `npm run build`. The built
+`dist/` is committed so Orca can install from Git.
 
-Then merge a role map from [`config/`](config/) into `~/.omp/agent/config.yml` so each role resolves
-to a model you can run. A test checks that every shipped preset is a valid project preset naming roles,
-and omp resolves those roles (`omp --model @task`, `omp --model @review`).
+## What is here
+
+| Path | What it is |
+|---|---|
+| [`docs/GUIDE.md`](docs/GUIDE.md) | Field guide: who is who, starting a task, its lifecycle, the commands, tidying up |
+| [`docs/ATELIER.md`](docs/ATELIER.md) | House rules: roles, the eight rules, how a task flows, what to measure |
+| [`docs/DESIGN.md`](docs/DESIGN.md) | Design: five layers, the task lifecycle, the roadmap |
+| [`docs/REACH.md`](docs/REACH.md) | An always-on host and your phone |
+| [`presets/`](presets/) | Task presets as `.team.json` files |
+| [`config/`](config/) | Example omp role maps: Claude only, and Anthropic → Codex → Grok |
+| [`plugins/atelier/`](plugins/atelier/) | The omp plugin: skills and the reviewer agent |
+| `orca-plugin.json`, [`src/`](src/), [`dist/`](dist/) | The engine: the Atelier Orca plugin |
 
 ## Status
 
-The rules, the design, the presets, the omp skills and the engine are usable now. The engine has run a
-`fix` task end to end on a GitHub repository
-([atelier-sandbox#2](https://github.com/Mysios-Labs-inc/atelier-sandbox/pull/2)): issue, a worktree
-for an `@task` worker, its evidence report, the `@plan` orchestrator's review, the push and PR, the plugin
-following the required check, the owner's merge, then the worktree released and the task closed. A
-second task ([atelier-sandbox#4](https://github.com/Mysios-Labs-inc/atelier-sandbox/pull/4))
-went red on a CI-only rule: the plugin told the orchestrator, the fix went back to the worker, the next push went
-green, and the plugin told the orchestrator when the PR was merged on GitHub. The automatic rerun of an
-infrastructure failure has not run live. The Inbox (phase 3) is built; its measures start from
-the CI events the runs still keep, then count every verdict and merge. For an always-on host and your phone, follow
-[`docs/REACH.md`](docs/REACH.md).
+The rules, design, presets, skills and engine are usable now.
+
+- A `fix` task has run end to end on GitHub, from issue to merge
+  ([atelier-sandbox#2](https://github.com/Mysios-Labs-inc/atelier-sandbox/pull/2)).
+- A second went red on a CI-only rule; the fix went back to the worker and the next push went green
+  ([atelier-sandbox#4](https://github.com/Mysios-Labs-inc/atelier-sandbox/pull/4)).
+- The automatic rerun of an infrastructure failure has not run live.
+- Metrics start from the CI events the runs still keep, then count every verdict and merge.
 
 ## Credits
 
